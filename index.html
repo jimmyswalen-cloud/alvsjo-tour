@@ -2,7 +2,19 @@
 <html lang="sv">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<script>
+// Release 501: appkänsla – sidan går inte att nyp-zooma (iPhone ignorerar user-scalable=no,
+// så nyp-gesten stoppas här). Undantag: bildvisaren (.ct-zoomable) har egen zoom.
+// Textstorlek (Normal/Stor/Extra stor) sparas per enhet och läggs på direkt så inget hoppar.
+try{var _ts=parseFloat(localStorage.getItem("ct-textsize")||"1");if(_ts>1){document.documentElement.style.zoom=_ts;document.documentElement.style.setProperty('--ctz',_ts);}}catch(e){}
+(function(){
+  function ok(t){ return !!(t && t.closest && t.closest('.ct-zoomable')); }
+  ['gesturestart','gesturechange','gestureend'].forEach(function(n){ document.addEventListener(n, function(e){ if(!ok(e.target)) e.preventDefault(); }, { passive:false }); });
+  document.addEventListener('touchmove', function(e){ if(e.touches && e.touches.length > 1 && !ok(e.target)) e.preventDefault(); }, { passive:false });
+  document.addEventListener('wheel', function(e){ if(e.ctrlKey && !ok(e.target)) e.preventDefault(); }, { passive:false });
+})();
+</script>
 <title>ClubhouseTour</title>
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
@@ -66,7 +78,7 @@ img.cover-banner{width:100%;display:block;object-fit:cover;object-position:cente
 @media (max-width:699px){
   img.cover-banner{min-height:clamp(110px,32vw,150px)}
 }
-/* Release 397: ingen zoom vid dubbeltryck – nyp-zoom fungerar som vanligt */
+/* Release 397: ingen zoom vid dubbeltryck. Release 501: nyp-zoom stoppas också (utom i bildvisaren) */
 html, body { touch-action: manipulation; }
 a, button, input, select, textarea, label, .btn, [onclick] { touch-action: manipulation; }
 /* Release 362: headern 10 % lägre överallt (inkl. toningen nedtill) för mer plats i mitten */
@@ -334,6 +346,13 @@ body.has-bnav.kb-open #bnav{display:none}
 #bsheet .bs-grab span{display:block;width:40px;height:5px;border-radius:3px;background:#d5dad7;margin:0 auto}
 #bsheet .bs-head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 10px}
 #bsheet .bs-head b{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
+#bsheet{max-height:calc(92vh / var(--ctz,1));overflow-y:auto;-webkit-overflow-scrolling:touch}
+#bsheet .bs-ts{display:flex;align-items:center;gap:4px}
+@keyframes evDlPulse{0%,100%{box-shadow:0 0 0 0 rgba(226,75,74,.45)}50%{box-shadow:0 0 0 6px rgba(226,75,74,0)}}
+.ev-deadline.urgent{animation:evDlPulse 1.8s ease-in-out infinite}
+#bsheet .bs-ts span{font-size:11px;color:var(--text-3);margin-right:4px}
+#bsheet .bs-ts button{width:34px;height:30px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text-2);font:inherit;font-size:12px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+#bsheet .bs-ts button.on{background:var(--green-dark);border-color:transparent;color:#fff}
 #bsheet .bs-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
 #bsheet .bs-grid .bs-it{grid-column:span 2}
 #bsheet .bs-grid .bs-it.bs-half{grid-column:span 3}
@@ -673,7 +692,7 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
 <div id="bsheet-bg" onclick="closeBottomSheet()"></div>
 <div id="bsheet" role="dialog" aria-label="Mer">
   <div class="bs-grab" id="bsheet-grab"><span></span></div>
-  <div class="bs-head"><b>Mer</b></div>
+  <div class="bs-head"><b>Mer</b><div class="bs-ts" role="group" aria-label="Textstorlek"><span>Textstorlek</span><button type="button" data-ts="1" onclick="setTextSize(1)" aria-label="Normal">A</button><button type="button" data-ts="1.12" onclick="setTextSize(1.12)" aria-label="Stor" style="font-size:15px">A</button><button type="button" data-ts="1.25" onclick="setTextSize(1.25)" aria-label="Extra stor" style="font-size:18px">A</button></div></div>
   <div class="bs-grid">
     <button type="button" class="bs-it bs-wide" style="background:linear-gradient(135deg,#FFE3B3,#FFD08A);color:#7A4100" onclick="bsheetGo(startCasualRoundWizard)"><i class="ti ti-users-group"></i>Ny sällskapsrond</button>
     <button type="button" class="bs-it bs-wide" style="background:linear-gradient(135deg,#0E5A3A,#2E8B57);color:#fff" onclick="bsheetGo(showChallenges)"><i class="ti ti-swords"></i>Utmaningar</button>
@@ -1880,11 +1899,66 @@ function renderCommentsList(eid) {
 // ett klick var som helst. Egen enkel overlay (inte showModal/#modal-mc) så
 // den kan öppnas ovanpå chattens egen modal utan att stänga den.
 function openImageLightbox(url) {
+  // Release 501: bildvisare med egen zoom eftersom sidan i övrigt inte går att zooma.
+  // Nyp eller dubbeltryck för att zooma, dra för att flytta, tryck (ozoomad) eller X för att stänga.
   var ov = document.createElement('div');
-  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:700;display:flex;align-items:center;justify-content:center;padding:20px;cursor:zoom-out';
-  ov.innerHTML = '<img src="'+esc(url)+'" style="max-width:100%;max-height:100%;object-fit:contain;border-radius:4px">';
-  ov.addEventListener('click', function(){ ov.remove(); });
+  ov.className = 'ct-zoomable';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:700;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none';
+  ov.innerHTML = '<img src="'+esc(url)+'" draggable="false" style="max-width:calc(100% - 24px);max-height:calc(100% - 24px);object-fit:contain;border-radius:4px;transform-origin:0 0;will-change:transform;user-select:none;-webkit-user-select:none">'+
+    '<button type="button" aria-label="Stäng" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:12px;width:40px;height:40px;border-radius:50%;border:none;background:rgba(255,255,255,.16);color:#fff;font-size:22px;display:flex;align-items:center;justify-content:center;cursor:pointer"><i class="ti ti-x"></i></button>'+
+    '<div style="position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);left:0;right:0;text-align:center;color:rgba(255,255,255,.6);font-size:12px;pointer-events:none">Nyp eller dubbeltryck för att zooma</div>';
+  // Textstorleken (zoom på <html>) ska inte påverka bildvisaren – nollställ den här så att
+  // fingrarnas koordinater och bildens mått hamnar i samma skala.
+  var pz = parseFloat(document.documentElement.style.zoom) || 1; if(pz !== 1) ov.style.zoom = String(1 / pz);
   document.body.appendChild(ov);
+  var img = ov.querySelector('img'), close = function(){ ov.remove(); };
+  ov.querySelector('button').addEventListener('click', function(e){ e.stopPropagation(); close(); });
+  var sc = 1, tx = 0, ty = 0, base = null, moved = false, lastTap = 0, start = null;
+  function apply(anim){ img.style.transition = anim ? 'transform .2s ease' : 'none'; img.style.transform = 'translate('+tx+'px,'+ty+'px) scale('+sc+')'; }
+  function clamp(){
+    if(sc <= 1) { sc = 1; tx = 0; ty = 0; return; }
+    var w = img.offsetWidth, h = img.offsetHeight, mx = (w*sc - w)/2 + 40, my = (h*sc - h)/2 + 40;
+    var cx = -(w*sc - w)/2, cy = -(h*sc - h)/2; // mittläge
+    tx = Math.max(cx - mx, Math.min(cx + mx, tx)); ty = Math.max(cy - my, Math.min(cy + my, ty));
+  }
+  function zoomAt(ns, px, py){ // px/py = punkt relativt bildens ursprungliga hörn
+    ns = Math.max(1, Math.min(5, ns));
+    tx = px - (px - tx) * ns / sc; ty = py - (py - ty) * ns / sc; sc = ns;
+  }
+  function rel(x, y){ var r = img.getBoundingClientRect(); return { x: x - r.left + tx, y: y - r.top + ty }; }
+  function dist(t){ return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); }
+  ov.addEventListener('touchstart', function(e){
+    moved = false;
+    if(e.touches.length === 2) { var m = rel((e.touches[0].clientX+e.touches[1].clientX)/2, (e.touches[0].clientY+e.touches[1].clientY)/2); base = { d: dist(e.touches), s: sc, mx: m.x, my: m.y }; start = null; }
+    else if(e.touches.length === 1) { start = { x: e.touches[0].clientX, y: e.touches[0].clientY, tx: tx, ty: ty }; }
+  }, { passive:false });
+  ov.addEventListener('touchmove', function(e){
+    e.preventDefault();
+    if(e.touches.length === 2 && base) { moved = true; zoomAt(base.s * dist(e.touches) / base.d, base.mx, base.my); apply(false); }
+    else if(e.touches.length === 1 && start) {
+      var dx = e.touches[0].clientX - start.x, dy = e.touches[0].clientY - start.y;
+      if(Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+      if(sc > 1) { tx = start.tx + dx; ty = start.ty + dy; apply(false); }
+    }
+  }, { passive:false });
+  ov.addEventListener('touchend', function(e){
+    if(e.touches.length === 0) {
+      base = null; clamp(); apply(true);
+      if(!moved && start) {
+        var now = Date.now();
+        if(now - lastTap < 300) { lastTap = 0; if(sc > 1) { sc = 1; tx = 0; ty = 0; } else { var p = rel(start.x, start.y); zoomAt(2.5, p.x, p.y); clamp(); } apply(true); clearTimeout(ov._t); }
+        else { lastTap = now; var wasZoomed = sc > 1, onImg = e.target === img; ov._t = setTimeout(function(){ if(!wasZoomed && !onImg) close(); }, 310); }
+      }
+      start = null;
+    } else if(e.touches.length === 1) { base = null; start = { x: e.touches[0].clientX, y: e.touches[0].clientY, tx: tx, ty: ty }; }
+  });
+  // Dator: scrollhjul zoomar, dra för att flytta, klick utanför bilden stänger
+  ov.addEventListener('wheel', function(e){ e.preventDefault(); var p = rel(e.clientX, e.clientY); zoomAt(sc * (e.deltaY < 0 ? 1.15 : 1/1.15), p.x, p.y); clamp(); apply(false); }, { passive:false });
+  var md = null;
+  ov.addEventListener('mousedown', function(e){ md = { x: e.clientX, y: e.clientY, tx: tx, ty: ty, m: false }; });
+  window.addEventListener('mousemove', function mm(e){ if(!ov.isConnected) { window.removeEventListener('mousemove', mm); return; } if(!md) return; var dx = e.clientX - md.x, dy = e.clientY - md.y; if(Math.abs(dx)+Math.abs(dy) > 4) md.m = true; if(sc > 1 && md.m) { tx = md.tx + dx; ty = md.ty + dy; apply(false); } });
+  ov.addEventListener('mouseup', function(e){ if(md && !md.m && e.target !== img && sc <= 1 && !('ontouchstart' in window)) close(); if(md && md.m) { clamp(); apply(true); } md = null; });
+  ov.addEventListener('dblclick', function(e){ if('ontouchstart' in window) return; if(sc > 1) { sc = 1; tx = 0; ty = 0; } else { var p = rel(e.clientX, e.clientY); zoomAt(2.5, p.x, p.y); clamp(); } apply(true); });
 }
 
 function submitComment(eid) {
@@ -2255,6 +2329,41 @@ function eventPeriodRowHTML(e) {
       '<b style="color:var(--text)">'+txt+'</b>'+
     '</div>'+
     ((chip || ord) ? '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">'+chip+ord+'</div>' : '');
+}
+
+// Release 502: supertydlig sista anmälningsdag på deltävlingskortet. Deadline = kl 23:59
+// dagen före ordinarie datum (samma regel som isRegistrationDeadlinePassed). Utseendet
+// beror på spelarens läge: inte anmäld = stor gul/röd ruta med nedräkning, anmäld = diskret
+// grön rad, tackat nej = neutral rad, passerad = grå "anmälan stängd".
+function eventRegDeadlineHTML(e, myPi) {
+  if(!e || e.closed || !e.date) return '';
+  var d = new Date(e.date + 'T12:00:00'); d.setDate(d.getDate() - 1);
+  var dl = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  var today = hcpTodayISO();
+  var left = Math.round((new Date(dl + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000);
+  var when = dateShortSv(dl, false) + ' kl 23:59';
+  var r = myPi >= 0 ? sfReg(e, myPi) : null;
+  var registered = !!(r && !r.declined), declined = !!(r && r.declined);
+  var row = function(bg, bd, col, icon, html){ return '<div style="display:flex;align-items:center;gap:8px;margin:-2px 0 10px;padding:7px 10px;border-radius:10px;background:'+bg+';border:1px solid '+bd+';color:'+col+';font-size:12.5px"><i class="ti '+icon+'" style="font-size:16px;flex-shrink:0"></i><span>'+html+'</span></div>'; };
+  if(left < 0) {
+    if(registered) return '';
+    return row('var(--surface2)', 'var(--border)', 'var(--text-2)', 'ti-lock', '<b>Anmälan är stängd</b> – sista dag var '+esc(dateShortSv(dl, false))+'. Kontakta admin om du vill vara med.');
+  }
+  if(registered) return row('var(--green-light)', 'transparent', '#0F6E56', 'ti-circle-check', '<b>Du är anmäld</b> · anmälan stänger '+esc(when));
+  if(declined) return row('var(--surface2)', 'var(--border)', 'var(--text-2)', 'ti-calendar-x', 'Du har tackat nej · du kan ändra dig fram till <b>'+esc(when)+'</b>');
+  var urgent = left <= 2;
+  var pill = left === 0 ? 'IDAG!' : left === 1 ? 'IMORGON' : left + ' dagar kvar';
+  var c = urgent ? { bg:'linear-gradient(135deg,#FDE2E1,#FBD0CE)', bd:'#E24B4A', ink:'#9B1C1C', pill:'#D92D2A' }
+                 : { bg:'linear-gradient(135deg,#FFF4DC,#FFE7B3)', bd:'#E0A030', ink:'#7A4B00', pill:'#C77700' };
+  return '<div class="ev-deadline'+(urgent?' urgent':'')+'" style="display:flex;align-items:center;gap:10px;margin:-2px 0 10px;padding:10px 12px;border-radius:12px;background:'+c.bg+';border:1.5px solid '+c.bd+';color:'+c.ink+'">'+
+    '<i class="ti ti-alarm" style="font-size:26px;flex-shrink:0"></i>'+
+    '<div style="flex:1;min-width:0">'+
+      '<div style="font-size:10.5px;font-weight:800;letter-spacing:.09em">SISTA ANMÄLNINGSDAG</div>'+
+      '<div style="font-size:16px;font-weight:800;line-height:1.25">'+esc(when)+'</div>'+
+      '<div style="font-size:11.5px;opacity:.85;margin-top:1px">'+(myPi >= 0 ? 'Du har inte anmält dig än. Efter det kan bara admin anmäla dig.' : 'Efter det kan bara admin anmäla spelare.')+'</div>'+
+    '</div>'+
+    '<span style="flex-shrink:0;padding:4px 9px;border-radius:999px;background:'+c.pill+';color:#fff;font-size:11.5px;font-weight:800;white-space:nowrap">'+pill+'</span>'+
+  '</div>';
 }
 
 function compressImage(file, maxW, maxH, quality, cb) {
@@ -2743,7 +2852,19 @@ function bnavGo(k) {
   else if(k === 'mer') { if(document.getElementById('bsheet').classList.contains('open')) closeBottomSheet(); else openBottomSheet(); }
   syncBottomNav();
 }
+// Release 501: textstorlek per enhet (Normal / Stor / Extra stor). Hela appen skalas
+// med CSS-zoom så att allt växer i samma proportion, och valet sparas i webbläsaren.
+function getTextSize() { try { return parseFloat(localStorage.getItem('ct-textsize') || '1') || 1; } catch(e) { return 1; } }
+function markTextSizeButtons() { var v = getTextSize(); document.querySelectorAll('#bsheet .bs-ts button').forEach(function(b){ b.classList.toggle('on', Math.abs(parseFloat(b.dataset.ts) - v) < 0.01); }); }
+function setTextSize(v) {
+  try { if(v > 1) localStorage.setItem('ct-textsize', String(v)); else localStorage.removeItem('ct-textsize'); } catch(e) {}
+  document.documentElement.style.zoom = v > 1 ? String(v) : '';
+  document.documentElement.style.setProperty('--ctz', v > 1 ? String(v) : '1');
+  markTextSizeButtons();
+  try { if(window._bnavLayoutFix) window._bnavLayoutFix(); } catch(e) {}
+}
 function openBottomSheet() {
+  try { markTextSizeButtons(); } catch(e) {}
   var sh = document.getElementById('bsheet');
   sh.style.transform = '';
   sh.classList.add('open');
@@ -2811,7 +2932,8 @@ function setupBottomNav() {
       if(!vv) return;
       var gap = Math.round((vv.offsetTop + vv.height) - window.innerHeight);
       // Bara rimliga avvikelser (positiv = synlig yta längre ner än layoutens botten)
-      nav.style.transform = (gap > 2 && gap < vv.height * 0.7) ? 'translateY(' + gap + 'px)' : '';
+      var z = parseFloat(document.documentElement.style.zoom) || 1; // release 501: textstorlek
+      nav.style.transform = (gap > 2 && gap < vv.height * 0.7) ? 'translateY(' + Math.round(gap / z) + 'px)' : '';
     }
     function nudge(){
       if(document.body.classList.contains('kb-open') || isTextField(document.activeElement)) return;
@@ -6263,6 +6385,8 @@ function showCropModal(dataUrl, ratio, cb, outW, warnMinW, quality, allowFit) {
   box.className = 'modal modal-wide';
   box.innerHTML = h;
   ov.appendChild(box);
+  // Release 501: textstorleken (zoom på <html>) nollställs i beskärningen så att drag/zoom följer fingret
+  var pz = parseFloat(document.documentElement.style.zoom) || 1; if(pz !== 1) ov.style.zoom = String(1 / pz);
   document.body.appendChild(ov);
   setTimeout(function() {
     // Release 500: hämta rutan i DEN HÄR overlayn (inte första bästa med samma id)
@@ -13123,6 +13247,7 @@ function eventCardHTML(i,e) {
       '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex-shrink:0">'+registerBtn+statusBadgeEv+'</div>'+
     '</div>'+
     '<div style="margin-bottom:10px">'+eventPeriodRowHTML(e)+'</div>'+
+    eventRegDeadlineHTML(e, myPi)+
     (e.closed && e.results && e.results.length ? eventWinnerBoxHTML(t, e.results[0].pi) : '')+
     markerApprovalHtml+adminApprovalHtml+missingWarnHtml+
     '<button type="button" class="ev-toggle" aria-expanded="'+(foldOpen?'true':'false')+'" onclick="toggleEventFold(\''+e.id+'\')">'+
@@ -16123,7 +16248,7 @@ function buildBagDisplayHTML(p, tourUser) {
     if(extras.length) h += '<div style="font-size:12px;color:var(--text-2)">'+extras.join(' &nbsp;·&nbsp; ')+'</div>';
     if(bag.notes) h += '<div style="font-size:12px;color:var(--text-3);margin-top:8px;font-style:italic">"'+esc(bag.notes)+'"</div>';
   }
-  if(bag.img) h += '<img src="'+bag.img+'" style="width:100%;border-radius:10px;margin-top:'+(hasOtherContent?'14px':'0')+';display:block" alt="Bild på bagen">';
+  if(bag.img) h += '<img src="'+bag.img+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:100%;border-radius:10px;margin-top:'+(hasOtherContent?'14px':'0')+';display:block" alt="Bild på bagen">';
   h += '</div></div>';
   return h;
 }
@@ -21439,7 +21564,7 @@ function buildProfileHTML(pi){
   return '<div class="back-btn" onclick="goBackFromProfile()"><i class="ti ti-arrow-left"></i> Tillbaka</div>'+
     '<div style="display:flex;align-items:center;gap:16px;padding:0 0 1.25rem">'+
       (playerImg
-        ? '<img src="'+playerImg+'" style="width:72px;height:72px;border-radius:50%;object-fit:cover;flex-shrink:0;border:2px solid var(--green,#3B6D11)">'
+        ? '<img src="'+playerImg+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:72px;height:72px;border-radius:50%;object-fit:cover;flex-shrink:0;border:2px solid var(--green,#3B6D11)">'
         : '<div style="width:72px;height:72px;border-radius:50%;background:#E1F5EE;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:#0F6E56;flex-shrink:0">'+ini(p.name)+'</div>')+
       '<div><div style="font-size:22px;font-weight:700;color:var(--text)">'+esc(p.name)+'</div>'+
       '<div style="font-size:13px;color:var(--text-2);margin-top:3px">HCP '+fmtHcp(p.hcp)+' &nbsp;·&nbsp; '+esc(t.name+(t.season?' '+t.season:''))+'</div>'+
@@ -25484,6 +25609,20 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '30 november 2026 (502)',
+    items: [
+      { type: 'improved', text: 'Sista anmälningsdag syns nu supertydligt på deltävlingskortet. Har du inte anmält dig visas en stor gul ruta "SISTA ANMÄLNINGSDAG – lör 12 dec kl 23:59" med nedräkning (t.ex. "12 dagar kvar"). De sista två dagarna blir rutan röd och pulserar ("IMORGON" / "IDAG!"). Är du anmäld visas i stället en diskret grön rad, och när tiden gått ut står det att anmälan är stängd.' },
+    ]
+  },
+  {
+    date: '28 november 2026 (501)',
+    items: [
+      { type: 'improved', text: 'Mer appkänsla: sidan går inte längre att nyp-zooma av misstag (varken på iPhone eller Android), och textfält zoomar inte in när man trycker i dem.' },
+      { type: 'new', text: 'Bilder öppnas i en ny bildvisare där du kan nypa eller dubbeltrycka för att zooma och dra för att flytta. Stäng med X eller ett tryck utanför bilden. Gäller väggen, chattbilder, bild på bagen och profilbilden i spelarprofilen.' },
+      { type: 'new', text: 'Textstorlek: under Mer finns nu tre knappar (A A A) för Normal, Stor och Extra stor. Hela appen förstoras och valet sparas på telefonen.' },
+    ]
+  },
   {
     date: '26 november 2026 (500)',
     items: [
@@ -30058,7 +30197,7 @@ function buildGlobalPlayerProfileHTML(username) {
   h += '<div class="row" style="justify-content:space-between;align-items:flex-start">';
   h += '<div style="display:flex;align-items:center;gap:16px;padding:0 0 1.25rem">'+
     (playerImg
-      ? '<img src="'+playerImg+'" style="width:72px;height:72px;border-radius:50%;object-fit:cover;flex-shrink:0;border:2px solid var(--green,#3B6D11)">'
+      ? '<img src="'+playerImg+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:72px;height:72px;border-radius:50%;object-fit:cover;flex-shrink:0;border:2px solid var(--green,#3B6D11)">'
       : '<div style="width:72px;height:72px;border-radius:50%;background:#E1F5EE;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:#0F6E56;flex-shrink:0">'+ini(displayName)+'</div>')+
     '<div><div style="font-size:22px;font-weight:700;color:var(--text)">'+esc(displayName)+'</div>'+
     (playerBrandLogoTag(u.username, 20)?'<div class="brand-logo-box" style="background:#fff;border-radius:8px;padding:4px 9px;display:inline-flex;align-items:center;margin-top:5px">'+playerBrandLogoTag(u.username, 20)+'</div>':'')+
