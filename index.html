@@ -2335,7 +2335,7 @@ function eventPeriodRowHTML(e) {
 // dagen före ordinarie datum (samma regel som isRegistrationDeadlinePassed). Utseendet
 // beror på spelarens läge: inte anmäld = stor gul/röd ruta med nedräkning, anmäld = diskret
 // grön rad, tackat nej = neutral rad, passerad = grå "anmälan stängd".
-function eventRegDeadlineHTML(e, myPi) {
+function eventRegDeadlineHTML(e, myPi, ei) {
   if(!e || e.closed || !e.date) return '';
   var d = new Date(e.date + 'T12:00:00'); d.setDate(d.getDate() - 1);
   var dl = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
@@ -2349,20 +2349,25 @@ function eventRegDeadlineHTML(e, myPi) {
     if(registered) return '';
     return row('var(--surface2)', 'var(--border)', 'var(--text-2)', 'ti-lock', '<b>Anmälan är stängd</b> – sista dag var '+esc(dateShortSv(dl, false))+'. Kontakta admin om du vill vara med.');
   }
-  if(registered) return row('var(--green-light)', 'transparent', '#0F6E56', 'ti-circle-check', '<b>Du är anmäld</b> · anmälan stänger '+esc(when));
-  if(declined) return row('var(--surface2)', 'var(--border)', 'var(--text-2)', 'ti-calendar-x', 'Du har tackat nej · du kan ändra dig fram till <b>'+esc(when)+'</b>');
+  var actBtn = function(lbl, ic){ return (ei != null && myPi >= 0) ? '<button type="button" class="btn btn-sm btn-primary" style="flex-shrink:0;margin-left:auto;padding:4px 10px" onclick="event.stopPropagation();openSignupFlow('+ei+')"><i class="ti '+ic+'"></i> '+lbl+'</button>' : ''; };
+  // Release 504: Avanmäl dig direkt i den gröna raden (inte om resultat redan lämnats in)
+  if(registered) {
+    var played = (e.scoreSubmissions || []).some(function(x){ return x.pi === myPi; });
+    return '<div style="display:flex;align-items:center;gap:8px;margin:-2px 0 10px;padding:6px 6px 6px 10px;border-radius:10px;background:var(--green-light);color:#0F6E56;font-size:12.5px"><i class="ti ti-circle-check" style="font-size:16px;flex-shrink:0"></i><span style="min-width:0"><b>Du är anmäld</b> · stänger '+esc(when)+'</span>'+
+      ((!played && ei != null) ? '<button type="button" class="btn btn-sm" style="flex-shrink:0;margin-left:auto;padding:4px 10px;background:var(--surface);color:#B42318;border-color:#F1B5B0" onclick="event.stopPropagation();evQuickUnregister('+ei+')"><i class="ti ti-user-minus"></i> Avanmäl dig</button>' : '')+'</div>';
+  }
+  if(declined) return '<div style="display:flex;align-items:center;gap:8px;margin:-2px 0 10px;padding:6px 6px 6px 10px;border-radius:10px;background:var(--surface2);border:1px solid var(--border);color:var(--text-2);font-size:12.5px"><i class="ti ti-calendar-x" style="font-size:16px;flex-shrink:0"></i><span style="min-width:0">Du har tackat nej · ändra senast <b>'+esc(when)+'</b></span>'+actBtn('Ändra', 'ti-refresh')+'</div>';
+  // Release 503: kompaktare ruta med Anmäl-knapp direkt i rutan
   var urgent = left <= 2;
-  var pill = left === 0 ? 'IDAG!' : left === 1 ? 'IMORGON' : left + ' dagar kvar';
-  var c = urgent ? { bg:'linear-gradient(135deg,#FDE2E1,#FBD0CE)', bd:'#E24B4A', ink:'#9B1C1C', pill:'#D92D2A' }
-                 : { bg:'linear-gradient(135deg,#FFF4DC,#FFE7B3)', bd:'#E0A030', ink:'#7A4B00', pill:'#C77700' };
-  return '<div class="ev-deadline'+(urgent?' urgent':'')+'" style="display:flex;align-items:center;gap:10px;margin:-2px 0 10px;padding:10px 12px;border-radius:12px;background:'+c.bg+';border:1.5px solid '+c.bd+';color:'+c.ink+'">'+
-    '<i class="ti ti-alarm" style="font-size:26px;flex-shrink:0"></i>'+
-    '<div style="flex:1;min-width:0">'+
-      '<div style="font-size:10.5px;font-weight:800;letter-spacing:.09em">SISTA ANMÄLNINGSDAG</div>'+
-      '<div style="font-size:16px;font-weight:800;line-height:1.25">'+esc(when)+'</div>'+
-      '<div style="font-size:11.5px;opacity:.85;margin-top:1px">'+(myPi >= 0 ? 'Du har inte anmält dig än. Efter det kan bara admin anmäla dig.' : 'Efter det kan bara admin anmäla spelare.')+'</div>'+
+  var cnt = left === 0 ? 'IDAG!' : left === 1 ? 'imorgon' : left + ' dagar kvar';
+  var c = urgent ? { bg:'#FDE6E5', bd:'#E24B4A', ink:'#9B1C1C' } : { bg:'#FFF4DC', bd:'#E0A030', ink:'#7A4B00' };
+  return '<div class="ev-deadline'+(urgent?' urgent':'')+'" style="display:flex;align-items:center;gap:8px;margin:-2px 0 10px;padding:6px 6px 6px 10px;border-radius:10px;background:'+c.bg+';border:1px solid '+c.bd+';color:'+c.ink+'">'+
+    '<i class="ti ti-alarm" style="font-size:18px;flex-shrink:0"></i>'+
+    '<div style="flex:1;min-width:0;line-height:1.25">'+
+      '<div style="font-size:10px;font-weight:800;letter-spacing:.08em">SISTA ANMÄLAN</div>'+
+      '<div style="font-size:13px"><b>'+esc(when)+'</b> <span style="font-weight:'+(urgent?'800':'600')+';white-space:nowrap">· '+cnt+'</span></div>'+
     '</div>'+
-    '<span style="flex-shrink:0;padding:4px 9px;border-radius:999px;background:'+c.pill+';color:#fff;font-size:11.5px;font-weight:800;white-space:nowrap">'+pill+'</span>'+
+    actBtn('Anmäl dig', 'ti-golf')+
   '</div>';
 }
 
@@ -13247,7 +13252,7 @@ function eventCardHTML(i,e) {
       '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex-shrink:0">'+registerBtn+statusBadgeEv+'</div>'+
     '</div>'+
     '<div style="margin-bottom:10px">'+eventPeriodRowHTML(e)+'</div>'+
-    eventRegDeadlineHTML(e, myPi)+
+    eventRegDeadlineHTML(e, myPi, i)+
     (e.closed && e.results && e.results.length ? eventWinnerBoxHTML(t, e.results[0].pi) : '')+
     markerApprovalHtml+adminApprovalHtml+missingWarnHtml+
     '<button type="button" class="ev-toggle" aria-expanded="'+(foldOpen?'true':'false')+'" onclick="toggleEventFold(\''+e.id+'\')">'+
@@ -13521,6 +13526,17 @@ function sfAdminPick() {
   sfRemoveFromGroups(e, me, null);
   sfUpsertReg(e, me, { date: d, venue: sim ? _sf.venue : null, bollMode: 'admin' });
   save(); _sf.step = 'done'; renderSignupFlow();
+}
+// Release 504: snabb avanmälan från deltävlingskortet. Samma effekt som "Kan inte delta" i
+// anmälningsflödet: man tas bort ur sin boll och markeras som att man tackat nej.
+function evQuickUnregister(ei) {
+  var t = getTour(), e = t && t.events[ei], me = t ? getMyPi(t) : -1;
+  if(!e || me < 0) return;
+  var inG = sfGroupOf(e, me);
+  if(!confirm('Avanmäla dig från ' + (e.name || 'deltävlingen') + '?' + (inG ? '\n\nDu tas också bort ur din boll.' : '') + '\n\nDu kan anmäla dig igen fram till sista anmälningsdagen.')) return;
+  sfRemoveFromGroups(e, me, null);
+  var r = sfReg(e, me); if(r) r.declined = true; else { if(!e.registrations) e.registrations = []; e.registrations.push({ pi: me, date: e.date, declined: true }); }
+  save(); renderEvents();
 }
 function sfDecline() {
   var t = getTour(), e = sfEvt(t), me = getMyPi(t);
@@ -25609,6 +25625,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '30 november 2026 (504)',
+    items: [
+      { type: 'new', text: 'Avanmäl dig direkt från deltävlingskortet: den gröna raden "Du är anmäld" har nu en knapp "Avanmäl dig". Du får en fråga först, tas bort ur din boll om du har en, och kan anmäla dig igen fram till sista anmälningsdagen.' },
+    ]
+  },
+  {
+    date: '30 november 2026 (503)',
+    items: [
+      { type: 'improved', text: 'Rutan för sista anmälningsdag är mindre och lugnare: en rad med "SISTA ANMÄLAN – lör 12 dec kl 23:59 · 12 dagar kvar" och en Anmäl dig-knapp direkt i rutan. Den blir fortfarande röd de sista två dagarna. Har du tackat nej finns en Ändra-knapp i raden.' },
+    ]
+  },
   {
     date: '30 november 2026 (502)',
     items: [
