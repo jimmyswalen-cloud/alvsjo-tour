@@ -14018,8 +14018,24 @@ function openRegister(i) {
           '</div>'+dateRow+bollRow+
           (_regExpand && _regExpand[pi] ? '<div style="margin-top:6px"><button class="btn btn-sm" style="padding:2px 8px;font-size:11px" onclick="toggleRegExpand('+i+','+pi+')"><i class="ti ti-chevron-up"></i> Klar</button></div>' : '')+
         '</div>';
-      }).join('')
-    : '<p style="color:var(--text-3);font-size:13px">Inga spelare skapade.</p>';
+      })
+    : null;
+  // Release 509: du själv överst i en egen ruta, övriga spelare i en lista under
+  // (anmälda först, sedan oklart, sist de som inte deltar) – så man inte hamnar mitt i listan.
+  if(rows) {
+    var myRowPi = t.players.findIndex(function(p){ return p && currentUser && p.username === currentUser.username; });
+    var stOf = function(pi){ var r = regs.find(function(x){ return x.pi === pi; }); return r ? (r.declined ? 2 : 0) : 1; };
+    var others = t.players.map(function(p, pi){ return pi; }).filter(function(pi){ return t.players[pi] && pi !== myRowPi; })
+      .sort(function(a, b){ return (stOf(a) - stOf(b)) || String(t.players[a].name || '').localeCompare(String(t.players[b].name || ''), 'sv'); });
+    var cnt = [0,0,0]; others.forEach(function(pi){ cnt[stOf(pi)]++; });
+    var mine = myRowPi >= 0 ? '<div style="padding:4px 12px 2px;margin-bottom:14px;border-radius:12px;border:2px solid var(--green);background:var(--surface2)">' +
+        '<div style="font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--green-dark);margin-top:6px">DIN ANMÄLAN</div>' +
+        rows[myRowPi].replace('border-bottom:1px solid var(--border)', 'border-bottom:none') + '</div>' : '';
+    rows = mine +
+      '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:4px 0 2px"><span style="font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--text-3)">' + (myRowPi >= 0 ? 'ÖVRIGA SPELARE' : 'SPELARE') + '</span>' +
+        '<span style="font-size:11px;color:var(--text-3)">' + cnt[0] + ' anmälda · ' + cnt[1] + ' oklart · ' + cnt[2] + ' deltar ej</span></div>' +
+      others.map(function(pi){ return rows[pi]; }).join('');
+  } else rows = '<p style="color:var(--text-3);font-size:13px">Inga spelare skapade.</p>';
 
   var h = '<h3>Anmälningar – '+e.name+'</h3>';
   if(e.teeGroups && e.teeGroups.length) {
@@ -14027,7 +14043,7 @@ function openRegister(i) {
   }
   h += '<p style="font-size:12px;color:var(--text-2);margin-bottom:6px"><i class="ti ti-calendar"></i> Speltidsperiod: '+e.periodStart+' &ndash; '+e.periodEnd+' (ordinarie datum: '+e.date+')</p>';
   h += _sfModeBanner;
-  h += '<p style="font-size:13px;color:var(--text-2);margin-bottom:12px">Markera din status för tävlingen. "Anmäld" inkluderar dig i startlistan.</p>';
+  h += '<p style="font-size:13px;color:var(--text-2);margin-bottom:12px">Markera din status i rutan nedan. "Anmäld" inkluderar dig i startlistan.</p>';
   h += rows;
   h += '<hr class="divider">';
   h += buildDateGroupingHTML(e, t);
@@ -25729,6 +25745,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '1 december 2026 (509)',
+    items: [
+      { type: 'improved', text: 'Anmälningar: du ser nu alltid dig själv överst i en egen ruta, "Din anmälan", där du markerar Anmäld/Oklart/Deltar ej. Övriga spelare ligger i en lista under – anmälda först, sedan oklart och sist de som inte deltar – med en summering (t.ex. "7 anmälda · 5 oklart · 1 deltar ej").' },
+    ]
+  },
   {
     date: '1 december 2026 (508)',
     items: [
