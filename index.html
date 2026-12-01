@@ -5677,27 +5677,55 @@ function renderCourseStatsView() {
               (b&&b.poang!=null ? (b.poangEst ? '<span style="color:var(--gold);font-style:italic;white-space:nowrap">≈'+b.poang+'</span>' : b.poang) : dash)+'</span>'+
           '</div>';
         }).join('');
+        // ── Release 515: nytt bankort (alternativ B) ─────────────────────────────
+        // Bildheader med namn/par, flikar Brutto·Netto·Poäng som styr både det stora
+        // banrekordet och sorteringen av spelarlistan, övriga rekord i en liten rad.
+        var cpar = (dbEntry && dbEntry.holePars && dbEntry.holePars.length) ? dbEntry.holePars.reduce(function(a,b){ return a + (Number(b)||0); }, 0) : (dbEntry && dbEntry.par ? Number(dbEntry.par) : null);
+        var avgBits = [];
+        if(nR.length) avgBits.push('snitt netto ' + mean(nR,'netto'));
+        if(pR.length) avgBits.push('snitt poäng ' + (anyEst ? '≈' : '') + mean(pR,'poang'));
+        var recFor = { brutto: recB, netto: recN, poang: recP };
+        var recLbl = { brutto: 'Brutto', netto: 'Netto', poang: 'Poäng' };
+        var recVal = function(k, r){ return r ? (k === 'poang' ? r.poang + ' p' : r[k]) : null; };
+        var recSub = function(k, r){ if(!r) return '';
+          var parts = [];
+          if(k === 'brutto' && r.netto != null) parts.push('netto ' + r.netto);
+          if(k === 'netto') { parts.push('SHCP ' + (r.shcp != null ? r.shcp : '?')); if(r.brutto != null) parts.push('brutto ' + r.brutto); }
+          if(k === 'poang') parts.push('SHCP ' + (r.shcp != null ? r.shcp : '?'));
+          if(r.date) parts.push(fmtDate(r.date));
+          return parts.join(' · '); };
+        var bigRec = recFor[primary];
+        var tabs = '<div style="display:flex;gap:3px;padding:3px;border-radius:11px;background:var(--surface2);border:1px solid var(--border)">' +
+          ['brutto','netto','poang'].map(function(k){ var on = primary === k, has = !!recFor[k] || (k === 'netto' ? nR.length : k === 'poang' ? pR.length : bR.length);
+            return '<button type="button" data-cn="' + esc(c.name) + '" onclick="event.stopPropagation();setCourseStatsSort(this.dataset.cn,\'' + k + '\')" style="flex:1;border:none;border-radius:8px;padding:7px 0;font:inherit;font-size:13px;font-weight:700;cursor:pointer;' +
+              (on ? 'background:var(--green-dark);color:#fff' : 'background:transparent;color:var(--text-2)') + (has ? '' : ';opacity:.4') + '">' + recLbl[k] + '</button>'; }).join('') + '</div>';
+        var bigHtml = bigRec
+          ? '<div style="display:flex;align-items:center;gap:14px;margin-top:10px;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,rgba(224,184,90,.18),rgba(224,184,90,.04));border:1px solid rgba(224,184,90,.4)">' +
+              '<div style="font-size:42px;font-weight:900;color:var(--gold);line-height:1;flex-shrink:0">' + recVal(primary, bigRec) + '</div>' +
+              '<div style="min-width:0"><div style="font-size:10px;font-weight:800;letter-spacing:.1em;color:var(--gold)"><i class="ti ti-trophy"></i> BANREKORD ' + recLbl[primary].toUpperCase() + '</div>' +
+                '<div style="font-weight:800;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(bigRec.name) + '</div>' +
+                '<div style="font-size:11px;color:var(--text-3)">' + recSub(primary, bigRec) + '</div></div></div>'
+          : '<div style="margin-top:10px;padding:12px 14px;border-radius:14px;border:1px dashed var(--border);font-size:12px;color:var(--text-3)">Inget banrekord för ' + recLbl[primary].toLowerCase() + ' än.</div>';
+        var otherRecs = ['brutto','netto','poang'].filter(function(k){ return k !== primary && recFor[k]; })
+          .map(function(k){ var r = recFor[k]; return recLbl[k] + ' <b style="color:var(--text)">' + recVal(k, r) + '</b> · ' + esc(r.name); }).join(' &nbsp;·&nbsp; ');
+        var heroBgCss = img ? "background:linear-gradient(180deg,rgba(0,0,0,.05) 0%,rgba(8,14,11,.92) 100%),url('" + img + "') center/cover no-repeat"
+                            : 'background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(8,14,11,.9) 100%),linear-gradient(135deg,#4c8f58,#1d4428)';
         return '<div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">'+
-          '<div style="display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border);'+(dbEntry?'cursor:pointer':'')+'"'+(dbEntry?' onclick="openCourseProfile(\''+dbEntry.id+'\')"':'')+'>'+
-            (img?'<img src="'+img+'" style="width:56px;height:36px;object-fit:cover;border-radius:6px;flex-shrink:0">':'<div style="width:56px;height:36px;border-radius:6px;background:var(--surface2);flex-shrink:0"></div>')+
-            '<div style="flex:1"><div style="font-weight:600;font-size:15px">'+esc(c.name)+districtBadge+'</div>'+
-            '<div style="font-size:12px;color:var(--text-3)">'+c.rounds.length+(c.rounds.length!==1?' rundor':' runda')+' · '+typeLabel+'</div></div>'+
-            // Banans par till höger i rubriken (summa av hålens par, annars sparat totalpar)
-            (function(){
-              var cp = (dbEntry && dbEntry.holePars && dbEntry.holePars.length) ? dbEntry.holePars.reduce(function(a,b){ return a + (Number(b)||0); }, 0) : (dbEntry && dbEntry.par ? Number(dbEntry.par) : null);
-              return cp ? '<div style="text-align:right;flex-shrink:0"><div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em">Par</div><div style="font-size:24px;font-weight:800;color:var(--text);line-height:1.1">'+cp+'</div></div>' : '';
-            })()+
-          '</div>'+
-          // Rutnät med 2 kolumner; sista rutans kantlinjer döljs via negativ marginal
-          '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0 -1px -1px 0">'+tiles+'</div>'+
-          '<div style="height:12px"></div>'+buildCourseHoleBreakdownHTML(c.name, simMode)+
+          '<div style="height:112px;' + heroBgCss + ';display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding:12px 16px;' + (dbEntry ? 'cursor:pointer' : '') + '"' + (dbEntry ? ' onclick="openCourseProfile(\'' + dbEntry.id + '\')"' : '') + '>' +
+            '<div style="min-width:0"><div style="font-weight:800;font-size:18px;color:#fff;text-shadow:0 1px 8px rgba(0,0,0,.5)">' + esc(c.name) + districtBadge + '</div>' +
+              '<div style="font-size:12px;color:rgba(255,255,255,.8)">' + c.rounds.length + (c.rounds.length !== 1 ? ' rundor' : ' runda') + ' · ' + typeLabel + (avgBits.length ? ' · ' + avgBits.join(' · ') : '') + '</div></div>' +
+            (cpar ? '<div style="text-align:right;flex-shrink:0;color:#fff"><div style="font-size:10px;letter-spacing:.06em;opacity:.8">PAR</div><div style="font-size:26px;font-weight:800;line-height:1">' + cpar + '</div></div>' : '') +
+          '</div>' +
+          '<div style="padding:12px 16px 0">' + tabs + bigHtml +
+            (otherRecs ? '<div style="font-size:11.5px;color:var(--text-3);margin-top:8px"><i class="ti ti-trophy" style="font-size:11px;color:var(--gold)"></i> ' + otherRecs + '</div>' : '') +
+          '</div>' +
+          '<div style="height:10px"></div>' + buildCourseHoleBreakdownHTML(c.name, simMode) +
           (hiddenN ? '<div style="margin:0 16px 4px;font-size:11px;color:var(--text-3)"><i class="ti ti-users-group" style="font-size:11px"></i> Snitt och hål för hål bygger på alla '+c.rounds.length+' rundor från alla klubbhus. Banrekord och spelarlistan visar bara spelare du delar klubbhus med.</div>' : '')+
           '<div style="padding:0 16px">'+
-            '<div style="font-size:11px;color:var(--text-3);padding:8px 0 2px">Spelarnas bästa runda, sorterad på <b style="color:var(--green-dark)">'+(primary==='netto'?'netto':primary==='brutto'?'brutto':'poäng')+'</b>'+(primary==='netto'?' (lika netto → lägre SHCP först)':primary==='poang'?' (lika poäng → lägre SHCP först)':' (lägst först)')+' · tryck på en rubrik för att sortera</div>'+
-            '<div style="display:grid;grid-template-columns:'+COLS+';gap:4px;font-size:11px;color:var(--text-3);padding:5px 0 7px;border-bottom:1px solid var(--border)">'+
+            '<div style="display:grid;grid-template-columns:'+COLS+';gap:4px;font-size:11px;color:var(--text-3);padding:8px 0 7px;border-bottom:1px solid var(--border)">'+
               '<span style="text-align:center">#</span><span>Spelare</span>'+
-              [['netto','Netto'],['brutto','Brutto'],['poang','Poäng']].map(function(k){ var on = primary === k[0];
-                return '<span role="button" data-cn="'+esc(c.name)+'" onclick="event.stopPropagation();setCourseStatsSort(this.dataset.cn,\''+k[0]+'\')" style="text-align:right;cursor:pointer;white-space:nowrap;'+(on?'color:var(--green-dark);font-weight:800;text-decoration:underline;text-underline-offset:3px':'')+'">'+k[1]+(on?' <i class="ti ti-arrow-narrow-'+(k[0]==='poang'?'down':'up')+'" style="font-size:11px"></i>':'')+'</span>'; }).join('')+
+              [['netto','Nto'],['brutto','Brt'],['poang','Pts']].map(function(k){ var on = primary === k[0];
+                return '<span role="button" data-cn="'+esc(c.name)+'" onclick="event.stopPropagation();setCourseStatsSort(this.dataset.cn,\''+k[0]+'\')" style="text-align:right;cursor:pointer;white-space:nowrap;'+(on?'color:var(--green-dark);font-weight:800':'')+'">'+k[1]+'</span>'; }).join('')+
             '</div>'+playerRows+
           '</div>'+
           (anyEst ? '<div style="margin:0 16px;padding:8px 10px 10px;font-size:11px;color:var(--text-2);line-height:1.4;border-top:1px dashed var(--border)">'+
@@ -25762,6 +25790,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '1 december 2026 (515)',
+    items: [
+      { type: 'improved', text: 'Nytt utseende på banorna i Banstatistik: banans bild som header med namn, par och snitt. Flikarna Brutto · Netto · Poäng visar banrekordet stort i guld och sorterar samtidigt spelarlistan. De andra rekorden står i en rad under. Det ojämna rutnätet med en tom ruta är borta.' },
+    ]
+  },
   {
     date: '1 december 2026 (514)',
     items: [
