@@ -4610,6 +4610,9 @@ function detectBrandLogos(brands) {
 // (klicka "+X fler spelare" för att visa upp till 10 till i taget) - annars
 // visades bara topp 5 med en statisk, oklickbar "+N fler spelare"-text.
 var _courseStatsExpanded = {};
+// Release 513: valbar sortering av spelarlistan i banstatistiken (netto / brutto / poäng), per bana
+var _courseStatsSort = {};
+function setCourseStatsSort(courseName, key) { _courseStatsSort[courseName] = key; renderCourseStatsView(); }
 function expandCourseStatsPlayers(courseName) {
   _courseStatsExpanded[courseName] = (_courseStatsExpanded[courseName] || 5) + 10;
   renderCourseStatsView();
@@ -5613,7 +5616,10 @@ function renderCourseStatsView() {
         if(recP) tiles += tile('Banrekord poäng', recP.poang+' p', recP, 'SHCP '+(recP.shcp!=null?recP.shcp:'?'));
 
         // Spelarlistan: rankas på varje spelares bästa runda (netto, lika -> lägre SHCP).
-        var cmpRound = primary==='netto' ? cmpNetto : cmpPoang;
+        // Release 513: man kan klicka på Netto/Brutto/Poäng i rubriken för att sortera om.
+        var defPrimary = bR.length ? 'brutto' : primary; // release 514: brutto som standard
+        primary = (_courseStatsSort[c.name] && ['netto','brutto','poang'].indexOf(_courseStatsSort[c.name]) >= 0) ? _courseStatsSort[c.name] : defPrimary;
+        var cmpRound = primary==='netto' ? cmpNetto : (primary==='brutto' ? cmpBrutto : cmpPoang);
         var players = Object.values(c.players).map(function(p){
           var rs = p.rounds.filter(function(r){ return r[primary] != null; });
           var bestRound = rs.length ? rs.slice().sort(cmpRound)[0] : null;
@@ -5622,7 +5628,7 @@ function renderCourseStatsView() {
           // utan placering - annars såg det ut som att spelaren saknade statistik helt.
           var fallback = null;
           if(!bestRound) {
-            var other = primary === 'netto' ? 'poang' : 'netto';
+            var other = primary === 'poang' ? 'netto' : (primary === 'brutto' ? 'netto' : 'poang');
             var ro = p.rounds.filter(function(r){ return r[other] != null && !(other==='poang' && r.poangEst); });
             if(ro.length) fallback = ro.slice().sort(other==='poang' ? cmpPoang : cmpNetto)[0];
             else { var rb = p.rounds.filter(function(r){ return r.brutto != null; }); if(rb.length) fallback = rb.slice().sort(cmpBrutto)[0]; }
@@ -5636,7 +5642,7 @@ function renderCourseStatsView() {
           if(a.partial && b.partial && a.show.poang != null && b.show.poang != null && a.show.poang !== b.show.poang) return b.show.poang - a.show.poang;
           return (a.name||'').localeCompare(b.name||'', 'sv');
         });
-        var sameRank = function(x, y){ return x[primary]===y[primary] && shcpOrd(x)===shcpOrd(y); };
+        var sameRank = function(x, y){ return x[primary]===y[primary] && (primary === 'brutto' || shcpOrd(x)===shcpOrd(y)); };
         var rankOf = [];
         players.forEach(function(p, idx){
           if(idx>0 && p.best && players[idx-1].best && sameRank(p.best, players[idx-1].best)) rankOf[idx] = rankOf[idx-1];
@@ -5666,7 +5672,7 @@ function renderCourseStatsView() {
             '<div style="display:flex;align-items:center;gap:8px;min-width:0">'+(pImg?'<img src="'+pImg+'" style="width:26px;height:26px;border-radius:50%;object-fit:cover;flex-shrink:0">':'<div style="width:26px;height:26px;border-radius:50%;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:var(--text-2);flex-shrink:0">'+pIni+'</div>')+
               '<div style="min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(p.name)+star+'</div>'+(subParts.length?'<div style="font-size:11px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+subParts.join(' · ')+'</div>':'')+'</div></div>'+
             '<span style="text-align:right;'+(primary==='netto'?'color:var(--green-dark);font-weight:700':'color:var(--text)')+'">'+(b&&b.netto!=null?b.netto:dash)+'</span>'+
-            '<span style="text-align:right;color:var(--text)">'+(b&&b.brutto!=null?b.brutto:dash)+'</span>'+
+            '<span style="text-align:right;'+(primary==='brutto'?'color:var(--green-dark);font-weight:700':'color:var(--text)')+'">'+(b&&b.brutto!=null?b.brutto:dash)+'</span>'+
             '<span style="text-align:right;'+(primary==='poang'?'color:var(--green-dark);font-weight:700':'color:var(--text-2)')+'"'+(b&&b.poangEst?' title="Uppskattad poäng - hål-för-hål-scorekort saknas"':'')+'>'+
               (b&&b.poang!=null ? (b.poangEst ? '<span style="color:var(--gold);font-style:italic;white-space:nowrap">≈'+b.poang+'</span>' : b.poang) : dash)+'</span>'+
           '</div>';
@@ -5687,9 +5693,11 @@ function renderCourseStatsView() {
           '<div style="height:12px"></div>'+buildCourseHoleBreakdownHTML(c.name, simMode)+
           (hiddenN ? '<div style="margin:0 16px 4px;font-size:11px;color:var(--text-3)"><i class="ti ti-users-group" style="font-size:11px"></i> Snitt och hål för hål bygger på alla '+c.rounds.length+' rundor från alla klubbhus. Banrekord och spelarlistan visar bara spelare du delar klubbhus med.</div>' : '')+
           '<div style="padding:0 16px">'+
-            '<div style="font-size:11px;color:var(--text-3);padding:8px 0 2px">Spelarnas bästa runda, rankad på '+(primary==='netto'?'netto (lika netto → lägre SHCP först)':'poäng (lika poäng → lägre SHCP först)')+'</div>'+
+            '<div style="font-size:11px;color:var(--text-3);padding:8px 0 2px">Spelarnas bästa runda, sorterad på <b style="color:var(--green-dark)">'+(primary==='netto'?'netto':primary==='brutto'?'brutto':'poäng')+'</b>'+(primary==='netto'?' (lika netto → lägre SHCP först)':primary==='poang'?' (lika poäng → lägre SHCP först)':' (lägst först)')+' · tryck på en rubrik för att sortera</div>'+
             '<div style="display:grid;grid-template-columns:'+COLS+';gap:4px;font-size:11px;color:var(--text-3);padding:5px 0 7px;border-bottom:1px solid var(--border)">'+
-              '<span style="text-align:center">#</span><span>Spelare</span><span style="text-align:right">Netto</span><span style="text-align:right">Brutto</span><span style="text-align:right">Poäng</span>'+
+              '<span style="text-align:center">#</span><span>Spelare</span>'+
+              [['netto','Netto'],['brutto','Brutto'],['poang','Poäng']].map(function(k){ var on = primary === k[0];
+                return '<span role="button" data-cn="'+esc(c.name)+'" onclick="event.stopPropagation();setCourseStatsSort(this.dataset.cn,\''+k[0]+'\')" style="text-align:right;cursor:pointer;white-space:nowrap;'+(on?'color:var(--green-dark);font-weight:800;text-decoration:underline;text-underline-offset:3px':'')+'">'+k[1]+(on?' <i class="ti ti-arrow-narrow-'+(k[0]==='poang'?'down':'up')+'" style="font-size:11px"></i>':'')+'</span>'; }).join('')+
             '</div>'+playerRows+
           '</div>'+
           (anyEst ? '<div style="margin:0 16px;padding:8px 10px 10px;font-size:11px;color:var(--text-2);line-height:1.4;border-top:1px dashed var(--border)">'+
@@ -25754,6 +25762,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '1 december 2026 (514)',
+    items: [
+      { type: 'improved', text: 'Banstatistik: spelarlistan sorteras nu på brutto som standard (lägst brutto först). Saknar banan bruttoresultat används netto, och annars poäng. Du kan fortfarande trycka på Netto eller Poäng för att sortera om.' },
+    ]
+  },
+  {
+    date: '1 december 2026 (513)',
+    items: [
+      { type: 'new', text: 'Banstatistik: tryck på Netto, Brutto eller Poäng i spelarlistans rubrik för att sortera på den kolumnen. Aktiv sortering är grön, understruken och har en pil, och raden ovanför talar om vad listan är sorterad på. Valet gäller per bana.' },
+    ]
+  },
   {
     date: '1 december 2026 (512)',
     items: [
