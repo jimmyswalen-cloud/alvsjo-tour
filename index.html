@@ -360,6 +360,14 @@ body.has-bnav.kb-open #bnav{display:none}
 .fr-pill{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#E24B4A;color:#fff;font-size:11px;line-height:18px}
 .avb-lbl{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:12px 0 6px}
 .avb-row{display:flex;flex-wrap:wrap;gap:6px}
+.nudge-card{margin-bottom:12px;padding:12px 14px;display:flex;gap:12px;align-items:center;border-color:var(--green)}
+.nudge-ico{width:54px;height:54px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#1D9E75,#0F6E56);color:#fff;font-size:26px}
+.nudge-prog{height:5px;border-radius:3px;background:var(--surface2);overflow:hidden;margin-top:10px}
+.nudge-prog span{display:block;height:100%;background:linear-gradient(90deg,#1D9E75,#9CC36A);border-radius:3px}
+.nudge-hl{outline:3px solid #1D9E75 !important;outline-offset:2px;transition:outline-color .3s}
+.pf-avatar{display:flex;align-items:center;gap:14px;padding:12px 14px;margin-bottom:10px}
+.pf-avatar img,.pf-avatar-ph{width:84px;height:84px;border-radius:50%;object-fit:cover;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,.2);cursor:zoom-in}
+.pf-avatar-ph{display:flex;align-items:center;justify-content:center;background:var(--surface2);font-size:34px;color:var(--text-3);cursor:default;box-shadow:none}
 .pf-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 14px}
 .pf-nav-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;border:1px solid var(--border);background:var(--surface);color:var(--text-2);border-radius:12px;padding:8px 4px 7px;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;line-height:1.15;text-align:center}
 .pf-nav-btn:active{background:var(--surface2)}
@@ -16395,13 +16403,44 @@ function pfNavHTML(h) {
   return '<div class="pf-nav n' + keys.length + '">' + keys.map(function(k){ var l = PF_LABELS[k] || ['ti-point', k];
     return '<button type="button" class="pf-nav-btn" onclick="pfJump(this,\'' + k + '\')"><i class="ti ' + l[0] + '"></i><span>' + l[1] + '</span></button>'; }).join('') + '</div>';
 }
+// Release 548: spelarens avatar högst upp på profilen, ovanför snabbknapparna
+function pfAvatarHTML(username) {
+  try {
+    var u = findUser(username); if(!u) return '';
+    var av = userAvatarImg(u), me = currentUser && currentUser.username === username;
+    if(!av && !me) return '';
+    return '<div class="card pf-avatar">' +
+      (av ? '<img src="' + av + '" onclick="event.stopPropagation();openImageLightbox(this.src)" alt="Avatar">'
+          : '<div class="pf-avatar-ph"><i class="ti ti-mood-smile"></i></div>') +
+      '<div style="min-width:0"><div style="font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--text-3)">' + (me ? 'MIN AVATAR' : 'AVATAR') + '</div>' +
+      '<div style="font-size:13px;color:var(--text-2);margin-top:2px">' + (av ? 'Redo för första tee.' : 'Skapa en tecknad version av dig själv.') + '</div>' +
+      (me ? '<button class="btn btn-sm" style="margin-top:6px" onclick="openAvatarBuilder()"><i class="ti ti-mood-smile"></i> ' + (av ? 'Ändra avatar' : 'Skapa avatar') + '</button>' : '') +
+      '</div></div>';
+  } catch(e) { return ''; }
+}
 function pfJump(btn, key) {
   var root = (btn && btn.closest('#global-player-profile,#oom-profile')) || document;
   var el = root.querySelector('[data-pf="' + key + '"]'); if(!el) return;
-  var hero = document.querySelector('.hero.hero-sticky'), off = 10;
-  if(hero) { var hb = hero.getBoundingClientRect().bottom; if(hb > 0 && hb < window.innerHeight / 2) off += hb; }
-  el.style.scrollMarginTop = off + 'px'; // scrollIntoView klarar även appens textstorleks-zoom
-  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // Release 547: räkna ut målet själv (rubriken högst upp tas med), scrolla rätt behållare och
+  // efterjustera när scrollningen är klar – så att blocket alltid hamnar överst.
+  var sc = pfScrollParent(el), win = sc === document.scrollingElement || sc === document.documentElement || sc === document.body;
+  var by = function(d, smooth){ (win ? window : sc).scrollBy({ top: d, behavior: smooth ? 'smooth' : 'auto' }); };
+  by(el.getBoundingClientRect().top - pfTopLimit(sc, win), true);
+  var tries = 0, fix = function(){ var d = el.getBoundingClientRect().top - pfTopLimit(sc, win); if(Math.abs(d) > 3 && tries++ < 3) { by(d, false); setTimeout(fix, 120); } };
+  setTimeout(fix, 650);
+}
+function pfScrollParent(el) {
+  for(var p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    var oy = getComputedStyle(p).overflowY;
+    if((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight + 2) return p;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+function pfTopLimit(sc, win) {
+  var t = 12, hero = document.querySelector('.hero.hero-sticky');
+  if(hero) { var hb = hero.getBoundingClientRect().bottom; if(hb > 0 && hb < window.innerHeight * 0.6) t = hb + 12; }
+  if(!win) t = Math.max(t, sc.getBoundingClientRect().top + 12);
+  return t;
 }
 function openMyCoursesEdit(username) {
   if(!isAdmin() && (!currentUser || currentUser.username !== username)) return;
@@ -16683,15 +16722,7 @@ function buildBagDisplayHTML(p, tourUser) {
     if(bag.notes) h += '<div style="font-size:12px;color:var(--text-3);margin-top:8px;font-style:italic">"'+esc(bag.notes)+'"</div>';
   }
   if(bag.img) h += '<img src="'+bag.img+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:100%;border-radius:10px;margin-top:'+(hasOtherContent?'14px':'0')+';display:block" alt="Bild på bagen">';
-  // Release 522: spelarens avatar längst ner i bag-kortet
-  try {
-    var _bu = tourUser && tourUser.username ? (findUser(tourUser.username) || tourUser) : null, _ba = _bu ? userAvatarImg(_bu) : null;
-    if(_ba) h += '<div style="display:flex;align-items:center;gap:14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">'+
-      '<img src="'+_ba+'" onclick="event.stopPropagation();openImageLightbox(this.src)" alt="Avatar" style="cursor:zoom-in;width:96px;height:96px;border-radius:50%;object-fit:cover;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,.2)">'+
-      '<div style="min-width:0"><div style="font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--text-3)">'+(canEdit && currentUser && currentUser.username===_bu.username ? 'MIN AVATAR' : 'AVATAR')+'</div>'+
-        '<div style="font-size:13px;color:var(--text-2);margin-top:2px">Redo för första tee.</div>'+
-        (currentUser && currentUser.username===_bu.username ? '<button class="btn btn-sm" style="margin-top:6px" onclick="openAvatarBuilder()"><i class="ti ti-mood-smile"></i> Ändra avatar</button>' : '')+'</div></div>';
-  } catch(e) {}
+  // (Release 548: avataren visas nu högst upp på profilen, ovanför snabbknapparna – se pfAvatarHTML)
   h += '</div></div>';
   return h;
 }
@@ -18849,7 +18880,7 @@ function subscribeFriends() {
   unsubscribeFriends();
   _fr.user = me;
   _fr.unsubF = FRIENDS_COL.where('users', 'array-contains', me).onSnapshot(function(snap){
-    _fr.list = []; snap.forEach(function(d){ var x = d.data(); x.id = d.id; _fr.list.push(x); });
+    _fr.list = []; snap.forEach(function(d){ var x = d.data(); x.id = d.id; _fr.list.push(x); }); _fr.loaded = true;
     frOnChange();
   }, function(err){ console.error('friendships', err); });
   _fr.unsubT = DM_COL.where('users', 'array-contains', me).onSnapshot(function(snap){
@@ -18859,7 +18890,7 @@ function subscribeFriends() {
 }
 function unsubscribeFriends() {
   try { if(_fr.unsubF) _fr.unsubF(); if(_fr.unsubT) _fr.unsubT(); if(_fr.unsubMsg) _fr.unsubMsg(); } catch(e) {}
-  _fr.unsubF = _fr.unsubT = _fr.unsubMsg = null; _fr.list = []; _fr.threads = []; _fr.user = null;
+  _fr.unsubF = _fr.unsubT = _fr.unsubMsg = null; _fr.loaded = false; _fr.list = []; _fr.threads = []; _fr.user = null;
 }
 function frOnChange() {
   try { renderHomeFriendsWidget(); } catch(e) {}
@@ -22309,6 +22340,7 @@ function buildProfileHTML(pi){
       '<div style="font-size:13px;color:var(--text-2);margin-top:3px">HCP '+fmtHcp(p.hcp)+' &nbsp;·&nbsp; '+esc(t.name+(t.season?' '+t.season:''))+'</div>'+
       '<div style="font-size:12px;color:var(--text-3);margin-top:2px">'+ptsLabel+'</div></div>'+
     '</div>'+
+    (p.username ? pfAvatarHTML(p.username) : '')+
     '%%PFNAV%%'+
     pfSec('rundor', (p.username && buildAllScorecardsHTML(p.username, 'tp')) || recentRoundsHTML)+
     '<div class="pf-sec" data-pf="tour">'+
@@ -26355,6 +26387,32 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '4 december 2026 (550)',
+    items: [
+      { type: 'new', text: 'Profilpåminnelser: när du loggar in kollar appen vad som saknas i din profil och visar EN slumpvis fråga högst upp på startsidan – t.ex. "Vad har du för driver?", "Du har inte valt någon drömbana" eller "Vilket är ditt favoritmärke?". Knappen tar dig direkt rätt, och en mätare visar hur mycket av profilen som är ifylld.' },
+      { type: 'new', text: 'Påminnelserna visas aldrig under en pågående rond (sällskapsrond eller tävlingsrond samma dag som du inte skickat in). "Inte nu" skjuter upp just den frågan i 7 dagar.' },
+    ]
+  },
+  {
+    date: '4 december 2026 (549)',
+    items: [
+      { type: 'improved', text: 'Spelarprofilen tar mindre plats: raden "← TOURER / Spelare" och knappen "Ny användare" visas bara i spelarlistan, inte på själva profilen. "Spelare" står i stället som en liten rubrik ovanför spelarens namn.' },
+      { type: 'improved', text: '"Tillbaka" på en profil går nu dit man kom ifrån – t.ex. hemskärmen, touren eller banstatistiken – och bara till spelarlistan om man öppnade profilen därifrån.' },
+    ]
+  },
+  {
+    date: '4 december 2026 (548)',
+    items: [
+      { type: 'changed', text: 'Avataren visas nu högst upp på profilen, ovanför snabbknapparna (tidigare längst ner i What\'s in the Bag). På din egen profil finns knappen Ändra avatar – eller Skapa avatar om du inte har någon än.' },
+    ]
+  },
+  {
+    date: '4 december 2026 (547)',
+    items: [
+      { type: 'fixed', text: 'Profilens snabbknappar scrollade bara halvvägs. Nu hamnar det valda blocket överst, direkt under rubriken.' },
+    ]
+  },
   {
     date: '4 december 2026 (546)',
     items: [
@@ -31847,24 +31905,141 @@ function avbSave() {
   });
 }
 // Påminnelse på startsidan om profilbild saknas. "Inte nu" döljer den i 14 dagar (per enhet).
-function renderHomePhotoReminder() {
+// ══ PROFILPÅMINNELSER (release 550) ════════════════════════════════════════
+// Vid inloggning kollas vad spelaren saknar i sin profil. EN slumpvis vald påminnelse visas
+// högst upp på startsidan (samma under hela besöket), med en knapp som tar en direkt till rätt
+// ställe. "Inte nu" skjuter upp just den frågan i 7 dagar. Visas aldrig under en pågående rond.
+// Ersätter den tidigare profilbildspåminnelsen (release 517), som nu är en av frågorna.
+function nudgeBag(u) { return (u && u.bag) || {}; }
+function nudgeHasClub(u, type) { return (nudgeBag(u).clubs || []).some(function(c){ return c && c.type === type; }); }
+function nudgeOpenBagClub(type) {
+  openBagEdit(currentUser.username);
+  setTimeout(function(){ try { addBagClub(); if(type && _bagClubDraft && _bagClubDraft.type !== type) { _bagClubDraft.type = type; renderBagClubForm(); } } catch(e) {} }, 60);
+}
+function nudgeFocus(id) {
+  var n = 0, f = function(){ var el = document.getElementById(id);
+    if(!el) { if(n++ < 15) setTimeout(f, 80); return; }
+    try { el.scrollIntoView({ block: 'center' }); el.focus(); el.classList.add('nudge-hl'); setTimeout(function(){ el.classList.remove('nudge-hl'); }, 2600); } catch(e) {} };
+  setTimeout(f, 80);
+}
+var PROFILE_NUDGES = [
+  { key:'bild', icon:'ti-camera', q:'Du har ingen profilbild än', sub:'Så känner gänget igen dig i listor, bollar och på väggen.', btn:'Skapa avatar', btn2:['Ladda upp bild', function(){ openMyProfile(); }],
+    miss: function(u){ return !playerPhoto(u.username, u.img) && !userAvatarImg(u); }, go: function(){ openAvatarBuilder(); }, avatarDemo: true },
+  { key:'avatar', icon:'ti-mood-smile', q:'Du har ingen avatar än', sub:'Skapa en tecknad version av dig själv – keps, frisyr, tröja och logga.', btn:'Skapa avatar',
+    miss: function(u){ return !!playerPhoto(u.username, u.img) && !userAvatarImg(u); }, go: function(){ openAvatarBuilder(); }, avatarDemo: true },
+  { key:'hcp', icon:'ti-scale', q:'Vad har du för HCP?', sub:'Ditt handicap används i tävlingar och sällskapsronder.', btn:'Ange HCP',
+    miss: function(u){ return u.hcp == null || u.hcp === ''; }, go: function(){ openMyProfile(); nudgeFocus('mp-hcp'); } },
+  { key:'marke', icon:'ti-heart', q:'Vilket är ditt favoritmärke?', sub:'Visas som "Team …" överst i din bag.', btn:'Välj märke',
+    miss: function(u){ return !nudgeBag(u).favoriteBrand; }, go: function(){ openBagEdit(currentUser.username); nudgeFocus('bag-favoritebrand'); } },
+  { key:'driver', icon:'ti-golf', q:'Vad har du för driver?', sub:'Lägg in den i What\'s in the Bag – gärna med skaft och carry.', btn:'Lägg in driver',
+    miss: function(u){ return !nudgeHasClub(u, 'Driver'); }, go: function(){ nudgeOpenBagClub('Driver'); } },
+  { key:'putter', icon:'ti-golf', q:'Vilken putter rullar du med?', sub:'Lägg in den i What\'s in the Bag.', btn:'Lägg in putter',
+    miss: function(u){ return !nudgeHasClub(u, 'Putter'); }, go: function(){ nudgeOpenBagClub('Putter'); } },
+  { key:'jarn', icon:'ti-golf', q:'Vilka järn spelar du med?', sub:'Lägg in järnen i What\'s in the Bag.', btn:'Lägg in järn',
+    miss: function(u){ return !nudgeHasClub(u, 'Järn'); }, go: function(){ nudgeOpenBagClub('Järn'); } },
+  { key:'wedge', icon:'ti-golf', q:'Vilka wedgar har du i bagen?', sub:'Loft och avstånd är guld värda när kompisarna ska jämföra.', btn:'Lägg in wedge',
+    miss: function(u){ return !nudgeHasClub(u, 'Wedge'); }, go: function(){ nudgeOpenBagClub('Wedge'); } },
+  { key:'boll', icon:'ti-circle', q:'Vilken boll spelar du?', sub:'Lägg in den i What\'s in the Bag.', btn:'Välj boll',
+    miss: function(u){ return !nudgeBag(u).ball; }, go: function(){ openBagEdit(currentUser.username); nudgeFocus('bag-ball'); } },
+  { key:'skor', icon:'ti-shoe', q:'Vilka golfskor går du i?', sub:'Lägg in dem i What\'s in the Bag.', btn:'Lägg in skor',
+    miss: function(u){ return !nudgeBag(u).shoes; }, go: function(){ openBagEdit(currentUser.username); nudgeFocus('bag-shoes'); } },
+  { key:'baggen', icon:'ti-camera', q:'Visa upp din bag!', sub:'Ladda upp en bild på bagen – den visas på din profil.', btn:'Ladda upp bild',
+    miss: function(u){ return !nudgeBag(u).img; }, go: function(){ openBagEdit(currentUser.username); nudgeFocus('bag-img-btn'); } },
+  { key:'favbana', icon:'ti-flag-3', q:'Vilken är din favoritbana?', sub:'Visas under Mina banor på din profil.', btn:'Välj favoritbana',
+    miss: function(u){ return !nudgeBag(u).favCourse; }, go: function(){ openMyCoursesEdit(currentUser.username); nudgeFocus('mc-fav'); } },
+  { key:'drombana', icon:'ti-sparkles', q:'Du har inte valt någon drömbana', sub:'Augusta? St Andrews? Berätta var du helst av allt vill spela.', btn:'Välj drömbana',
+    miss: function(u){ return !nudgeBag(u).dreamCourse; }, go: function(){ openMyCoursesEdit(currentUser.username); nudgeFocus('mc-dream'); } },
+  { key:'styrkor', icon:'ti-bolt', q:'Vad är din styrka på banan?', sub:'Fyll i styrkor och svagheter – de visas på din profil.', btn:'Fyll i',
+    miss: function(u){ return !(u.strengths && u.strengths.length) && !(u.weaknesses && u.weaknesses.length); }, go: function(){ viewMyProfile(); editStrengthsFromGlobalProfile(currentUser.username); } },
+  { key:'kladmarke', icon:'ti-shirt', q:'Vilket klädmärke spelar du i?', sub:'Lägg in det i What\'s in the Bag.', btn:'Välj klädmärke',
+    miss: function(u){ return !nudgeBag(u).clothingBrand; }, go: function(){ openBagEdit(currentUser.username); nudgeFocus('bag-clothingbrand'); } },
+  { key:'matare', icon:'ti-ruler-measure', q:'Använder du avståndsmätare eller GPS?', sub:'Lägg in den i What\'s in the Bag.', btn:'Lägg in',
+    miss: function(u){ var b = nudgeBag(u); return !b.rangefinder && !b.gpsDevice; }, go: function(){ openBagEdit(currentUser.username); nudgeFocus('bag-rangefinder'); } },
+  { key:'vanner', icon:'ti-users', q:'Lägg till dina golfkompisar', sub:'Som vänner kan ni skicka meddelanden till varandra i appen.', btn:'Hitta vänner',
+    miss: function(u){ return !!(_fr && _fr.user === u.username && _fr.loaded) && !(_fr.list || []).some(function(f){ return f && f.status === 'accepted'; }); },
+    go: function(){ openFriends('search'); } }
+];
+function nudgeSnoozes(un) { try { return JSON.parse(localStorage.getItem('ct-nudge-snooze-' + un) || '{}') || {}; } catch(e) { return {}; } }
+function nudgeMissing(u) {
+  var sn = nudgeSnoozes(u.username), now = Date.now();
+  // Gamla "Inte nu" på profilbildspåminnelsen gäller fortfarande
+  try { var old = parseInt(localStorage.getItem('ct-photo-remind-' + u.username) || '0', 10); if(old > now) sn.bild = sn.avatar = old; } catch(e) {}
+  return PROFILE_NUDGES.filter(function(n){ try { return !(sn[n.key] > now) && n.miss(u); } catch(e) { return false; } });
+}
+function nudgeCompletion(u) {
+  var all = PROFILE_NUDGES.filter(function(n){ return n.key !== 'vanner' && n.key !== 'avatar'; }), done = 0;
+  all.forEach(function(n){ try { if(!n.miss(u)) done++; } catch(e) { done++; } });
+  return Math.round(done * 100 / all.length);
+}
+function userHasOngoingRound(un) {
+  try {
+    if((_casualAll || []).some(function(r){ return r && r.status === 'active' && (r.createdBy === un || casualIsParticipant(r, un)); })) return true;
+    var today = hcpTodayISO();
+    return (S.tours || []).some(function(t){
+      var pi = (t.playerIndexMap || {})[un]; if(pi == null) return false;
+      return (t.events || []).some(function(e){
+        if(!e || e.closed) return false;
+        var g = (e.teeGroups || []).find(function(x){ return (x.playerPis || []).indexOf(pi) >= 0; });
+        var d = String((g && g.date) || e.date || '').slice(0, 10);
+        return d === today && !(e.scoreSubmissions || []).some(function(x){ return x && x.pi === pi; });
+      });
+    });
+  } catch(e) { return false; }
+}
+var _nudgeDemo = null;
+function renderHomePhotoReminder() { renderProfileNudge(); } // bakåtkompatibelt namn
+function renderProfileNudge() {
   var el = document.getElementById('home-photo-reminder'); if(!el) return;
   var u = currentUser ? (findUser(currentUser.username) || currentUser) : null;
-  var until = 0; try { until = parseInt(localStorage.getItem('ct-photo-remind-' + (u && u.username)) || '0', 10); } catch(e) {}
-  if(!u || u.isTest || playerPhoto(u.username, u.img) || Date.now() < until) { el.innerHTML = ''; return; }
-  if(!el._demo) el._demo = avRandomCfg(u.gender === 'kvinna' ? 'k' : 'm');
-  el.innerHTML = '<div class="card" style="margin-bottom:12px;padding:12px 14px;display:flex;gap:12px;align-items:center;border-color:var(--green)">' +
-    '<div style="width:54px;height:54px;border-radius:50%;overflow:hidden;flex-shrink:0">' + avatarSVG(el._demo) + '</div>' +
-    '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">Lägg till en profilbild</div>' +
-      '<div style="font-size:12px;color:var(--text-2)">Så känner gänget igen dig i listor, bollar och på väggen.</div>' +
-      '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-sm btn-primary" onclick="openAvatarBuilder()"><i class="ti ti-mood-smile"></i> Skapa avatar</button>' +
-        '<button class="btn btn-sm" onclick="openMyProfile()"><i class="ti ti-upload"></i> Ladda upp bild</button>' +
-        '<button class="btn btn-sm" style="color:var(--text-3)" onclick="dismissPhotoReminder()">Inte nu</button></div></div></div>';
+  if(!u || u.isTest || u.username === 'admin' || userHasOngoingRound(u.username)) { el.innerHTML = ''; return; }
+  var miss = nudgeMissing(u); if(!miss.length) { el.innerHTML = ''; return; }
+  // En fråga per besök: samma fråga ligger kvar tills man loggar in igen (eller fixar den)
+  var sk = 'ct-nudge-' + u.username, pick = null;
+  try { var cur = sessionStorage.getItem(sk); pick = miss.find(function(n){ return n.key === cur; }) || null; } catch(e) {}
+  if(!pick) {
+    try { if(sessionStorage.getItem(sk + '-done')) { el.innerHTML = ''; return; } } catch(e) {}
+    var wasKey = null; try { wasKey = sessionStorage.getItem(sk); } catch(e) {}
+    var was = wasKey && PROFILE_NUDGES.find(function(n){ return n.key === wasKey; });
+    if(was) { var ok = false; try { ok = !was.miss(u); } catch(e) {}
+      if(ok) { // frågan är fixad – tacka och vänta till nästa inloggning med nästa fråga
+        el.innerHTML = '<div class="card nudge-card" style="border-color:var(--green)"><div class="nudge-ico" style="background:#E1F5EE;color:#0F6E56"><i class="ti ti-check"></i></div>' +
+          '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">Snyggt, tack!</div><div style="font-size:12px;color:var(--text-2)">Din profil är nu ' + nudgeCompletion(u) + ' % ifylld.</div></div>' +
+          '<button class="btn btn-sm" style="color:var(--text-3)" onclick="try{sessionStorage.setItem(\'' + sk + '-done\',\'1\')}catch(e){};renderProfileNudge()"><i class="ti ti-x"></i></button></div>';
+        return; } }
+    pick = miss[Math.floor(Math.random() * miss.length)];
+    try { sessionStorage.setItem(sk, pick.key); } catch(e) {}
+  }
+  var pct = nudgeCompletion(u);
+  if(pick.avatarDemo && !_nudgeDemo) _nudgeDemo = avRandomCfg(u.gender === 'kvinna' ? 'k' : 'm');
+  var art = pick.avatarDemo ? '<div style="width:54px;height:54px;border-radius:50%;overflow:hidden;flex-shrink:0">' + avatarSVG(_nudgeDemo) + '</div>'
+    : '<div class="nudge-ico"><i class="ti ' + pick.icon + '"></i></div>';
+  el.innerHTML = '<div class="card nudge-card">' + art +
+    '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">' + esc(pick.q) + '</div>' +
+      '<div style="font-size:12px;color:var(--text-2)">' + esc(pick.sub) + '</div>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-sm btn-primary" onclick="profileNudgeGo()"><i class="ti ti-arrow-right"></i> ' + esc(pick.btn) + '</button>' +
+        (pick.btn2 ? '<button class="btn btn-sm" onclick="profileNudgeGo(2)">' + esc(pick.btn2[0]) + '</button>' : '') +
+        '<button class="btn btn-sm" style="color:var(--text-3)" onclick="dismissProfileNudge()">Inte nu</button></div>' +
+      '<div class="nudge-prog" title="Profilen är ' + pct + ' % ifylld"><span style="width:' + pct + '%"></span></div>' +
+      '<div style="font-size:10.5px;color:var(--text-3);margin-top:3px">Din profil är ' + pct + ' % ifylld</div>' +
+    '</div></div>';
 }
-function dismissPhotoReminder() {
-  try { localStorage.setItem('ct-photo-remind-' + currentUser.username, String(Date.now() + 14 * 86400000)); } catch(e) {}
-  renderHomePhotoReminder();
+function profileNudgeCurrent() {
+  var u = currentUser ? (findUser(currentUser.username) || currentUser) : null; if(!u) return null;
+  var k = null; try { k = sessionStorage.getItem('ct-nudge-' + u.username); } catch(e) {}
+  return PROFILE_NUDGES.find(function(n){ return n.key === k; }) || null;
 }
+function profileNudgeGo(which) {
+  var n = profileNudgeCurrent(); if(!n) return;
+  try { if(which === 2 && n.btn2) n.btn2[1](); else n.go(); } catch(e) { console.error('nudge', e); }
+}
+function dismissProfileNudge() {
+  var n = profileNudgeCurrent(); if(!n || !currentUser) return;
+  var un = currentUser.username, sn = nudgeSnoozes(un);
+  sn[n.key] = Date.now() + 7 * 86400000;
+  try { localStorage.setItem('ct-nudge-snooze-' + un, JSON.stringify(sn)); sessionStorage.removeItem('ct-nudge-' + un); sessionStorage.setItem('ct-nudge-' + un + '-done', '1'); } catch(e) {}
+  renderProfileNudge();
+}
+function dismissPhotoReminder() { dismissProfileNudge(); }
 
 var _myProfileImg = null;
 // Visar den fullständiga profilsidan (statistik, bag, golfkarta) för den inloggade användaren,
@@ -32023,7 +32198,18 @@ function setPageHero(title) {
     applyWordmarkHero();
   } catch(e) {}
 }
+// Release 549: kom ihåg varifrån man kom, så att "Tillbaka" på en profil går dit (hem, tour,
+// banstatistik …) i stället för till spelarlistan när profilen öppnades direkt.
+var _uvPrev = null, _uvJustOpened = false, _gpFromList = false;
+function uvVisible(id) { var e = document.getElementById(id); return !!(e && e.style.display !== 'none' && e.offsetParent !== null); }
 function showUsersView(fromSettings) {
+  if(!uvVisible('users-screen')) {
+    var ht = document.getElementById('hero-title');
+    _uvPrev = { kind: fromSettings === true ? 'settings' : uvVisible('app-screen') ? 'app' : uvVisible('home-screen-content') ? 'home' : uvVisible('tours-screen') ? 'tours' : 'home',
+      y: window.pageYOffset || 0, hero: ht ? ht.textContent : '' };
+  }
+  _uvJustOpened = true; setTimeout(function(){ _uvJustOpened = false; }, 0);
+  pfUsersChrome(true);
   var ub = document.getElementById('users-back');
   if(ub) {
     ub.innerHTML = '<i class="ti ti-arrow-left"></i> ' + (fromSettings === true ? 'INSTÄLLNINGAR' : 'TOURER');
@@ -32058,7 +32244,7 @@ function buildGlobalPlayerProfileHTML(username) {
     (playerImg
       ? '<span style="position:relative;flex-shrink:0;display:inline-block"><img src="'+playerImg+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:72px;height:72px;border-radius:50%;object-fit:cover;display:block;border:2px solid var(--green,#3B6D11)">'+profileAltImgBadge(u.username)+'</span>'
       : '<div style="width:72px;height:72px;border-radius:50%;background:#E1F5EE;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:#0F6E56;flex-shrink:0">'+ini(displayName)+'</div>')+
-    '<div><div style="font-size:22px;font-weight:700;color:var(--text)">'+esc(displayName)+'</div>'+
+    '<div>'+(isOwnProfile?'':'<div style="font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--text-3);margin-bottom:1px">SPELARE</div>')+'<div style="font-size:22px;font-weight:700;color:var(--text)">'+esc(displayName)+'</div>'+
     (playerBrandLogoTag(u.username, 20)?'<div class="brand-logo-box" style="background:#fff;border-radius:8px;padding:4px 9px;display:inline-flex;align-items:center;margin-top:5px">'+playerBrandLogoTag(u.username, 20)+'</div>':'')+
     (u.hcp!=null?'<div style="font-size:13px;color:var(--text-2);margin-top:3px">HCP '+fmtHcp(u.hcp)+(u.gender?' · '+(u.gender==='kvinna'?'Kvinna':'Man'):'')+'</div>':'')+
     '</div></div>';
@@ -32066,6 +32252,7 @@ function buildGlobalPlayerProfileHTML(username) {
   h += '</div>';
   try { h += frProfileButtonsHTML(u.username); } catch(e) {} // release 521: Lägg till vän / Skicka meddelande
 
+  h += pfAvatarHTML(u.username);
   h += '%%PFNAV%%';
   h += pfSec('rundor', buildAllScorecardsHTML(u.username, 'gp'));
   h += pfSec('stat', buildProfileStatsBlockHTML(u.username, displayName));
@@ -32116,9 +32303,18 @@ function buildGlobalPlayerProfileHTML(username) {
   return h.replace('%%PFNAV%%', pfNavHTML(h));
 }
 
+function pfUsersChrome(show) {
+  // Rubrikraden (← TOURER / Spelare) och "Ny användare" behövs bara i spelarlistan – inte på en profil
+  var us = document.getElementById('users-screen'); if(!us) return;
+  var hd = us.querySelector('.tours-header'), nb = document.getElementById('new-user-btn');
+  if(hd) hd.style.display = show ? '' : 'none';
+  if(nb && nb.parentElement) nb.parentElement.style.display = show ? '' : 'none';
+}
 function showGlobalPlayerProfile(username) {
   var listEl = document.getElementById('users-list');
   var profileEl = document.getElementById('global-player-profile');
+  if(profileEl && profileEl.style.display === 'none') _gpFromList = !_uvJustOpened && !!(listEl && listEl.style.display !== 'none');
+  pfUsersChrome(false);
   if(listEl) listEl.style.display = 'none'; var cfEl = document.getElementById('users-club-filter'); if(cfEl) cfEl.style.display = 'none';
   if(profileEl) { profileEl.style.display = ''; profileEl.innerHTML = buildGlobalPlayerProfileHTML(username); }
   setPageHero(currentUser && username === currentUser.username ? 'MIN PROFIL' : 'SPELARE');
@@ -32128,6 +32324,19 @@ function showGlobalPlayerProfile(username) {
 function goBackFromGlobalProfile() {
   var listEl = document.getElementById('users-list');
   var profileEl = document.getElementById('global-player-profile');
+  if(!_gpFromList && _uvPrev) {
+    var pv = _uvPrev; _uvPrev = null;
+    if(profileEl) profileEl.style.display = 'none';
+    pfUsersChrome(true);
+    if(pv.kind === 'home') { showHomeScreen(); return; }
+    if(pv.kind === 'settings') { showGlobalSettings(); return; }
+    document.getElementById('users-screen').style.display = 'none';
+    document.getElementById(pv.kind === 'app' ? 'app-screen' : 'tours-screen').style.display = '';
+    try { if(pv.kind === 'app' && typeof getTour === 'function' && getTour()) updateHero(getTour()); else if(pv.hero) setPageHero(pv.hero); } catch(e) {}
+    setTimeout(function(){ window.scrollTo(0, pv.y || 0); }, 0);
+    return;
+  }
+  pfUsersChrome(true);
   if(profileEl) profileEl.style.display = 'none';
   if(listEl) listEl.style.display = ''; var cfEl = document.getElementById('users-club-filter'); if(cfEl) cfEl.style.display = ''; setPageHero('ANVÄNDARE');
   window.scrollTo(0, 0);
