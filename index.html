@@ -360,6 +360,11 @@ body.has-bnav.kb-open #bnav{display:none}
 .fr-pill{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#E24B4A;color:#fff;font-size:11px;line-height:18px}
 .avb-lbl{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:12px 0 6px}
 .avb-row{display:flex;flex-wrap:wrap;gap:6px}
+.pf-nav{display:flex;gap:6px;overflow-x:auto;padding:2px 0 12px;margin-bottom:4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.pf-nav::-webkit-scrollbar{display:none}
+.pf-nav-btn{flex-shrink:0;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.pf-nav-btn:active{background:var(--surface2)}
+.pf-nav-btn i{color:#0F6E56;font-size:15px}
 .mc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .mc-tile{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface2);min-width:0}
 .mc-img{position:relative;height:84px;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center}
@@ -16374,6 +16379,28 @@ function buildMyCoursesHTML(username, tourUser) {
   return h;
 }
 var _mcEdit = null;
+// Release 543: Mina banor + golfkartan som eget block (ovanför bandatan), och snabbknappar högst
+// upp på profilen som scrollar till rätt block.
+function buildCoursesSectionHTML(username, name, tourUser) {
+  return buildMyCoursesHTML(username, tourUser) + buildPlayerGolfMapStatsHTML(username, name);
+}
+function pfSec(key, html) { return html ? '<div class="pf-sec" data-pf="' + key + '">' + html + '</div>' : ''; }
+var PF_LABELS = { rundor:['ti-list-details','Rundor'], tour:['ti-trophy','Denna tour'], stat:['ti-chart-bar','Statistik'], banor:['ti-flag-3','Banor'],
+  sidebets:['ti-coins','Side bets'], styrkor:['ti-bolt','Styrkor'], bag:['ti-golf','Bagen'], tavlingar:['ti-calendar-event','Tävlingar'] };
+function pfNavHTML(h) {
+  var keys = []; h.replace(/data-pf="(\w+)"/g, function(m, k){ if(keys.indexOf(k) < 0) keys.push(k); return m; });
+  if(keys.length < 3) return '';
+  return '<div class="pf-nav">' + keys.map(function(k){ var l = PF_LABELS[k] || ['ti-point', k];
+    return '<button type="button" class="pf-nav-btn" onclick="pfJump(this,\'' + k + '\')"><i class="ti ' + l[0] + '"></i> ' + l[1] + '</button>'; }).join('') + '</div>';
+}
+function pfJump(btn, key) {
+  var root = (btn && btn.closest('#global-player-profile,#oom-profile')) || document;
+  var el = root.querySelector('[data-pf="' + key + '"]'); if(!el) return;
+  var hero = document.querySelector('.hero.hero-sticky'), off = 10;
+  if(hero) { var hb = hero.getBoundingClientRect().bottom; if(hb > 0 && hb < window.innerHeight / 2) off += hb; }
+  el.style.scrollMarginTop = off + 'px'; // scrollIntoView klarar även appens textstorleks-zoom
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 function openMyCoursesEdit(username) {
   if(!isAdmin() && (!currentUser || currentUser.username !== username)) return;
   var u = findUser(username); if(!u) return;
@@ -21873,8 +21900,7 @@ function buildProfileStatsBlockHTML(username, name, defaultMode) {
   var golfHtml = buildCareerStatsHTML(username, false)+
     buildPlayerAnalysisHTML(username, false)+
     buildHoleStatsHTML(computePlayerHoleStats(username, false), 'Hålstatistik')+
-    buildPuttingStatsHTML(computePlayerPuttingStats(username))+
-    buildPlayerGolfMapStatsHTML(username, name);
+    buildPuttingStatsHTML(computePlayerPuttingStats(username));
   var simHtml = buildCareerStatsHTML(username, true)+
     buildPlayerAnalysisHTML(username, true)+
     buildHoleStatsHTML(computePlayerHoleStats(username, true), 'Hålstatistik (simulator)')+
@@ -22230,7 +22256,7 @@ function buildProfileHTML(pi){
     '</div>';
   }
 
-  return '<div class="back-btn" onclick="goBackFromProfile()"><i class="ti ti-arrow-left"></i> Tillbaka</div>'+
+  var _pfh = '<div class="back-btn" onclick="goBackFromProfile()"><i class="ti ti-arrow-left"></i> Tillbaka</div>'+
     '<div style="display:flex;align-items:center;gap:16px;padding:0 0 1.25rem">'+
       (playerImg
         ? '<span style="position:relative;flex-shrink:0;display:inline-block">'+'<img src="'+playerImg+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:72px;height:72px;border-radius:50%;object-fit:cover;display:block;border:2px solid var(--green,#3B6D11)">'+profileAltImgBadge(p.username)+'</span>'
@@ -22239,7 +22265,9 @@ function buildProfileHTML(pi){
       '<div style="font-size:13px;color:var(--text-2);margin-top:3px">HCP '+fmtHcp(p.hcp)+' &nbsp;·&nbsp; '+esc(t.name+(t.season?' '+t.season:''))+'</div>'+
       '<div style="font-size:12px;color:var(--text-3);margin-top:2px">'+ptsLabel+'</div></div>'+
     '</div>'+
-    ((p.username && buildAllScorecardsHTML(p.username, 'tp')) || recentRoundsHTML)+
+    '%%PFNAV%%'+
+    pfSec('rundor', (p.username && buildAllScorecardsHTML(p.username, 'tp')) || recentRoundsHTML)+
+    '<div class="pf-sec" data-pf="tour">'+
     '<div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin:4px 0 8px">Denna tour – '+esc(t.name+(t.season?' '+t.season:''))+'</div>'+
     '<div class="card" style="margin-bottom:12px;padding:0">'+
       '<div style="display:flex;flex-wrap:wrap">'+heroStats+'</div>'+
@@ -22259,13 +22287,14 @@ function buildProfileHTML(pi){
         '</div>'+
       '</div>'+
     '</div>'+
+    '</div>'+
     // Inne i en simulatortour öppnas statistiken i simulatorläget, annars golf
-    buildProfileStatsBlockHTML(p.username, p.name, isSimTour(t) ? 'sim' : 'golf')+
-    buildSideBetStatsHTML(computePlayerSideBetStats(p.username), 'Side bets')+
-    swHtml+
-    buildBagDisplayHTML(p, tourUser)+
-    buildMyCoursesHTML(p.username, tourUser)+
-    ((numEvents || pendingSubmissions.length)?
+    pfSec('stat', buildProfileStatsBlockHTML(p.username, p.name, isSimTour(t) ? 'sim' : 'golf'))+
+    (p.username ? pfSec('banor', buildCoursesSectionHTML(p.username, p.name, tourUser)) : '')+
+    pfSec('sidebets', buildSideBetStatsHTML(computePlayerSideBetStats(p.username), 'Side bets'))+
+    pfSec('styrkor', swHtml)+
+    pfSec('bag', buildBagDisplayHTML(p, tourUser))+
+    '<div class="pf-sec" data-pf="tavlingar">'+((numEvents || pendingSubmissions.length)?
       '<div class="card" style="padding:0;overflow:hidden">'+
         '<div style="padding:12px 16px;border-bottom:1px solid var(--border)">'+
           '<div style="font-size:14px;font-weight:600;color:var(--text)">Alla tävlingar</div>'+
@@ -22281,7 +22310,8 @@ function buildProfileHTML(pi){
           '<th style="padding:8px 16px;text-align:right">Plac./Status</th>'+
         '</tr></thead><tbody>'+pendingRows+histRows+'</tbody></table></div>'+
       '</div>'
-    : '<p class="empty">Inga avslutade tävlingar än.</p>');
+    : '<p class="empty">Inga avslutade tävlingar än.</p>')+'</div>';
+  return _pfh.replace('%%PFNAV%%', pfNavHTML(_pfh));
 }
 
 // Visar hål-för-hål-scorekortet för en AVSLUTAD deltävling från spelarens
@@ -26281,6 +26311,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '4 december 2026 (543)',
+    items: [
+      { type: 'improved', text: 'Profilen: snabbknappar högst upp (Rundor, Statistik, Banor, Side bets, Styrkor, Bagen m.fl.) som scrollar direkt till rätt del – bara de delar som finns på profilen visas.' },
+      { type: 'changed', text: 'Mina banor ligger nu i ett eget block "Banor" ovanför golfkartan (bandatan), direkt efter statistiken. Golfkartan visas därmed oavsett om Tour, Sällskap eller Simulator är vald i statistiken.' },
+    ]
+  },
   {
     date: '4 december 2026 (542)',
     items: [
@@ -31967,9 +32004,11 @@ function buildGlobalPlayerProfileHTML(username) {
   h += '</div>';
   try { h += frProfileButtonsHTML(u.username); } catch(e) {} // release 521: Lägg till vän / Skicka meddelande
 
-  h += buildAllScorecardsHTML(u.username, 'gp');
-  h += buildProfileStatsBlockHTML(u.username, displayName);
-  h += buildSideBetStatsHTML(computePlayerSideBetStats(u.username), 'Side bets');
+  h += '%%PFNAV%%';
+  h += pfSec('rundor', buildAllScorecardsHTML(u.username, 'gp'));
+  h += pfSec('stat', buildProfileStatsBlockHTML(u.username, displayName));
+  h += pfSec('banor', buildCoursesSectionHTML(u.username, displayName, u));
+  h += pfSec('sidebets', buildSideBetStatsHTML(computePlayerSideBetStats(u.username), 'Side bets'));
 
   // Styrkor och svagheter - samma "Alt 1"-design (punktlista på genomgående grå
   // bakgrund) som på tourns spelarprofil, för konsekvens mellan de två vyerna.
@@ -32007,13 +32046,12 @@ function buildGlobalPlayerProfileHTML(username) {
       '<button class="btn btn-sm" onclick="editStrengthsFromGlobalProfile(\''+esc(u.username)+'\')" style="font-size:12px"><i class="ti ti-edit"></i> Redigera</button></div>';
   }
   swHtml += '</div>';
-  h += swHtml;
+  h += pfSec('styrkor', swHtml);
 
-  h += buildBagDisplayHTML({username: u.username}, u);
-  h += buildMyCoursesHTML(u.username, u);
-  // (Golfkartan ligger nu i statistikblockets Golf-läge ovan)
+  h += pfSec('bag', buildBagDisplayHTML({username: u.username}, u));
+  // (Golfkartan ligger nu i blocket Banor, tillsammans med Mina banor)
 
-  return h;
+  return h.replace('%%PFNAV%%', pfNavHTML(h));
 }
 
 function showGlobalPlayerProfile(username) {
