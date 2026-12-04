@@ -18735,12 +18735,15 @@ function frRenderSearch() {
   var el = document.getElementById('fr-results'); if(!el) return;
   var me = frMe(), q = (_fr.q || '').trim().toLowerCase();
   var myClubs = userClubIds(frUser(me) || currentUser);
-  var users = (S.users || []).filter(function(u){ return u && u.username !== me && u.username !== 'admin' && !u.isTest && !(typeof isPendingUser === 'function' && isPendingUser(u)); });
+  var users = (S.users || []).filter(function(u){ return u && u.username !== me && String(u.username).toLowerCase() !== 'admin' && String(u.name || '').trim().toLowerCase() !== 'admin' && !u.isTest && !(typeof isPendingUser === 'function' && isPendingUser(u)); });
   var list;
   if(q.length < 2) {
-    // Förslag: spelare i mina klubbhus som inte redan är vänner
-    list = users.filter(function(u){ return userClubIds(u).some(function(c){ return myClubs.indexOf(c) >= 0; }) && frStatusWith(u.username) === 'none'; }).slice(0, 12);
-    el.innerHTML = list.length ? '<div class="avb-lbl" style="margin-top:6px">Förslag från ditt klubbhus</div>' + list.map(frSearchRow).join('') : '';
+    // Release 532: förslag från det klubbhus man står i just nu (inte alla ens klubbhus), i bokstavsordning
+    var cid = (typeof currentClubId === 'function') ? currentClubId() : null, cname = '';
+    try { var cc = clubList().find(function(x){ return x.id === cid; }); cname = cc ? clubShort(cc) : ''; } catch(e) {}
+    list = users.filter(function(u){ return (cid ? userClubIds(u).indexOf(cid) >= 0 : userClubIds(u).some(function(c){ return myClubs.indexOf(c) >= 0; })) && frStatusWith(u.username) === 'none'; })
+      .sort(function(a, b){ return (a.name || a.username).localeCompare(b.name || b.username, 'sv'); }).slice(0, 40);
+    el.innerHTML = list.length ? '<div class="avb-lbl" style="margin-top:6px">Förslag från klubbhuset ' + esc(cname) + '</div>' + list.map(frSearchRow).join('') : '<p style="font-size:13px;color:var(--text-3)">Inga fler förslag i ' + esc(cname || 'klubbhuset') + ' – sök på namn för att hitta spelare i andra klubbhus.</p>';
     return;
   }
   list = users.filter(function(u){ return (u.name || u.username).toLowerCase().indexOf(q) >= 0; })
@@ -26112,6 +26115,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '4 december 2026 (532)',
+    items: [
+      { type: 'fixed', text: 'Mina vänner → Hitta: förslagen kommer nu från det klubbhus du står i just nu (t.ex. Familjen), i bokstavsordning – tidigare visades bara de första spelarna från alla dina klubbhus. Systemkontot admin döljs även när det bara heter admin i namnet.' },
+    ]
+  },
   {
     date: '4 december 2026 (531)',
     items: [
