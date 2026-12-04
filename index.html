@@ -360,6 +360,8 @@ body.has-bnav.kb-open #bnav{display:none}
 .fr-pill{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#E24B4A;color:#fff;font-size:11px;line-height:18px}
 .avb-lbl{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:12px 0 6px}
 .avb-row{display:flex;flex-wrap:wrap;gap:6px}
+.avb-chip.avb-hgb{font-size:11.5px;padding:5px 11px;text-transform:uppercase;letter-spacing:.04em;background:transparent;border-style:dashed}
+.avb-chip.avb-hgb.on{border-style:solid}
 .avb-chip{border:1px solid var(--border);background:var(--surface2);color:var(--text-2);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .avb-chip.on{background:var(--green-dark);color:#fff;border-color:transparent}
 .avb-sw{width:32px;height:32px;border-radius:50%;border:2px solid var(--border);cursor:pointer;padding:0}
@@ -26116,6 +26118,18 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '4 december 2026 (541)',
+    items: [
+      { type: 'improved', text: 'Avatarbyggaren: under Frisyr finns nu knapparna Herrfrisyrer, Damfrisyrer och Barnfrisyrer. Välj grupp först så visas bara de frisyrerna – gruppen följer det du valt som avatar (man, kvinna eller barn) men kan bytas fritt.' },
+    ]
+  },
+  {
+    date: '4 december 2026 (540)',
+    items: [
+      { type: 'fixed', text: 'Avatarbyggaren: håret lämnade en kal fläck högst upp på hjässan, framför allt med huvudformen Lång (och med Stubb och Kort krulligt). Nu följer håret huvudformen så att hjässan alltid är täckt.' },
+    ]
+  },
+  {
     date: '4 december 2026 (539)',
     items: [
       { type: 'new', text: 'Avatarbyggaren: välj ögonfärg – brun, mörkbrun, hassel, grön, blå, ljusblå eller grå.' },
@@ -31164,6 +31178,13 @@ function avatarSVG(c, urlMap){
     flator:'M55 100c-4-36 16-54 45-54s49 18 45 54c-6-18-14-28-25-34-6 4-14 6-20 6s-14-2-20-6c-11 6-19 16-25 34z',
     tofsar:'M55 100c-4-36 16-54 45-54s49 18 45 54c-6-17-12-26-21-30-20 7-41 7-53 0-8 7-14 15-16 30z',
     knut:'M57 92c-2-28 17-42 43-42s45 14 43 42c-5-10-12-16-20-18-14 2-32 2-46 0-8 2-15 8-20 18z'};
+  // Release 540: hjässan täcks alltid – frisyrerna är ritade för ovalt huvud, så på långt/runt/fyrkantigt
+  // huvud blev det en kal fläck högst upp. Under frisyren läggs huvudformens topp i hårfärg.
+  var _crown = '<defs><clipPath id="'+id+'cr"><path d="M20 0H180V62C160 56 130 53 100 53S40 56 20 62Z"/></clipPath>'+
+    '<clipPath id="'+id+'hl"><path d="M36 98C46 88 56 80 66 76C82 70 118 70 134 76C144 80 154 88 164 98V0H36Z"/></clipPath></defs>';
+  s+=_crown;
+  if(c.hair && ['flint','buzz','tupp','afro'].indexOf(c.hair) < 0) s+='<g clip-path="url(#'+id+'cr)"><path d="'+head+'" fill="'+(c.hair==='krull'?hcD:'url(#'+id+'h)')+'"'+HL+'/></g>';
+  if(c.hair==='krull' || c.hair==='afro') s+='<g clip-path="url(#'+id+'hl)"><path d="'+head+'" fill="'+(c.hair==='afro'?hc:hcD)+'"/></g>';
   // Release 530: Elvis – hög, glansig pompadour som sveper upp och bakåt, med långa polisonger
   if(c.hair==='elvis') {
     s+='<path d="M58 118c-2-10-3-18-2-26l8-2c-1 9 0 17 2 26zM142 118c2-10 3-18 2-26l-8-2c1 9 0 17-2 26z" fill="url(#'+id+'h)"'+HL+'/>'+
@@ -31174,11 +31195,11 @@ function avatarSVG(c, urlMap){
   }
   // Release 530: stubb/buzz cut – nyrakat ~5 mm, huden lyser igenom (halvgenomskinligt + prickmönster)
   if(c.hair==='buzz') {
-    var bzPath = 'M57 96c-2-28 16-46 43-46s45 18 43 46c-2-9-6-15-10-18-8-6-20-8-33-8s-25 2-33 8c-4 3-8 9-10 18z';
-    s+='<defs><pattern id="'+id+'bz" width="3" height="3" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r=".7" fill="'+hcD+'"/></pattern></defs>'+
+    var bzPath = head; // release 540: följer huvudformen (ingen kal rand överst)
+    s+='<g clip-path="url(#'+id+'hl)">'+'<defs><pattern id="'+id+'bz" width="3" height="3" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r=".7" fill="'+hcD+'"/></pattern></defs>'+
       '<path d="'+bzPath+'" fill="'+hc+'" opacity=".42"/><path d="'+bzPath+'" fill="url(#'+id+'bz)" opacity=".8"/>'+
       '<path d="M67 78c10-7 22-9 33-9s23 2 33 9" stroke="'+hcD+'" stroke-width="1.4" fill="none" opacity=".45"/>'+
-      '<ellipse cx="92" cy="60" rx="13" ry="5" fill="#fff" opacity=".18"/>';
+      '<ellipse cx="92" cy="60" rx="13" ry="5" fill="#fff" opacity=".18"/></g>';
   }
   // Release 529: kort krulligt hår – tät, kort "matta" av små lockar
   if(c.hair==='krull') {
@@ -31284,7 +31305,7 @@ function openAvatarBuilder() {
       '<button type="button" class="btn btn-sm" onclick="avbRandom()"><i class="ti ti-dice-5"></i> Slumpa</button></div>' +
     '<div style="padding-top:6px">' +
     lbl('Kön') + chips('gender') + lbl('Huvudform') + chips('head') + lbl('Hudfärg') + sw('skin', AV.skins) +
-    lbl('Frisyr') + chips('hair') + lbl('Hårfärg') + sw('hairColor', Object.keys(AV.hairCols).map(function(k){ return AV.hairCols[k]; })) + lbl('Ögonfärg') + sw('eyeColor', AV.eyeCols) +
+    lbl('Frisyr') + '<div class="avb-row" style="margin-bottom:8px">' + [['m','Herrfrisyrer'],['k','Damfrisyrer'],['b','Barnfrisyrer']].map(function(o){ return '<button type="button" class="avb-chip avb-hgb" data-hg="' + o[0] + '" onclick="avbHairGroup(\'' + o[0] + '\')">' + o[1] + '</button>'; }).join('') + '</div>' + chips('hair') + lbl('Hårfärg') + sw('hairColor', Object.keys(AV.hairCols).map(function(k){ return AV.hairCols[k]; })) + lbl('Ögonfärg') + sw('eyeColor', AV.eyeCols) +
     '<div id="avb-kid">' + lbl('Barn – stil') + '<div class="avb-row"><button type="button" class="avb-chip" data-k="kidStyle" data-v="p" onclick="avbSet(\'kidStyle\',\'p\')">Pojke</button><button type="button" class="avb-chip" data-k="kidStyle" data-v="k" onclick="avbSet(\'kidStyle\',\'k\')">Flicka</button></div>' +
       '<label class="avb-check"><input type="checkbox" id="avb-freck" onchange="avbSet(\'freckles\',this.checked)"> Fräknar</label></div>' +
     '<div id="avb-beard">' + lbl('Skägg') + chips('beard') + '</div>' + lbl('Glasögon') + chips('glasses') +
@@ -31402,9 +31423,17 @@ function avbPickBrand(btn) {
   avbSet(btn.dataset.k, 'img:' + url);
   var ov = document.getElementById('avb-brand-ov'); if(ov) ov.remove();
 }
+// Release 541: välj först herr-, dam- eller barnfrisyrer – då visas bara de frisyrerna
+var AV_HAIR_GROUPS = {
+  m: ['buzz','kort','lugg','quiff','mittbena','rufsigt','snagg','sidbena','bakat','elvis','taggigt','tupp','pottfrisyr','mullet','lockigt','krull','afro','rasta','knut','langt','flint'],
+  k: ['langt','luggrak','sidlugg','bob','snedpage','vagigt','pixie','hastsvans','sidohast','hogknut','flator','lagtofsar','lockigt','krull','afro','rasta','knut','kort','sidbena','mittbena'],
+  b: ['mopp','kort','lugg','mittbena','rufsigt','snagg','sidbena','lockigt','krull','pottfrisyr','taggigt','tupp','afro','tofsar','flator','hogatofsar','lagtofsar','luggrak','snedpage','bob','hastsvans','langt','vagigt']
+};
+function avbHairGroup(g) { if(!_avb) return; _avb.hg = g; avbRefresh(); }
 function avbSet(k, v) {
   if(!_avb) return;
   _avb.cfg[k] = v;
+  if(k === 'gender') _avb.hg = v;
   if(k === 'gender' && v !== 'm' && _avb.cfg.beard) _avb.cfg.beard = '';
   if(k === 'hairColor') { var hk = Object.keys(AV.hairCols).find(function(x){ return AV.hairCols[x] === v; }); if(hk) _avb.cfg.hairColor = hk; }
   avbRefresh();
@@ -31416,6 +31445,9 @@ function avbRefresh() {
   pv.innerHTML = avatarSVG(c);
   var cur = function(k){ if(k === 'eyeColor') return c.eyeColor || '#5B3A24'; return k === 'hairColor' ? (AV.hairCols[c.hairColor] || c.hairColor) : (c[k] == null ? '' : String(c[k])); };
   document.querySelectorAll('.avb-chip,.avb-sw').forEach(function(b){ b.classList.toggle('on', cur(b.dataset.k) === b.dataset.v); });
+  var hg = _avb.hg || (AV_HAIR_GROUPS[c.gender] ? c.gender : 'm'), hgl = AV_HAIR_GROUPS[hg];
+  document.querySelectorAll('.avb-hgb').forEach(function(b){ b.classList.toggle('on', b.dataset.hg === hg); });
+  document.querySelectorAll('.avb-chip[data-k="hair"]').forEach(function(b){ b.style.display = hgl.indexOf(b.dataset.v) >= 0 ? '' : 'none'; });
   var more = document.getElementById('avb-acc-more'); if(more) more.style.display = c.acc ? '' : 'none';
   var co = document.getElementById('avb-capopts'); if(co) co.style.display = c.acc === 'keps' ? '' : 'none';
   if(c.acc === 'keps') { if(!c.capBrim) c.capBrim = 'bojd'; if(!c.capFit) c.capFit = 'normal'; document.querySelectorAll('.avb-chip[data-k="capBrim"],.avb-chip[data-k="capFit"]').forEach(function(b){ b.classList.toggle('on', c[b.dataset.k] === b.dataset.v); }); }
