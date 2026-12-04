@@ -18587,6 +18587,11 @@ function frName(username) { var u = frUser(username); return u ? (u.name || u.us
 function frClubLabel(u) {
   try { var ids = userClubIds(u), cl = clubList(); return ids.map(function(id){ var c = cl.find(function(x){ return x.id === id; }); return c ? clubShort(c) : ''; }).filter(Boolean).join(' · '); } catch(e) { return ''; }
 }
+// Release 531: tydlig rad med klubbhus, t.ex. "KLUBBHUS: ÄGCC · Jonsson"
+function frClubLine(u) {
+  var l = u ? frClubLabel(u) : ''; if(!l) return '';
+  return '<span style="font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--text-3)">KLUBBHUS:</span> <span style="font-weight:600;color:var(--text-2)">' + esc(l) + '</span>';
+}
 function frAvatarHTML(username, size) {
   size = size || 40; var u = frUser(username), img = u ? playerPhoto(u.username, u.img) : null;
   return img ? '<img src="' + img + '" style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;object-fit:cover;flex-shrink:0">'
@@ -18689,7 +18694,7 @@ function frRow(username, right, sub) {
   var u = frUser(username);
   return '<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)">' + frAvatarHTML(username, 40) +
     '<div style="flex:1;min-width:0;cursor:pointer" onclick="frOpenProfile(\'' + esc(username) + '\')"><div style="font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(frName(username)) + '</div>' +
-      '<div style="font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (sub || esc(u ? frClubLabel(u) : '')) + '</div></div>' +
+      '<div style="font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (sub || frClubLine(u)) + '</div></div>' +
     '<div class="row" style="gap:6px;flex-shrink:0">' + right + '</div></div>';
 }
 function frOpenProfile(username) { closeModal(); try { showUsersView(); showGlobalPlayerProfile(username); } catch(e) {} }
@@ -18730,7 +18735,7 @@ function frRenderSearch() {
   var el = document.getElementById('fr-results'); if(!el) return;
   var me = frMe(), q = (_fr.q || '').trim().toLowerCase();
   var myClubs = userClubIds(frUser(me) || currentUser);
-  var users = (S.users || []).filter(function(u){ return u && u.username !== me && !u.isTest && !(typeof isPendingUser === 'function' && isPendingUser(u)); });
+  var users = (S.users || []).filter(function(u){ return u && u.username !== me && u.username !== 'admin' && !u.isTest && !(typeof isPendingUser === 'function' && isPendingUser(u)); });
   var list;
   if(q.length < 2) {
     // Förslag: spelare i mina klubbhus som inte redan är vänner
@@ -18788,7 +18793,7 @@ function renderDMHeaderOnly() {
   var el = document.getElementById('dm-head'); if(!el || !_fr.chatWith) return;
   var u = frUser(_fr.chatWith);
   el.innerHTML = '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">' + frAvatarHTML(_fr.chatWith, 40) +
-    '<div style="min-width:0"><div style="font-weight:800;font-size:16px">' + esc(frName(_fr.chatWith)) + '</div><div style="font-size:11.5px;color:var(--text-3)">' + esc(u ? frClubLabel(u) : '') + ' · privat</div></div></div>';
+    '<div style="min-width:0"><div style="font-weight:800;font-size:16px">' + esc(frName(_fr.chatWith)) + '</div><div style="font-size:11.5px;color:var(--text-3)">' + frClubLine(u) + ' · privat</div></div></div>';
 }
 function dmTimeLbl(ts) {
   var d = new Date(ts), now = new Date(), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
@@ -26107,6 +26112,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '4 december 2026 (531)',
+    items: [
+      { type: 'improved', text: 'Mina vänner: under varje namn står nu tydligt vilket klubbhus spelaren tillhör, t.ex. "KLUBBHUS: ÄGCC · Jonsson". Systemkontot "admin" visas inte längre bland förslagen och i sökningen.' },
+    ]
+  },
   {
     date: '4 december 2026 (530)',
     items: [
