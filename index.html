@@ -26116,6 +26116,13 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '4 december 2026 (539)',
+    items: [
+      { type: 'new', text: 'Avatarbyggaren: välj ögonfärg – brun, mörkbrun, hassel, grön, blå, ljusblå eller grå.' },
+      { type: 'fixed', text: 'Avatarbyggaren: kepsen såg sned ut – skärmen var ritad lite lägre på vänster sida, och de nya, högre frisyrerna stack ut vid sidan av kepsen. Skärmen är nu helt symmetrisk och håret döljs under keps och mössa.' },
+    ]
+  },
+  {
     date: '4 december 2026 (538)',
     items: [
       { type: 'improved', text: 'Avatarbyggaren: dam- och barnfrisyrerna är omritade i samma illustrerade stil som herrfrisyrerna – Långt, Rak lugg, Page, Vågigt, Pixie, Hästsvans, Sidohästsvans, Hög knut, Flätor och Knutar (med rosetter).' },
@@ -30763,6 +30770,7 @@ function renderImpersonationBanner() {
 // ClubhouseTour avatar - tecknad, detaljerad stil (skuggor, högdagrar, konturer)
 var AV = {
   skins:['#FBDCC4','#F3C6A3','#E3AB84','#C98D66','#A06B48','#734A33','#4E3123'],
+  eyeCols:['#5B3A24','#2E1E14','#8A6A2E','#4E7B3A','#3F74B5','#7FB0DA','#7D8790'],
   hairCols:{svart:'#211B18',brun:'#5A3825',ljusbrun:'#8E6240',blond:'#DDB866',rod:'#B5532A',gra:'#A3A3A3',vit:'#ECE9E3'},
   bgs:{gron:['#2E9E6F','#0E4A30'],ljus:['#EEF6F1','#CFE6D8'],sol:['#F9C784','#E0663A'],bla:['#9CC8F0','#3E79B8']}
 };
@@ -31076,7 +31084,11 @@ function avatarSVG(c, urlMap){
     '</defs><g clip-path="url(#'+id+'c)"><rect width="200" height="200" fill="url(#'+id+'b)"/>'+
     '<circle cx="100" cy="100" r="96" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="3"/>';
   // långt hår bakom
-  s+=avHair2Back(c, id, hc, hcD, hcL, HL);
+  // Release 539: under keps/mössa klipps de illustrerade frisyrerna vid kanten, så att inget hår
+  // sticker ut ovanför eller vid sidan av huvudbonaden (fick kepsen att se sned ut)
+  var _hcY = c.acc==='keps' ? 82 + (c.capFit==='hog' ? -8 : (c.capFit==='lag' ? 6 : 0)) : (c.acc==='mossa' ? 86 : 0);
+  var _hcW = function(x){ return (_hcY && x) ? '<defs><clipPath id="'+id+'hk"><rect x="0" y="'+_hcY+'" width="200" height="200"/></clipPath></defs><g clip-path="url(#'+id+'hk)">'+x+'</g>' : x; };
+  s+=c.hair==='hastsvans' ? avHair2Back(c, id, hc, hcD, hcL, HL) : _hcW(avHair2Back(c, id, hc, hcD, hcL, HL));
   // Release 531: fler damfrisyrer (bakre delar)
   // Release 524: fler frisyrer (bakre delar)
   if(c.hair==='afro') { var af=''; [[100,46,30],[70,54,24],[130,54,24],[54,78,20],[146,78,20],[56,104,16],[144,104,16],[84,36,22],[116,36,22]].forEach(function(q){ af+='<circle cx="'+q[0]+'" cy="'+q[1]+'" r="'+q[2]+'" fill="url(#'+id+'h)"'+HL+'/>'; });
@@ -31181,7 +31193,7 @@ function avatarSVG(c, urlMap){
   if(c.hair==='tupp' && _hat) s+='<path d="M58 92c-2-26 16-40 42-40s44 14 42 40c-6-10-16-16-42-16s-36 6-42 16z" fill="'+hcD+'" opacity=".22"/>';
   else if(c.hair==='tupp') s+='<path d="M58 92c-2-26 16-40 42-40s44 14 42 40c-6-10-16-16-42-16s-36 6-42 16z" fill="'+hcD+'" opacity=".22"/>'+
     '<path d="M88 74c-4-12-2-28 4-42 4 6 4 10 4 14 2-8 6-14 10-18 0 8 2 14 2 20 4-6 8-8 12-10-2 10-6 22-12 36-6-2-14-2-20 0z" fill="url(#'+id+'h)"'+HL+'/>';
-  if(AV_HAIR2[c.hair]) s+=avHair2((c.acc==='keps'||c.acc==='mossa') && (c.hair==='quiff'||c.hair==='rufsigt') ? Object.assign({}, c, {hair:'kort'}) : c, id, hc, hcD, hcL, HL);
+  if(AV_HAIR2[c.hair]) s+=_hcW(avHair2((c.acc==='keps'||c.acc==='mossa') && (c.hair==='quiff'||c.hair==='rufsigt') ? Object.assign({}, c, {hair:'kort'}) : c, id, hc, hcD, hcL, HL));
   else if(c.hair==='flint') s+='<path d="M58 96c-3-10 0-18 5-22M142 96c3-10 0-18-5-22" stroke="url(#'+id+'h)" stroke-width="7" stroke-linecap="round" fill="none"/><ellipse cx="92" cy="62" rx="14" ry="6" fill="#fff" opacity=".25"/>';
   else if(H[c.hair]) {
     s+='<path d="'+H[c.hair]+'" fill="url(#'+id+'h)"'+HL+'/>';
@@ -31212,7 +31224,7 @@ function avatarSVG(c, urlMap){
      '<path d="M100 41v38M76 46c-6 10-8 24-8 36M124 46c6 10 8 24 8 36" stroke="'+acD+'" stroke-width="1.6" fill="none"/>'+
      (flat
        ? '<path d="M47 83.5c18-4 88-4 106 0 3 .7 4 3.6 2 5.6l-5 5.4c-30-3.6-70-3.6-100 0l-5-5.4c-2-2-1-4.9 2-5.6z" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/><path d="M52 91.5c28-3 68-3 96 0" stroke="'+acDD+'" stroke-width="1.4" fill="none" opacity=".55"/><path d="M60 86.5c24-2 56-2 80 0" stroke="#fff" stroke-width="1.6" fill="none" opacity=".25"/>'
-       : '<path d="M52 85c-8 2-10 8-4 11 32-9 74-9 104-2 2-5-2-8-8-9-25-6-67-6-92 0z" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/>')+
+       : '<path d="M52 85c-8 2-10 8-4 11 32-8 72-8 104 0 6-3 4-9-4-11-25-6-67-6-96 0z" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/>')+
      '<circle cx="100" cy="42" r="3.6" fill="'+acD+'" stroke="'+acDD+'"/>'+
      avMarkOrText(c, 'cap', capMark, 100, 66, 46, 14, ac, id, urlMap, AV_ZONES.keps)+'</g>';
   }
@@ -31254,7 +31266,7 @@ function avRandomCfg(gender) {
   var hairs = girl ? ['langt','bob','hastsvans','lockigt','kort','sidbena','flator','afro','rasta','knut','luggrak','vagigt','pixie','sidohast','hogknut','sidlugg','snedpage','lagtofsar'].concat(g === 'b' ? ['tofsar','flator','hogatofsar','lagtofsar'] : [])
     : (g === 'b' ? ['mopp','kort','lugg','mittbena','rufsigt','snagg','sidbena','lockigt','krull','pottfrisyr','taggigt','tupp','afro'] : ['kort','lugg','quiff','mittbena','rufsigt','snagg','buzz','sidbena','lockigt','krull','flint','bakat','elvis','taggigt','tupp','mullet','afro','rasta','knut','pottfrisyr']);
   return { gender: g, head: avRand(['rund','oval','fyrkant','lang']), skin: avRand(AV.skins), hair: avRand(hairs),
-    hairColor: avRand(g === 'b' ? ['svart','brun','ljusbrun','blond','rod'] : Object.keys(AV.hairCols)), beard: g !== 'm' ? '' : avRand(['','','stubb','mustasch','skagg']),
+    eyeColor: avRand(AV.eyeCols), hairColor: avRand(g === 'b' ? ['svart','brun','ljusbrun','blond','rod'] : Object.keys(AV.hairCols)), beard: g !== 'm' ? '' : avRand(['','','stubb','mustasch','skagg']),
     glasses: avRand(['','','','glas','sol']), acc: avRand(['','keps','keps','mossa','visor']), accColor: avRand(AV_COLORS), capBrim: avRand(['bojd','bojd','rak']), capFit: avRand(['lag','normal','normal','hog']), capMark: avRand(['','flag','ch:c-markt-flagga','ch:c-markt-boll']),
     shirt: avRand(['pike','pike','rund','zip']), shirtColor: avRand(AV_COLORS), shirtMark: avRand(['','','flag','ch:c-markt-boll','ch:emblem']), bg: avRand(['gron','ljus','sol','bla']),
     kidStyle: ks, freckles: g === 'b' && Math.random() < .4 };
@@ -31272,7 +31284,7 @@ function openAvatarBuilder() {
       '<button type="button" class="btn btn-sm" onclick="avbRandom()"><i class="ti ti-dice-5"></i> Slumpa</button></div>' +
     '<div style="padding-top:6px">' +
     lbl('Kön') + chips('gender') + lbl('Huvudform') + chips('head') + lbl('Hudfärg') + sw('skin', AV.skins) +
-    lbl('Frisyr') + chips('hair') + lbl('Hårfärg') + sw('hairColor', Object.keys(AV.hairCols).map(function(k){ return AV.hairCols[k]; })) +
+    lbl('Frisyr') + chips('hair') + lbl('Hårfärg') + sw('hairColor', Object.keys(AV.hairCols).map(function(k){ return AV.hairCols[k]; })) + lbl('Ögonfärg') + sw('eyeColor', AV.eyeCols) +
     '<div id="avb-kid">' + lbl('Barn – stil') + '<div class="avb-row"><button type="button" class="avb-chip" data-k="kidStyle" data-v="p" onclick="avbSet(\'kidStyle\',\'p\')">Pojke</button><button type="button" class="avb-chip" data-k="kidStyle" data-v="k" onclick="avbSet(\'kidStyle\',\'k\')">Flicka</button></div>' +
       '<label class="avb-check"><input type="checkbox" id="avb-freck" onchange="avbSet(\'freckles\',this.checked)"> Fräknar</label></div>' +
     '<div id="avb-beard">' + lbl('Skägg') + chips('beard') + '</div>' + lbl('Glasögon') + chips('glasses') +
@@ -31402,7 +31414,7 @@ function avbRefresh() {
   if(!_avb) return;
   var c = _avb.cfg, pv = document.getElementById('avb-prev'); if(!pv) return;
   pv.innerHTML = avatarSVG(c);
-  var cur = function(k){ return k === 'hairColor' ? (AV.hairCols[c.hairColor] || c.hairColor) : (c[k] == null ? '' : String(c[k])); };
+  var cur = function(k){ if(k === 'eyeColor') return c.eyeColor || '#5B3A24'; return k === 'hairColor' ? (AV.hairCols[c.hairColor] || c.hairColor) : (c[k] == null ? '' : String(c[k])); };
   document.querySelectorAll('.avb-chip,.avb-sw').forEach(function(b){ b.classList.toggle('on', cur(b.dataset.k) === b.dataset.v); });
   var more = document.getElementById('avb-acc-more'); if(more) more.style.display = c.acc ? '' : 'none';
   var co = document.getElementById('avb-capopts'); if(co) co.style.display = c.acc === 'keps' ? '' : 'none';
