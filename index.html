@@ -16374,7 +16374,7 @@ function buildMyCoursesHTML(username, tourUser) {
     '<div style="font-size:13px;font-weight:600;color:var(--text)"><i class="ti ti-flag-3" style="color:#0F6E56"></i> Mina banor</div>' +
     (canEdit ? '<button class="btn btn-sm" onclick="openMyCoursesEdit(\'' + esc(username) + '\')"><i class="ti ti-edit"></i> Redigera</button>' : '') + '</div>';
   h += '<div class="mc-grid">' +
-    tile('fav', '❤️', 'Favoritbana', bag.favCourse, favSub, bag.favCourse ? getCourseImage(bag.favCourse) : null) +
+    tile('fav', '❤️', 'Favoritbana', bag.favCourse, favSub, bag.favCourse ? (bag.favImg || getCourseImage(bag.favCourse)) : null) +
     tile('most', '🔥', 'Mest spelad', most ? most.name : '', mostSub, most ? getCourseImage(most.name) : null) +
     tile('dream', '✨', 'Drömbana', bag.dreamCourse, bag.dreamWhy ? '”' + esc(bag.dreamWhy) + '”' : '', bag.dreamCourse ? (bag.dreamImg || getCourseImage(bag.dreamCourse)) : null) +
     '</div></div>';
@@ -16407,7 +16407,7 @@ function openMyCoursesEdit(username) {
   if(!isAdmin() && (!currentUser || currentUser.username !== username)) return;
   var u = findUser(username); if(!u) return;
   var b = u.bag || {};
-  _mcEdit = { username: username, fav: b.favCourse || '', dream: b.dreamCourse || '', why: b.dreamWhy || '', img: b.dreamImg || null };
+  _mcEdit = { username: username, fav: b.favCourse || '', dream: b.dreamCourse || '', why: b.dreamWhy || '', img: b.dreamImg || null, favImg: b.favImg || null };
   renderMyCoursesModal();
 }
 function mcSync() {
@@ -16419,11 +16419,23 @@ function mcSync() {
 function mcHint(field) {
   mcSync();
   var el = document.getElementById('mc-' + field + '-hint'); if(!el) return;
-  var v = field === 'fav' ? _mcEdit.fav : _mcEdit.dream;
-  if(!v || mcFindCourse(v)) { el.innerHTML = v ? '<span style="color:var(--green-dark)"><i class="ti ti-check"></i> Finns i bandatabasen</span>' : ''; return; }
-  el.innerHTML = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="color:var(--text-2)"><i class="ti ti-info-circle"></i> ' +
-    (field === 'fav' ? 'Banan finns inte i bandatabasen.' : 'Banan finns inte i bandatabasen – det går bra att spara den ändå.') + '</span>' +
-    '<button type="button" class="btn btn-sm" onclick="mcAddCourse(\'' + field + '\')"><i class="ti ti-plus"></i> Lägg in banan</button></div>';
+  var v = field === 'fav' ? _mcEdit.fav : _mcEdit.dream, own = field === 'fav' ? _mcEdit.favImg : _mcEdit.img;
+  // Release 546: "Ladda upp bild" – ett mindre steg än att lägga in hela banan (bara en bild på banan till profilen)
+  var upBtn = '<button type="button" class="btn btn-sm" onclick="mcPickImg(\'' + field + '\')"><i class="ti ti-photo"></i> ' + (own ? 'Byt bild' : 'Ladda upp bild') + '</button>';
+  var prev = own ? '<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><img src="' + own + '" style="width:96px;height:56px;object-fit:cover;border-radius:6px">' +
+    '<button type="button" class="btn btn-sm" onclick="mcClearImg(\'' + field + '\')"><i class="ti ti-trash"></i> Ta bort bild</button></div>' : '';
+  if(!v) { el.innerHTML = ''; return; }
+  var dbc = mcFindCourse(v);
+  if(dbc) {
+    var hasImg = !!getCourseImage(dbc.name);
+    el.innerHTML = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="color:var(--green-dark)"><i class="ti ti-check"></i> Finns i bandatabasen' + (hasImg ? '' : ' (ingen banbild)') + '</span>' +
+      (hasImg && !own ? '' : (field === 'fav' ? upBtn : '')) + '</div>' + (field === 'fav' ? prev : '');
+    return;
+  }
+  el.innerHTML = '<div style="color:var(--text-2);margin-bottom:6px"><i class="ti ti-info-circle"></i> ' +
+    (field === 'fav' ? 'Banan finns inte i bandatabasen.' : 'Banan finns inte i bandatabasen – det går bra att spara den ändå.') + '</div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap">' + (field === 'fav' ? upBtn : '<button type="button" class="btn btn-sm" onclick="mcPickImg(\'dream\')"><i class="ti ti-photo"></i> ' + (own ? 'Byt bild' : 'Ladda upp bild') + '</button>') +
+    '<button type="button" class="btn btn-sm" onclick="mcAddCourse(\'' + field + '\')"><i class="ti ti-plus"></i> Lägg in banan</button></div>' + (field === 'fav' ? prev : '');
 }
 function renderMyCoursesModal() {
   var b = _mcEdit, u = findUser(b.username), most = playerCourseCounts(b.username)[0];
@@ -16442,6 +16454,7 @@ function renderMyCoursesModal() {
     '<div style="display:flex;gap:6px"><button type="button" class="btn btn-sm" onclick="document.getElementById(\'mc-file\').click()"><i class="ti ti-photo"></i> ' + (b.img ? 'Byt bild' : 'Välj bild') + '</button>' +
     (b.img ? '<button type="button" class="btn btn-sm" onclick="mcSync();_mcEdit.img=null;renderMyCoursesModal()"><i class="ti ti-trash"></i> Ta bort</button>' : '') + '</div>' +
     '<input type="file" id="mc-file" accept="image/*" style="display:none" onchange="mcImgFile(this.files[0]);this.value=\'\'">' +
+    '<input type="file" id="mc-file-fav" accept="image/*" style="display:none" onchange="mcImgFile(this.files[0],\'fav\');this.value=\'\'">' +
     '<div style="font-size:11px;color:var(--text-3);margin-top:4px">Utan egen bild används banbilden om banan finns i bandatabasen.</div></div>';
   h += buildDatalist('dl-mc-courses', names) + buildDatalist('dl-mc-dream', dreamList);
   h += '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" onclick="closeModal()">Stäng</button>' +
@@ -16449,11 +16462,14 @@ function renderMyCoursesModal() {
   showModal(h, true, true);
   setTimeout(function(){ mcHint('fav'); mcHint('dream'); }, 30);
 }
-function mcImgFile(file) {
+function mcPickImg(field) { mcSync(); var el = document.getElementById(field === 'fav' ? 'mc-file-fav' : 'mc-file'); if(el) el.click(); }
+function mcClearImg(field) { mcSync(); if(field === 'fav') _mcEdit.favImg = null; else _mcEdit.img = null; renderMyCoursesModal(); }
+function mcImgFile(file, field) {
   if(!file) return; mcSync();
   compressImage(file, 1400, 1000, 0.9, function(d){
     showCropModal(d, 0.6, function(cropped){
-      _mcEdit.img = cropped;
+      if(field === 'fav') { _mcEdit.favImg = cropped; mcHint('fav'); return; }
+      _mcEdit.img = cropped; mcHint('dream');
       var prev = document.getElementById('mc-img-prev');
       if(prev) prev.innerHTML = '<img src="' + cropped + '" style="width:100%;max-height:150px;object-fit:cover;border-radius:8px;margin-bottom:6px;display:block">';
     });
@@ -16472,9 +16488,10 @@ function saveMyCourses() {
   mcSync();
   var b = _mcEdit, u = (S.users || []).find(function(x){ return x.username === b.username; });
   if(!u) return;
-  uploadImageToStorage(b.img, 'dream-courses/' + b.username + '.jpg').then(function(url){
+  Promise.all([uploadImageToStorage(b.img, 'dream-courses/' + b.username + '.jpg'), uploadImageToStorage(b.favImg, 'fav-courses/' + b.username + '.jpg')]).then(function(urls){
+    var url = urls[0];
     u.bag = u.bag || {};
-    u.bag.favCourse = b.fav || ''; u.bag.dreamCourse = b.dream || ''; u.bag.dreamWhy = b.why || ''; u.bag.dreamImg = url || null;
+    u.bag.favCourse = b.fav || ''; u.bag.dreamCourse = b.dream || ''; u.bag.dreamWhy = b.why || ''; u.bag.dreamImg = url || null; u.bag.favImg = urls[1] || null;
     save(); closeModal(); _mcEdit = null;
     refreshProfileViewsFor(b.username);
   });
@@ -16875,7 +16892,7 @@ function saveBagEdit() {
     rangefinder:_editingBag.rangefinder, favoriteBrand:_editingBag.favoriteBrand
   };
   // Release 542: Mina banor sparas i samma objekt – behåll dem
-  ['favCourse','dreamCourse','dreamWhy','dreamImg'].forEach(function(k){ if(u.bag && u.bag[k] != null) bagData[k] = u.bag[k]; });
+  ['favCourse','dreamCourse','dreamWhy','dreamImg','favImg'].forEach(function(k){ if(u.bag && u.bag[k] != null) bagData[k] = u.bag[k]; });
   uploadImageToStorage(newImg, 'bag-photos/'+savedUsername+'.jpg').then(function(url){
     bagData.img = url;
     u.bag = bagData;
@@ -17020,22 +17037,47 @@ function openTourBagStats() {
 }
 
 // ── SPELARENS GOLFKARTA / "SCRATCH MAP" (GIS Version 4) ────────────────────
+// Release 545: golfkartan räknar nu alla banor spelaren spelat – tävlingar i alla tourer man ser
+// (även deltävlingar där scorekort skickats in men som inte stängts än) och sällskapsronder.
+// Simulator räknas aldrig. Bannamnen matchas mot bandatabasen även om stavningen skiljer lite
+// (t.ex. "Las Ramblas" / "Las Ramblas Golf" / "Las Ramblas GK").
+function courseNameNorm(n) {
+  return String(n || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/\(.*?\)/g, ' ').replace(/golf\s*&\s*country\s*club|g&cc|country\s*club|golf\s*club|golfklubb|golfbana|golf\s*resort|resort|golf|\bgk\b|\bgc\b|\bcc\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, '');
+}
+function courseDbMatch(name) {
+  var k = String(name || '').trim().toLowerCase(); if(!k) return null;
+  var c = (courseDb || []).find(function(x){ return (x.name || '').trim().toLowerCase() === k; });
+  if(c) return c;
+  var nk = courseNameNorm(name); if(!nk) return null;
+  return (courseDb || []).find(function(x){ return courseNameNorm(x.name) === nk; }) || null;
+}
 function computePlayerCourseStats(username) {
-  var playedMap = {}; // courseName(lower) -> { name, firstDate }
-  clubTours().forEach(function(t){ if(isSimTour(t)) return; // simulatorgolf räknas aldrig in i statistik
-    var players = getPlayersForTour(t);
+  var playedMap = {}; // courseName(lower, som i bandatabasen när den finns) -> { name, firstDate }
+  var addPlayed = function(name, date) {
+    name = String(name || '').trim(); if(!name) return;
+    var dbc = courseDbMatch(name); if(dbc) name = dbc.name;
+    var key = name.toLowerCase(), d = String(date || '').slice(0, 10) || '9999-12-31';
+    if(!playedMap[key] || d < playedMap[key].firstDate) playedMap[key] = { name: name, firstDate: d };
+  };
+  (S.tours || []).forEach(function(t){ if(isSimTour(t)) return; // simulatorgolf räknas aldrig in i statistik
+    var players = getPlayersForTour(t) || [];
     var pi = players.findIndex(function(p){ return p && p.username===username; });
     if(pi < 0) return;
     (t.events||[]).forEach(function(e){
-      if(!e.closed || !e.results || !e.course) return;
-      var played = e.results.find(function(r){ return r.pi===pi; });
+      if(!e || !e.course) return;
+      var played = (e.closed && (e.results || []).some(function(r){ return r && r.pi === pi; })) ||
+        (e.scoreSubmissions || []).some(function(x){ return x && x.pi === pi; });
       if(!played) return;
-      var key = e.course.trim().toLowerCase();
-      if(!key) return;
-      if(!playedMap[key] || new Date(e.date) < new Date(playedMap[key].firstDate)) {
-        playedMap[key] = { name: e.course.trim(), firstDate: e.date };
-      }
+      var g = (e.teeGroups || []).find(function(x){ return (x.playerPis || []).indexOf(pi) >= 0; });
+      addPlayed(e.course, (g && g.date) || e.date);
     });
+  });
+  (typeof _casualAll !== 'undefined' && _casualAll || []).forEach(function(r){
+    if(!r || r.sim || r.roundType === 'sim' || !r.courseId || !casualIsParticipant(r, username)) return;
+    var c = (courseDb || []).find(function(x){ return x.id === r.courseId; });
+    addPlayed((c && c.name) || r.courseName, r.date);
   });
   var currentYear = new Date().getFullYear();
   var districts = {}, countries = {};
@@ -17043,7 +17085,7 @@ function computePlayerCourseStats(username) {
   Object.keys(playedMap).forEach(function(key){
     var entry = playedMap[key];
     if(new Date(entry.firstDate).getFullYear() === currentYear) newThisYear++;
-    var dbEntry = (courseDb||[]).find(function(c){ return c.name.toLowerCase()===key; });
+    var dbEntry = courseDbMatch(entry.name);
     if(dbEntry) {
       if(dbEntry.district) districts[dbEntry.district] = true;
       if(dbEntry.land) countries[dbEntry.land] = true;
@@ -26313,6 +26355,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '4 december 2026 (546)',
+    items: [
+      { type: 'new', text: 'Mina banor: finns favorit- eller drömbanan inte i bandatabasen (eller saknar banbild) kan man nu bara ladda upp en bild på banan med knappen "Ladda upp bild" – ett mindre steg än att lägga in hela banan med scorekort.' },
+    ]
+  },
+  {
+    date: '4 december 2026 (545)',
+    items: [
+      { type: 'fixed', text: 'Golfkartan visade vissa spelade banor som "Ej spelad ännu". Nu räknas alla banor man spelat: tävlingar i alla tourer (även deltävlingar där scorekortet skickats in men som inte stängts än) och sällskapsronder. Bannamn matchas även om stavningen skiljer lite (t.ex. "Las Ramblas" och "Las Ramblas Golf").' },
+    ]
+  },
   {
     date: '4 december 2026 (544)',
     items: [
