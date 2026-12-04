@@ -163,7 +163,7 @@ h3{font-size:16px;font-weight:600;color:var(--text);margin-bottom:12px}
 .btn-primary:hover{background:var(--green-dark)}
 .btn-danger{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger-text)}
 .btn-sm{padding:5px 10px;font-size:12px}
-input[type=text],input[type=number],input[type=date],input[type=time],input[type=password],textarea,select{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius);font-size:16px;background:var(--surface);color:var(--text);margin-bottom:8px;font-family:inherit}
+input[type=text],input[type=email],input[type=number],input[type=date],input[type=time],input[type=password],textarea,select{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius);font-size:16px;background:var(--surface);color:var(--text);margin-bottom:8px;font-family:inherit}
 input:focus,select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(29,158,117,.1)}
 label{font-size:13px;color:var(--text-2);display:block;margin-bottom:4px;font-weight:500}
 .field{margin-bottom:14px}
@@ -26101,6 +26101,13 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '4 december 2026 (526)',
+    items: [
+      { type: 'fixed', text: 'Min profil: spelare vars profilbild ligger i appens inbyggda bildlista (t.ex. Andreas) såg en tom ruta under BILD trots att bilden syns överallt i appen. Nu visas bilden även där, och den går att välja mellan bild och avatar.' },
+      { type: 'fixed', text: 'Fältet för e-postadress i Min profil har nu samma utseende som övriga fält.' },
+    ]
+  },
+  {
     date: '4 december 2026 (525)',
     items: [
       { type: 'fixed', text: 'Avatarbyggaren: tröjan satt snett i förhållande till huvudet (kragen låg till vänster om mitten). Nu är tröjan symmetrisk med kragen mitt under hakan, för både vuxna och barn.' },
@@ -30998,7 +31005,13 @@ function avatarToJpegDraw(cfg, map, cb) {
 // (profile-images/{user}-avatar.jpg), u.imgPref = 'photo' | 'avatar'. u.img är alltid
 // den bild som används i appen (tävlingar, listor, väggen …) så att all övrig kod är oförändrad.
 // Äldre data (517–519): avataren sparades i u.img och då saknas foto.
-function userPhotoImg(u) { if(!u) return null; if(u.photoImg) return u.photoImg; if(u.avatarImg) return (u.img && u.img !== u.avatarImg) ? u.img : null; return u.avatarCfg ? null : (u.img || null); }
+function userPhotoImg(u) {
+  if(!u) return null;
+  var p = u.photoImg || (u.avatarImg ? ((u.img && u.img !== u.avatarImg) ? u.img : null) : (u.avatarCfg ? null : (u.img || null)));
+  // Release 526: spelare vars bild ligger i den inbyggda bildlistan (STATIC_PLAYER_PHOTOS) har ingen u.img
+  if(!p) { try { p = (u.username && STATIC_PLAYER_PHOTOS[u.username.toLowerCase()]) || null; } catch(e) {} }
+  return p;
+}
 function userAvatarImg(u) { if(!u) return null; if(u.avatarImg) return u.avatarImg; return u.avatarCfg ? (u.img || null) : null; }
 function userImgPref(u) { if(!u) return 'photo'; if(u.imgPref) return u.imgPref; return (userAvatarImg(u) && (!userPhotoImg(u) || u.img === userAvatarImg(u))) ? 'avatar' : 'photo'; }
 function applyUserImgPref(u, photo, avatar, pref) {
