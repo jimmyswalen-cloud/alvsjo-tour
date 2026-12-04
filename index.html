@@ -371,6 +371,11 @@ body.has-bnav.kb-open #bnav{display:none}
 .avb-mk.dk{background:#1a2420}.avb-mk.lt{background:#fff}
 .avb-mk img{max-width:100%;max-height:100%;object-fit:contain;display:block}
 .avb-mk.on{border-color:var(--green);box-shadow:0 0 0 2px var(--green)}
+.avbb-letter{grid-column:1/-1;font-size:12px;font-weight:800;color:var(--green-dark);padding:6px 2px 0;border-bottom:1px solid var(--border)}
+.avbb-tile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--border);border-radius:10px;background:var(--surface2);cursor:pointer;font:inherit;min-width:0}
+.avbb-img{width:100%;height:46px;background:#fff;border-radius:7px;display:flex;align-items:center;justify-content:center;padding:4px}
+.avbb-img img{max-width:100%;max-height:100%;object-fit:contain}
+.avbb-name{font-size:11px;font-weight:600;color:var(--text-2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #avb-prev svg,#home-photo-reminder svg{display:block;width:100%;height:100%}
 .ev-unreg-btn{background:#FDECEC !important;color:#C0392B !important;border-color:#F5C2C0 !important}
 [data-theme="dark"] .ev-unreg-btn{background:rgba(255,154,154,.14) !important;color:#FFB3B3 !important;border-color:rgba(255,154,154,.35) !important}
@@ -26096,6 +26101,12 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '4 december 2026 (523)',
+    items: [
+      { type: 'improved', text: 'Avatarbyggaren: knappen "Alla märken A–Ö" (för tröja och huvudbonad) öppnar en popup med alla märken som har en logga, i bokstavsordning med bokstavsrubriker och sökfält. Valt märke visas på knappen ("Byt märke").' },
+    ]
+  },
+  {
     date: '4 december 2026 (522)',
     items: [
       { type: 'improved', text: 'När du sparar en avatar och redan har en bild kommer ingen fråga längre. Din bild fortsätter att visas, och en kort notis talar om att du väljer Bild eller Avatar i Min profil → Profilbild.' },
@@ -30655,6 +30666,7 @@ var AV_CH_MARKS = [['ordbild-boll','Ordbild boll'],['ordbild-flagga','Ordbild fl
 function avMarkUrl(m) {
   if(!m || m === 'flag') return '';
   if(m.indexOf('ch:') === 0) return 'grafik/logor/' + m.slice(3) + '.png';
+  if(m.indexOf('img:') === 0) return m.slice(4);
   if(m.indexOf('brand:') === 0) { var k = m.slice(6); try { return getBrandLogo((logoBank[k] && logoBank[k].displayName) || k) || ''; } catch(e) { return ''; } }
   return '';
 }
@@ -30665,7 +30677,7 @@ function avMarkSVG(m, cx, cy, w, h, garment, id, urlMap) {
   var url = avMarkUrl(m); if(!url) return '';
   var href = (urlMap && urlMap[url]) || url;
   var img = function(x, y, ww, hh, extra){ return '<image href="' + href + '" xlink:href="' + href + '" x="' + x + '" y="' + y + '" width="' + ww + '" height="' + hh + '" preserveAspectRatio="xMidYMid meet"' + (extra || '') + '/>'; };
-  if(m.indexOf('brand:') === 0) {
+  if(m.indexOf('brand:') === 0 || m.indexOf('img:') === 0) {
     return '<rect x="' + (cx - w / 2) + '" y="' + (cy - h / 2) + '" width="' + w + '" height="' + h + '" rx="' + Math.min(4, h / 3) + '" fill="#fff" stroke="' + avShade(garment, .6) + '" stroke-width="1.2"/>' + img(cx - w / 2 + 2, cy - h / 2 + 2, w - 4, h - 4);
   }
   var light = avLum(garment) > .62;
@@ -30834,14 +30846,64 @@ function openAvatarBuilder() {
 }
 // Märkesväljare: Inget, enkel flagga, ClubhouseTour-loggorna och alla märken i märkesbanken
 function avbMarkPicker(k) {
+  // Release 523: snabbval (Inget, flagga, ClubhouseTour) + knappen "Alla märken A–Ö" som öppnar en popup
   var opts = [['', '<span style="font-size:11px;color:var(--text-3)">Inget</span>', 'none'], ['flag', '<svg viewBox="-10 -10 20 20" width="22" height="22"><circle r="9" fill="#fff" stroke="#999"/><path d="M-2 5.5v-12l8 3-8 3" stroke="#1D7A55" stroke-width="2.2" fill="none"/></svg>', 'none']];
   AV_CH_MARKS.forEach(function(x){ opts.push(['ch:' + x[0], '<img src="grafik/logor/' + x[0] + '.png" alt="' + esc(x[1]) + '" title="' + esc(x[1]) + '">', 'dark']); });
-  var brands = {};
-  try { Object.keys(STATIC_BRAND_LOGOS).forEach(function(b){ brands[b] = b; }); } catch(e) {}
-  try { Object.keys(logoBank || {}).forEach(function(b){ if(logoBank[b] && logoBank[b].url) brands[b] = logoBank[b].displayName || b; }); } catch(e) {}
-  Object.keys(brands).sort().forEach(function(b){ var u = avMarkUrl('brand:' + b); if(u) opts.push(['brand:' + b, '<img src="' + esc(u) + '" alt="' + esc(brands[b]) + '" title="' + esc(brands[b]) + '">', 'light']); });
   return '<div class="avb-row avb-marks">' + opts.map(function(o){
-    return '<button type="button" class="avb-mk' + (o[2] === 'dark' ? ' dk' : o[2] === 'light' ? ' lt' : '') + '" data-k="' + k + '" data-v="' + esc(o[0]) + '" onclick="avbSet(\'' + k + '\',this.dataset.v)">' + o[1] + '</button>'; }).join('') + '</div>';
+    return '<button type="button" class="avb-mk' + (o[2] === 'dark' ? ' dk' : o[2] === 'light' ? ' lt' : '') + '" data-k="' + k + '" data-v="' + esc(o[0]) + '" onclick="avbSet(\'' + k + '\',this.dataset.v)">' + o[1] + '</button>'; }).join('') +
+    '<button type="button" class="avb-mk lt avb-mk-brand" id="avb-brandbtn-' + k + '" data-k="' + k + '" onclick="openAvatarBrandPicker(\'' + k + '\')" style="width:auto;min-width:132px;padding:4px 10px;gap:6px;color:#333;font-size:12px;font-weight:700"><i class="ti ti-tags"></i> Alla märken A–Ö</button></div>';
+}
+// Popup med alla märken i bokstavsordning (samma lista som Märkesloggor: alla kända märken,
+// egna märken och märken spelare skrivit in i sin bag). Märken utan logga döljs automatiskt.
+function openAvatarBrandPicker(k) {
+  var old = document.getElementById('avb-brand-ov'); if(old) old.remove();
+  var brands = []; try { brands = logoManagerBrands(); } catch(e) {}
+  var ov = document.createElement('div'); ov.className = 'modal-overlay'; ov.id = 'avb-brand-ov'; ov.style.zIndex = '230';
+  var letters = {}, grid = '';
+  brands.forEach(function(b){
+    var url = ''; try { url = getBrandLogo(b) || ''; } catch(e) {}
+    if(!url) return;
+    var L = b.charAt(0).toUpperCase(); if(!/[A-ZÅÄÖ]/.test(L)) L = '#';
+    if(!letters[L]) { letters[L] = 1; grid += '<div class="avbb-letter" data-letter="' + L + '">' + L + '</div>'; }
+    grid += '<button type="button" class="avbb-tile" data-name="' + esc(brandKey(b)) + '" data-k="' + k + '" onclick="avbPickBrand(this)">' +
+      '<span class="avbb-img"><img src="' + esc(url) + '" alt="" loading="lazy" onerror="avbBrandImgErr(this)"></span><span class="avbb-name">' + esc(b) + '</span></button>';
+  });
+  ov.innerHTML = '<div class="modal" style="max-width:520px;display:flex;flex-direction:column;max-height:86vh">' +
+    '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h3 style="margin:0">Välj märke</h3><button class="btn btn-sm" onclick="document.getElementById(\'avb-brand-ov\').remove()"><i class="ti ti-x"></i></button></div>' +
+    '<input type="text" placeholder="🔍 Sök märke …" autocomplete="off" oninput="avbFilterBrands(this.value)" style="margin:0 0 8px">' +
+    '<div id="avbb-grid" style="overflow-y:auto;flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:2px">' + grid + '</div>' +
+    '<div style="font-size:11px;color:var(--text-3);margin-top:8px">Saknas ett märke? Admin kan lägga till loggor under Inställningar → Märkesloggor.</div></div>';
+  ov.addEventListener('click', function(e){ if(e.target === ov) ov.remove(); });
+  document.body.appendChild(ov);
+}
+function avbBrandImgErr(img) {
+  // Gissad .jpg saknas – prova .png innan märket döljs
+  if(/\.jpg(\?|$)/.test(img.src) && !img.dataset.png) { img.dataset.png = 1; img.src = img.src.replace(/\.jpg(\?|$)/, '.png$1'); return; }
+  var t = img.closest('.avbb-tile'); if(t) { t.style.display = 'none'; t.dataset.missing = 1; }
+  avbUpdateLetters();
+}
+// Dölj bokstavsrubriker som inte har några synliga märken under sig
+function avbUpdateLetters() {
+  var grid = document.getElementById('avbb-grid'); if(!grid) return;
+  var cur = null, any = false, searching = !!grid.dataset.q;
+  var flush = function(){ if(cur) cur.style.display = (!searching && any) ? '' : 'none'; };
+  Array.prototype.forEach.call(grid.children, function(el){
+    if(el.classList.contains('avbb-letter')) { flush(); cur = el; any = false; }
+    else if(el.style.display !== 'none') any = true;
+  });
+  flush();
+}
+function avbFilterBrands(q) {
+  q = (q || '').trim().toLowerCase();
+  document.querySelectorAll('#avbb-grid .avbb-tile').forEach(function(t){ t.style.display = (!t.dataset.missing && (!q || t.dataset.name.indexOf(q) >= 0)) ? '' : 'none'; });
+  var g = document.getElementById('avbb-grid'); if(g) g.dataset.q = q;
+  avbUpdateLetters();
+}
+function avbPickBrand(btn) {
+  var img = btn.querySelector('img'); if(!img || !img.src) return;
+  var url = img.getAttribute('src'); // relativ sökväg eller Storage-URL, exakt den som fungerade
+  avbSet(btn.dataset.k, 'img:' + url);
+  var ov = document.getElementById('avb-brand-ov'); if(ov) ov.remove();
 }
 function avbSet(k, v) {
   if(!_avb) return;
@@ -30859,7 +30921,9 @@ function avbRefresh() {
   document.querySelectorAll('.avb-chip,.avb-sw').forEach(function(b){ b.classList.toggle('on', cur(b.dataset.k) === b.dataset.v); });
   var more = document.getElementById('avb-acc-more'); if(more) more.style.display = c.acc ? '' : 'none';
   var curMark = function(k){ return c[k] !== undefined ? c[k] : ((k === 'capMark' ? c.capLogo : c.logo) ? 'flag' : ''); };
-  document.querySelectorAll('.avb-mk').forEach(function(b){ b.classList.toggle('on', curMark(b.dataset.k) === b.dataset.v); });
+  document.querySelectorAll('.avb-mk').forEach(function(b){ if(b.classList.contains('avb-mk-brand')) return; b.classList.toggle('on', curMark(b.dataset.k) === b.dataset.v); });
+  ['capMark','shirtMark'].forEach(function(k){ var bb = document.getElementById('avb-brandbtn-' + k); if(!bb) return; var m = curMark(k), isB = m && (m.indexOf('img:') === 0 || m.indexOf('brand:') === 0);
+    bb.classList.toggle('on', !!isB); bb.innerHTML = isB ? '<img src="' + esc(avMarkUrl(m)) + '" alt="" style="max-height:28px;max-width:70px"><span style="font-size:11px">Byt märke</span>' : '<i class="ti ti-tags"></i> Alla märken A–Ö'; });
   var kd = document.getElementById('avb-kid'); if(kd) kd.style.display = c.gender === 'b' ? '' : 'none';
   var bd = document.getElementById('avb-beard'); if(bd) bd.style.display = c.gender === 'm' ? '' : 'none';
   var fr = document.getElementById('avb-freck'); if(fr) fr.checked = !!c.freckles;
