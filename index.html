@@ -365,7 +365,10 @@ body.has-bnav.kb-open #bnav{display:none}
 .nudge-prog{height:5px;border-radius:3px;background:var(--surface2);overflow:hidden;margin-top:10px}
 .nudge-prog span{display:block;height:100%;background:linear-gradient(90deg,#1D9E75,#9CC36A);border-radius:3px}
 .nudge-hl{outline:3px solid #1D9E75 !important;outline-offset:2px;transition:outline-color .3s}
-.pf-avatar{display:flex;align-items:center;gap:14px;padding:12px 14px;margin-bottom:10px}
+.pf-avatar-card{padding:12px 14px;margin-bottom:10px}
+.pf-avatar{display:flex;align-items:center;gap:14px}
+.pf-prog-wrap{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.pf-prog-link{border:none;background:none;padding:0;font:inherit;font-size:11.5px;font-weight:700;color:var(--green-dark);cursor:pointer;white-space:nowrap}
 .pf-avatar img,.pf-avatar-ph{width:84px;height:84px;border-radius:50%;object-fit:cover;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,.2);cursor:zoom-in}
 .pf-avatar-ph{display:flex;align-items:center;justify-content:center;background:var(--surface2);font-size:34px;color:var(--text-3);cursor:default;box-shadow:none}
 .pf-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 14px}
@@ -16409,14 +16412,26 @@ function pfAvatarHTML(username) {
     var u = findUser(username); if(!u) return '';
     var av = userAvatarImg(u), me = currentUser && currentUser.username === username;
     if(!av && !me) return '';
-    return '<div class="card pf-avatar">' +
+    // Release 551: på egna profilen visas hur mycket av profilen som är ifylld (samma mätare som påminnelsen)
+    var pct = me ? nudgeCompletion(u) : null, left = me ? nudgeMissing(u).filter(function(n){ return n.key !== 'vanner'; }) : [];
+    var bar = me ? '<div class="pf-prog-wrap"><div class="nudge-prog" style="margin-top:0"><span style="width:' + pct + '%"></span></div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px"><span style="font-size:11px;color:var(--text-3)">Din profil är ' + pct + ' % ifylld</span>' +
+      (pct < 100 && left.length ? '<button type="button" class="pf-prog-link" onclick="pfFillNext()">Fyll i något som saknas <i class="ti ti-arrow-right"></i></button>' : (pct >= 100 ? '<span style="font-size:11px;color:var(--green-dark);font-weight:700"><i class="ti ti-check"></i> Komplett!</span>' : '')) +
+      '</div></div>' : '';
+    return '<div class="card pf-avatar-card"><div class="pf-avatar">' +
       (av ? '<img src="' + av + '" onclick="event.stopPropagation();openImageLightbox(this.src)" alt="Avatar">'
           : '<div class="pf-avatar-ph"><i class="ti ti-mood-smile"></i></div>') +
       '<div style="min-width:0"><div style="font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--text-3)">' + (me ? 'MIN AVATAR' : 'AVATAR') + '</div>' +
       '<div style="font-size:13px;color:var(--text-2);margin-top:2px">' + (av ? 'Redo för första tee.' : 'Skapa en tecknad version av dig själv.') + '</div>' +
       (me ? '<button class="btn btn-sm" style="margin-top:6px" onclick="openAvatarBuilder()"><i class="ti ti-mood-smile"></i> ' + (av ? 'Ändra avatar' : 'Skapa avatar') + '</button>' : '') +
-      '</div></div>';
+      '</div></div>' + bar + '</div>';
   } catch(e) { return ''; }
+}
+function pfFillNext() {
+  var u = currentUser ? (findUser(currentUser.username) || currentUser) : null; if(!u) return;
+  var left = nudgeMissing(u).filter(function(n){ return n.key !== 'vanner'; }); if(!left.length) return;
+  var n = left[Math.floor(Math.random() * left.length)];
+  try { n.go(); } catch(e) { console.error('fill', e); }
 }
 function pfJump(btn, key) {
   var root = (btn && btn.closest('#global-player-profile,#oom-profile')) || document;
@@ -26387,6 +26402,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '4 december 2026 (551)',
+    items: [
+      { type: 'new', text: 'Min profil: under avataren visas nu hur många procent av profilen som är ifylld, med länken "Fyll i något som saknas" som tar dig direkt till en sak att komplettera.' },
+    ]
+  },
   {
     date: '4 december 2026 (550)',
     items: [
