@@ -360,6 +360,16 @@ body.has-bnav.kb-open #bnav{display:none}
 .fr-pill{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#E24B4A;color:#fff;font-size:11px;line-height:18px}
 .avb-lbl{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:12px 0 6px}
 .avb-row{display:flex;flex-wrap:wrap;gap:6px}
+.mc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mc-tile{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface2);min-width:0}
+.mc-img{position:relative;height:84px;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center}
+.mc-img::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,0) 55%)}
+.mc-ico{font-size:30px;color:rgba(255,255,255,.75)}
+.mc-lbl{position:absolute;left:7px;top:6px;z-index:1;font-size:10.5px;font-weight:700;color:#fff;letter-spacing:.02em;text-shadow:0 1px 2px rgba(0,0,0,.5);white-space:nowrap}
+.mc-tx{padding:8px 9px 9px}
+.mc-name{font-size:13px;font-weight:700;color:var(--text);line-height:1.25;overflow-wrap:anywhere}
+.mc-sub{font-size:11px;color:var(--text-3);margin-top:3px;line-height:1.3}
+@media (max-width:380px){.mc-grid{gap:7px}.mc-img{height:70px}.mc-lbl{font-size:9.5px}.mc-name{font-size:12px}}
 .avb-chip.avb-hgb{font-size:11.5px;padding:5px 11px;text-transform:uppercase;letter-spacing:.04em;background:transparent;border-style:dashed}
 .avb-chip.avb-hgb.on{border-style:solid}
 .avb-chip{border:1px solid var(--border);background:var(--surface2);color:var(--text-2);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
@@ -16301,6 +16311,155 @@ function buildCareerStatsHTML(username, sim) {
     '</div>';
 }
 
+
+// ── MINA BANOR (release 542) ────────────────────────────────────────────────
+// Under "What's in the Bag?" på profilen: favoritbana och drömbana (spelaren väljer själv)
+// samt mest spelade bana (räknas automatiskt från tävlingar och sällskapsronder, ej simulator).
+var DREAM_COURSES = ['Augusta National','St Andrews Old Course','Pebble Beach','Cypress Point','Pine Valley','Royal County Down',
+  'TPC Sawgrass','Royal Melbourne','Muirfield','Bandon Dunes','Valderrama','Cabot Cliffs','Shinnecock Hills','Royal Portrush',
+  'Carnoustie','Kingsbarns','Whistling Straits','Bethpage Black','Royal Dornoch','Le Golf National','PGA Sweden National','Bro Hof Slott','Falsterbo GK'];
+function playerCourseCounts(username) {
+  var m = {};
+  var add = function(name){ name = String(name || '').trim(); if(!name) return; var k = name.toLowerCase(); (m[k] || (m[k] = { name: name, n: 0 })).n++; };
+  (typeof _casualAll !== 'undefined' && _casualAll || []).forEach(function(r){
+    if(!r || r.sim || !r.courseId || !casualIsParticipant(r, username)) return;
+    var c = (courseDb || []).find(function(x){ return x.id === r.courseId; });
+    add((c && c.name) || r.courseName);
+  });
+  (S.tours || []).forEach(function(t){
+    if(isSimTour(t)) return;
+    var pl = getPlayersForTour(t) || [], pi = pl.findIndex(function(p){ return p && p.username === username; });
+    if(pi < 0) return;
+    (t.events || []).forEach(function(e){
+      if(!e || !e.course) return;
+      var played = (e.results || []).some(function(r){ return r && r.pi === pi; }) || (e.scoreSubmissions || []).some(function(x){ return x && x.pi === pi; });
+      if(played) add(e.course);
+    });
+  });
+  return Object.keys(m).map(function(k){ return m[k]; }).sort(function(a, b){ return b.n - a.n || a.name.localeCompare(b.name, 'sv'); });
+}
+function mcFindCourse(name) { var k = String(name || '').trim().toLowerCase(); return k ? (courseDb || []).find(function(c){ return (c.name || '').trim().toLowerCase() === k; }) : null; }
+function mcGrad(name) {
+  var pal = ['#2F6B3F,#9CC36A','#1E4D5C,#6FA7A0','#4A5D2A,#B9C77A','#2B3F55,#8FB3C9','#3E5A2C,#C9B46A'], h = 0;
+  String(name || '').split('').forEach(function(ch){ h = (h * 31 + ch.charCodeAt(0)) % 997; });
+  return 'linear-gradient(135deg,' + pal[h % pal.length] + ')';
+}
+function buildMyCoursesHTML(username, tourUser) {
+  var u = tourUser || findUser(username) || {}, bag = u.bag || {};
+  var canEdit = isAdmin() || (currentUser && currentUser.username === username);
+  var counts = playerCourseCounts(username), most = counts[0] || null;
+  var cnt = function(name){ var k = String(name || '').trim().toLowerCase(), x = counts.find(function(y){ return y.name.toLowerCase() === k; }); return x ? x.n : 0; };
+  if(!bag.favCourse && !bag.dreamCourse && !most && !canEdit) return '';
+  var tile = function(kind, icon, label, name, sub, img) {
+    var bg = img ? 'background-image:url(\'' + img + '\')' : 'background:' + mcGrad(name || label);
+    var click = canEdit && kind !== 'most' ? ' onclick="openMyCoursesEdit(\'' + esc(username) + '\')" style="cursor:pointer"' : '';
+    return '<div class="mc-tile"' + click + '><div class="mc-img" style="' + bg + '">' + (img ? '' : '<i class="ti ' + (kind === 'dream' ? 'ti-sparkles' : 'ti-golf') + ' mc-ico"></i>') +
+      '<span class="mc-lbl">' + icon + ' ' + label + '</span></div>' +
+      '<div class="mc-tx"><div class="mc-name"' + (name ? '' : ' style="color:var(--text-3);font-weight:600"') + '>' + (name ? esc(name) : (canEdit && kind !== 'most' ? '+ Välj bana' : 'Inte vald')) + '</div>' +
+      (sub ? '<div class="mc-sub">' + sub + '</div>' : '') + '</div></div>';
+  };
+  var favC = mcFindCourse(bag.favCourse), favN = cnt(bag.favCourse);
+  var favSub = [favC && favC.district ? esc(favC.district) : '', favN ? 'Spelad ' + favN + (favN === 1 ? ' gång' : ' gånger') : ''].filter(Boolean).join(' · ');
+  var mostC = most ? mcFindCourse(most.name) : null;
+  var mostSub = most ? most.n + (most.n === 1 ? ' runda' : ' rundor') + (mostC && mostC.district ? ' · ' + esc(mostC.district) : '') : 'Inga rundor ännu';
+  var h = '<div class="card" style="margin-bottom:12px;padding:14px 16px">';
+  h += '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">' +
+    '<div style="font-size:13px;font-weight:600;color:var(--text)"><i class="ti ti-flag-3" style="color:#0F6E56"></i> Mina banor</div>' +
+    (canEdit ? '<button class="btn btn-sm" onclick="openMyCoursesEdit(\'' + esc(username) + '\')"><i class="ti ti-edit"></i> Redigera</button>' : '') + '</div>';
+  h += '<div class="mc-grid">' +
+    tile('fav', '❤️', 'Favoritbana', bag.favCourse, favSub, bag.favCourse ? getCourseImage(bag.favCourse) : null) +
+    tile('most', '🔥', 'Mest spelad', most ? most.name : '', mostSub, most ? getCourseImage(most.name) : null) +
+    tile('dream', '✨', 'Drömbana', bag.dreamCourse, bag.dreamWhy ? '”' + esc(bag.dreamWhy) + '”' : '', bag.dreamCourse ? (bag.dreamImg || getCourseImage(bag.dreamCourse)) : null) +
+    '</div></div>';
+  return h;
+}
+var _mcEdit = null;
+function openMyCoursesEdit(username) {
+  if(!isAdmin() && (!currentUser || currentUser.username !== username)) return;
+  var u = findUser(username); if(!u) return;
+  var b = u.bag || {};
+  _mcEdit = { username: username, fav: b.favCourse || '', dream: b.dreamCourse || '', why: b.dreamWhy || '', img: b.dreamImg || null };
+  renderMyCoursesModal();
+}
+function mcSync() {
+  if(!_mcEdit) return;
+  var g = function(id){ var el = document.getElementById(id); return el ? el.value.trim() : null; };
+  var f = g('mc-fav'), d = g('mc-dream'), w = g('mc-why');
+  if(f !== null) _mcEdit.fav = f; if(d !== null) _mcEdit.dream = d; if(w !== null) _mcEdit.why = w;
+}
+function mcHint(field) {
+  mcSync();
+  var el = document.getElementById('mc-' + field + '-hint'); if(!el) return;
+  var v = field === 'fav' ? _mcEdit.fav : _mcEdit.dream;
+  if(!v || mcFindCourse(v)) { el.innerHTML = v ? '<span style="color:var(--green-dark)"><i class="ti ti-check"></i> Finns i bandatabasen</span>' : ''; return; }
+  el.innerHTML = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="color:var(--text-2)"><i class="ti ti-info-circle"></i> ' +
+    (field === 'fav' ? 'Banan finns inte i bandatabasen.' : 'Banan finns inte i bandatabasen – det går bra att spara den ändå.') + '</span>' +
+    '<button type="button" class="btn btn-sm" onclick="mcAddCourse(\'' + field + '\')"><i class="ti ti-plus"></i> Lägg in banan</button></div>';
+}
+function renderMyCoursesModal() {
+  var b = _mcEdit, u = findUser(b.username), most = playerCourseCounts(b.username)[0];
+  var names = (courseDb || []).map(function(c){ return c.name; }).filter(Boolean);
+  var dreamList = Array.from(new Set(DREAM_COURSES.concat(names))).sort(function(x, y){ return x.localeCompare(y, 'sv'); });
+  var h = '<h3><i class="ti ti-flag-3" style="color:#0F6E56"></i> Mina banor – ' + esc((u && u.name) || b.username) + '</h3>';
+  h += '<p style="font-size:12px;color:var(--text-2);margin-bottom:14px">Visas under "What\'s in the Bag?" på din profil.</p>';
+  h += '<div class="field"><label>❤️ Favoritbana</label><input id="mc-fav" value="' + esc(b.fav) + '" list="dl-mc-courses" autocomplete="off" placeholder="Sök bana…" oninput="mcHint(\'fav\')"><div id="mc-fav-hint" style="font-size:12px;margin-top:6px"></div></div>';
+  h += '<div class="field"><label>🔥 Mest spelad</label><div style="font-size:13px;color:var(--text-2);padding:4px 0">' +
+    (most ? '<b style="color:var(--text)">' + esc(most.name) + '</b> – ' + most.n + (most.n === 1 ? ' runda' : ' rundor') : 'Inga rundor ännu') +
+    '<div style="font-size:11px;color:var(--text-3);margin-top:2px">Räknas automatiskt från tävlingar och sällskapsronder.</div></div></div>';
+  h += '<div class="field"><label>✨ Drömbana att spela</label><input id="mc-dream" value="' + esc(b.dream) + '" list="dl-mc-dream" autocomplete="off" placeholder="T.ex. Augusta National" oninput="mcHint(\'dream\')"><div id="mc-dream-hint" style="font-size:12px;margin-top:6px"></div></div>';
+  h += '<div class="field"><label>Varför drömbanan? (valfritt)</label><input id="mc-why" value="' + esc(b.why) + '" maxlength="80" placeholder="T.ex. Amen Corner!"></div>';
+  h += '<div class="field"><label><i class="ti ti-photo" style="color:#0F6E56"></i> Bild på drömbanan (valfritt)</label>' +
+    '<div id="mc-img-prev">' + (b.img ? '<img src="' + b.img + '" style="width:100%;max-height:150px;object-fit:cover;border-radius:8px;margin-bottom:6px;display:block">' : '') + '</div>' +
+    '<div style="display:flex;gap:6px"><button type="button" class="btn btn-sm" onclick="document.getElementById(\'mc-file\').click()"><i class="ti ti-photo"></i> ' + (b.img ? 'Byt bild' : 'Välj bild') + '</button>' +
+    (b.img ? '<button type="button" class="btn btn-sm" onclick="mcSync();_mcEdit.img=null;renderMyCoursesModal()"><i class="ti ti-trash"></i> Ta bort</button>' : '') + '</div>' +
+    '<input type="file" id="mc-file" accept="image/*" style="display:none" onchange="mcImgFile(this.files[0]);this.value=\'\'">' +
+    '<div style="font-size:11px;color:var(--text-3);margin-top:4px">Utan egen bild används banbilden om banan finns i bandatabasen.</div></div>';
+  h += buildDatalist('dl-mc-courses', names) + buildDatalist('dl-mc-dream', dreamList);
+  h += '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" onclick="closeModal()">Stäng</button>' +
+    '<button class="btn btn-primary" onclick="saveMyCourses()">Spara</button></div>';
+  showModal(h, true, true);
+  setTimeout(function(){ mcHint('fav'); mcHint('dream'); }, 30);
+}
+function mcImgFile(file) {
+  if(!file) return; mcSync();
+  compressImage(file, 1400, 1000, 0.9, function(d){
+    showCropModal(d, 0.6, function(cropped){
+      _mcEdit.img = cropped;
+      var prev = document.getElementById('mc-img-prev');
+      if(prev) prev.innerHTML = '<img src="' + cropped + '" style="width:100%;max-height:150px;object-fit:cover;border-radius:8px;margin-bottom:6px;display:block">';
+    });
+  });
+}
+// Saknas banan får spelaren lägga in den (samma formulär som vid sällskapsrond) – sedan tillbaka hit.
+var _ccfAfter = null;
+function mcAddCourse(field) {
+  mcSync();
+  var st = _mcEdit, name = field === 'fav' ? st.fav : st.dream;
+  openCasualCourseForm(null);
+  _ccfAfter = function(c){ _mcEdit = st; st[field] = c.name; renderMyCoursesModal(); };
+  setTimeout(function(){ var n = document.getElementById('ccf-name'); if(n) { n.value = name; if(typeof renderCasualDupHint === 'function') renderCasualDupHint(); } }, 30);
+}
+function saveMyCourses() {
+  mcSync();
+  var b = _mcEdit, u = (S.users || []).find(function(x){ return x.username === b.username; });
+  if(!u) return;
+  uploadImageToStorage(b.img, 'dream-courses/' + b.username + '.jpg').then(function(url){
+    u.bag = u.bag || {};
+    u.bag.favCourse = b.fav || ''; u.bag.dreamCourse = b.dream || ''; u.bag.dreamWhy = b.why || ''; u.bag.dreamImg = url || null;
+    save(); closeModal(); _mcEdit = null;
+    refreshProfileViewsFor(b.username);
+  });
+}
+function refreshProfileViewsFor(savedUsername) {
+  var profileEl = document.getElementById('oom-profile');
+  if(profileEl && profileEl.style.display !== 'none' && activeTourId) {
+    var t = getTour();
+    if(t) { var pi = t.players.findIndex(function(p){ return p && p.username === savedUsername; }); if(pi >= 0) showPlayerProfile(pi); }
+  }
+  var globalProfileEl = document.getElementById('global-player-profile');
+  if(globalProfileEl && globalProfileEl.style.display !== 'none') showGlobalPlayerProfile(savedUsername);
+}
+
 // ── WHAT'S IN THE BAG? ───────────────────────────────────────────────────────
 var BAG_CLUB_TYPES = ['Driver','Fairwayträ','Hybrid','Järn','Wedge','Putter','Annat'];
 
@@ -16686,6 +16845,8 @@ function saveBagEdit() {
     clothingBrand:_editingBag.clothingBrand, gpsDevice:_editingBag.gpsDevice,
     rangefinder:_editingBag.rangefinder, favoriteBrand:_editingBag.favoriteBrand
   };
+  // Release 542: Mina banor sparas i samma objekt – behåll dem
+  ['favCourse','dreamCourse','dreamWhy','dreamImg'].forEach(function(k){ if(u.bag && u.bag[k] != null) bagData[k] = u.bag[k]; });
   uploadImageToStorage(newImg, 'bag-photos/'+savedUsername+'.jpg').then(function(url){
     bagData.img = url;
     u.bag = bagData;
@@ -17588,6 +17749,7 @@ function reviewCourseDelete(id) {
   saveCourseDb(); renderHomeCourseReviewWidget();
 }
 function openCasualCourseForm(courseId) {
+  _ccfAfter = null;
   var c = courseId ? courseDb.find(function(x){ return x.id === courseId; }) : null;
   _ccf = { id: courseId || null, imgData: null };
   var n = c && c.holePars && c.holePars.length ? c.holePars.length : 18;
@@ -17715,6 +17877,7 @@ function saveCasualCourse() {
   // Bild: en befintlig banbild skrivs aldrig över av en spelare
   if(_ccf.imgData && (isAdmin() || !getCourseImage(c.name))) saveCourseImage(c.name, _ccf.imgData, function(){});
   closeModal();
+  if(_ccfAfter) { var _af = _ccfAfter; _ccfAfter = null; _af(c); return; }
   if(_cw) { _cw.courseId = c.id; _cw.step = 2; renderCasualWizard(); window.scrollTo(0,0); }
 }
 
@@ -22101,6 +22264,7 @@ function buildProfileHTML(pi){
     buildSideBetStatsHTML(computePlayerSideBetStats(p.username), 'Side bets')+
     swHtml+
     buildBagDisplayHTML(p, tourUser)+
+    buildMyCoursesHTML(p.username, tourUser)+
     ((numEvents || pendingSubmissions.length)?
       '<div class="card" style="padding:0;overflow:hidden">'+
         '<div style="padding:12px 16px;border-bottom:1px solid var(--border)">'+
@@ -26117,6 +26281,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '4 december 2026 (542)',
+    items: [
+      { type: 'new', text: 'Profilen: ny ruta "Mina banor" under What\'s in the Bag – Favoritbana, Mest spelad (räknas automatiskt från tävlingar och sällskapsronder) och Drömbana, med banbild. Till drömbanan kan man skriva varför och ladda upp en egen bild.' },
+      { type: 'new', text: 'Finns favorit- eller drömbanan inte i bandatabasen kan spelaren lägga in den direkt (samma formulär som vid sällskapsrond).' },
+    ]
+  },
   {
     date: '4 december 2026 (541)',
     items: [
@@ -31839,6 +32010,7 @@ function buildGlobalPlayerProfileHTML(username) {
   h += swHtml;
 
   h += buildBagDisplayHTML({username: u.username}, u);
+  h += buildMyCoursesHTML(u.username, u);
   // (Golfkartan ligger nu i statistikblockets Golf-läge ovan)
 
   return h;
