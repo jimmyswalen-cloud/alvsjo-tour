@@ -366,6 +366,7 @@ body.has-bnav.kb-open #bnav{display:none}
 .avb-sw.on{box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--green);border-color:transparent}
 .avb-check{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:8px;cursor:pointer}
 .avb-check input{width:auto;margin:0}
+.avb-txt{margin-top:8px;padding:10px;border-radius:12px;background:var(--surface2);border:1px solid var(--border)}
 .avb-marks{max-height:132px;overflow-y:auto;padding:2px}
 .avb-mk{width:64px;height:40px;border-radius:9px;border:2px solid var(--border);background:var(--surface2);display:flex;align-items:center;justify-content:center;padding:4px;cursor:pointer}
 .avb-mk.dk{background:#1a2420}.avb-mk.lt{background:#fff}
@@ -26101,6 +26102,19 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '4 december 2026 (528)',
+    items: [
+      { type: 'new', text: 'Kepsen i avatarbyggaren kan nu ha böjd eller rak skärm, och sitta lågt, normalt eller högt på huvudet.' },
+      { type: 'new', text: 'Ny frisyr: Kort krulligt – tätt, kort lockigt hår.' },
+    ]
+  },
+  {
+    date: '4 december 2026 (527)',
+    items: [
+      { type: 'new', text: 'Egen text på keps/mössa/visor och tröja i avatarbyggaren! Välj "Egen text" under Märke, skriv max 10 tecken (huvudbonad) eller 12 tecken (tröja), välj bland sex typsnitt – Bold, Skrivstil, Sport, College, Klassisk och Handskrift – och textfärg (Auto väljer ljus eller mörk text efter plaggets färg). Texten krymps automatiskt så att den alltid får plats.' },
+    ]
+  },
+  {
     date: '4 december 2026 (526)',
     items: [
       { type: 'fixed', text: 'Min profil: spelare vars profilbild ligger i appens inbyggda bildlista (t.ex. Andreas) såg en tom ruta under BILD trots att bilden syns överallt i appen. Nu visas bilden även där, och den går att välja mellan bild och avatar.' },
@@ -30702,6 +30716,64 @@ function avMarkSVG(m, cx, cy, w, h, garment, id, urlMap) {
   var light = avLum(garment) > .62;
   return img(cx - w / 2, cy - h / 2, w, h, light ? ' filter="url(#' + id + 'dk)"' : '');
 }
+// ── Release 527: egen text på keps/mössa/visor och tröja ─────────────────
+// mark = 'txt' → texten i c.capText / c.shirtText ritas med valt typsnitt (c.capFont …) och färg.
+// Texten krymps automatiskt (och trycks ihop om den ändå är för lång) så att den alltid får plats.
+var AV_FONTS = [
+  ['bold', 'Bold', "'Archivo Black','Arial Black',Impact,sans-serif", 0.66, '400', 'Archivo+Black'],
+  ['skriv', 'Skrivstil', "'Pacifico','Brush Script MT','Segoe Script',cursive", 0.56, '400', 'Pacifico'],
+  ['sport', 'Sport', "'Bebas Neue',Impact,'Arial Narrow',sans-serif", 0.42, '400', 'Bebas+Neue'],
+  ['college', 'College', "'Graduate','Rockwell','Courier New',serif", 0.68, '400', 'Graduate'],
+  ['klassisk', 'Klassisk', "'Playfair Display',Georgia,'Times New Roman',serif", 0.58, '700', 'Playfair+Display:wght@700'],
+  ['hand', 'Handskrift', "'Permanent Marker','Comic Sans MS','Marker Felt',cursive", 0.62, '400', 'Permanent+Marker']
+];
+var AV_TEXT_MAX = { cap: 10, shirt: 12 };
+var AV_TEXT_COLORS = [['auto','Auto'],['#FFFFFF','Vit'],['#1B1B1B','Svart'],['#1D7A55','Grön'],['#D4A017','Guld'],['#C0392B','Röd'],['#2E5E8C','Blå']];
+function avFont(key) { return AV_FONTS.find(function(f){ return f[0] === key; }) || AV_FONTS[0]; }
+function avTextOf(c, pre) { var t = String(c[pre + 'Text'] || '').slice(0, AV_TEXT_MAX[pre] || 10); return c[pre + 'Upper'] === false ? t : t.toUpperCase(); }
+function avEnsureFonts() {
+  if(document.getElementById('av-fonts-css')) return;
+  var l = document.createElement('link'); l.id = 'av-fonts-css'; l.rel = 'stylesheet';
+  l.href = 'https://fonts.googleapis.com/css2?' + AV_FONTS.map(function(f){ return 'family=' + f[5]; }).join('&') + '&display=swap';
+  document.head.appendChild(l);
+  try { if(document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ try { avbRefresh(); } catch(e) {} }); } catch(e) {}
+  setTimeout(function(){ try { avbRefresh(); } catch(e) {} }, 1200);
+}
+function avTextSVG(c, pre, cx, cy, w, h, garment) {
+  var t = avTextOf(c, pre); if(!t) return '';
+  var f = avFont(c[pre + 'Font']);
+  var col = c[pre + 'TextColor'] && c[pre + 'TextColor'] !== 'auto' ? c[pre + 'TextColor'] : (avLum(garment) > .6 ? '#1B1B1B' : '#FFFFFF');
+  var size = h, est = t.length * size * f[3];
+  if(est > w * 1.6) { size = Math.max(h * 0.62, w * 1.6 / (t.length * f[3])); est = t.length * size * f[3]; }
+  var squeeze = est > w ? ' textLength="' + w + '" lengthAdjust="spacingAndGlyphs"' : '';
+  var shadow = avLum(col) > .6 ? avShade(garment, .55) : 'rgba(255,255,255,.25)';
+  var base = cy + size * (f[0] === 'skriv' ? 0.28 : 0.36);
+  var attrs = ' x="' + cx + '" y="' + base.toFixed(1) + '" text-anchor="middle" font-family="' + f[2].replace(/"/g, '') + '" font-weight="' + f[4] + '" font-size="' + size.toFixed(1) + '"' + squeeze;
+  return '<text' + attrs + ' fill="' + shadow + '" transform="translate(.6 .8)">' + esc(t) + '</text><text' + attrs + ' fill="' + col + '">' + esc(t) + '</text>';
+}
+// Bäddar in de typsnitt som används (bara de tecken som behövs) som data-URL:er, så att
+// texten ser likadan ut i den sparade bilden. Misslyckas det används närmaste systemtypsnitt.
+function avFontCSS(cfg, cb) {
+  var jobs = [];
+  ['cap','shirt'].forEach(function(pre){ if((pre === 'cap' ? cfg.capMark : cfg.shirtMark) === 'txt' && avTextOf(cfg, pre)) jobs.push({ f: avFont(cfg[pre + 'Font']), t: avTextOf(cfg, pre) }); });
+  if(!jobs.length || !window.fetch) { cb(''); return; }
+  var css = '', left = jobs.length;
+  var done = function(){ if(--left === 0) cb(css); };
+  jobs.forEach(function(j){
+    var fam = j.f[2].split(',')[0].replace(/'/g, '');
+    fetch('https://fonts.googleapis.com/css2?family=' + j.f[5] + '&text=' + encodeURIComponent(j.t)).then(function(r){ return r.text(); }).then(function(txt){
+      var m = txt.match(/url\((https:[^)]+)\)/); if(!m) throw new Error('ingen font-url');
+      return fetch(m[1]).then(function(r){ return r.arrayBuffer(); }).then(function(buf){
+        var b = '', u8 = new Uint8Array(buf); for(var i = 0; i < u8.length; i++) b += String.fromCharCode(u8[i]);
+        css += "@font-face{font-family:'" + fam + "';font-weight:" + j.f[4] + ";src:url(data:font/woff2;base64," + btoa(b) + ") format('woff2');}";
+      });
+    }).catch(function(e){ console.warn('avatar-typsnitt', e); }).then(done);
+  });
+}
+function avMarkOrText(c, pre, m, cx, cy, w, h, garment, id, urlMap) {
+  if(m === 'txt') return avTextSVG(c, pre, cx, cy, w, h, garment);
+  return avMarkSVG(m, cx, cy, w, h, garment, id, urlMap);
+}
 var _avN=0;
 function avatarSVG(c, urlMap){
   var id='av'+(++_avN);
@@ -30725,6 +30797,7 @@ function avatarSVG(c, urlMap){
     '<linearGradient id="'+id+'h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+hcL+'"/><stop offset=".45" stop-color="'+hc+'"/><stop offset="1" stop-color="'+hcD+'"/></linearGradient>'+
     '<linearGradient id="'+id+'s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="'+shD+'"/><stop offset=".4" stop-color="'+shL+'"/><stop offset="1" stop-color="'+shD+'"/></linearGradient>'+
     '<linearGradient id="'+id+'a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+avShade(ac,1.12)+'"/><stop offset="1" stop-color="'+acD+'"/></linearGradient>'+
+    ((urlMap && urlMap.__fontcss) ? '<style>'+urlMap.__fontcss+'</style>' : '')+
     '<filter id="'+id+'dk" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0.1 0 0 0 0  -0.9 1 0 0 0  -0.9 0 1 0 0  0 0 0 1 0"/></filter>'+
     '</defs><g clip-path="url(#'+id+'c)"><rect width="200" height="200" fill="url(#'+id+'b)"/>'+
     '<circle cx="100" cy="100" r="96" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="3"/>';
@@ -30751,7 +30824,8 @@ function avatarSVG(c, urlMap){
   if(c.shirt==='pike') s+='<path d="M80 147l20 18 20-18 12 7-12 16-20-7-20 7-12-16z" fill="'+shL+'" stroke="'+avShade(sh,.5)+'" stroke-width="2" stroke-linejoin="round"/><path d="M100 165v30" stroke="'+shD+'" stroke-width="2"/><circle cx="100" cy="175" r="2.2" fill="#fff" stroke="'+shD+'"/><circle cx="100" cy="186" r="2.2" fill="#fff" stroke="'+shD+'"/>';
   else if(c.shirt==='rund') s+='<path d="M80 150c8 12 32 12 40 0" fill="none" stroke="'+shD+'" stroke-width="6" stroke-linecap="round"/>';
   else if(c.shirt==='zip') s+='<path d="M82 146l18 12 18-12 2 10-20 12-20-12z" fill="'+shL+'" stroke="'+avShade(sh,.5)+'" stroke-width="2" stroke-linejoin="round"/><path d="M100 168v34" stroke="#D0D4D2" stroke-width="3"/><rect x="97" y="166" width="6" height="9" rx="2" fill="#D0D4D2"/>';
-  if(shirtMark) s+=avMarkSVG(shirtMark, kid?121:128, 178, 32, 18, sh, id, urlMap);
+  if(shirtMark === 'txt') s+=avTextSVG(c, 'shirt', 100, 186, kid?52:62, 12, sh);
+  else if(shirtMark) s+=avMarkSVG(shirtMark, kid?121:128, 178, 32, 18, sh, id, urlMap);
   // Barn (release 518): större och rundare huvud i förhållande till kroppen, större ögon, inget skägg
   if(kid) s+='<g transform="translate(100 104) scale(1.1) translate(-100 -100)">';
   // öron
@@ -30800,6 +30874,14 @@ function avatarSVG(c, urlMap){
     flator:'M55 100c-4-36 16-54 45-54s49 18 45 54c-6-18-14-28-25-34-6 4-14 6-20 6s-14-2-20-6c-11 6-19 16-25 34z',
     tofsar:'M55 100c-4-36 16-54 45-54s49 18 45 54c-6-17-12-26-21-30-20 7-41 7-53 0-8 7-14 15-16 30z',
     knut:'M57 92c-2-28 17-42 43-42s45 14 43 42c-5-10-12-16-20-18-14 2-32 2-46 0-8 2-15 8-20 18z'};
+  // Release 529: kort krulligt hår – tät, kort "matta" av små lockar
+  if(c.hair==='krull') {
+    var kr = '<path d="M57 92c-1-26 17-40 43-40s44 14 43 40c-7-10-19-15-43-15s-36 5-43 15z" fill="url(#'+id+'h)"/>';
+    [[60,86,6],[66,74,6.5],[74,64,7],[86,57,7],[100,54,7.5],[114,57,7],[126,64,7],[134,74,6.5],[140,86,6],[80,70,6],[94,66,6],[108,66,6],[120,70,6],[70,82,5.5],[130,82,5.5],[88,76,5],[100,74,5],[112,76,5]].forEach(function(q){
+      kr += '<circle cx="'+q[0]+'" cy="'+q[1]+'" r="'+q[2]+'" fill="url(#'+id+'h)" stroke="'+avShade(hc,.5)+'" stroke-width="1.4"/><path d="M'+(q[0]-2.4)+' '+(q[1]-1)+'a2.6 2.6 0 0 1 4 -1.6" stroke="'+hcL+'" stroke-width="1.2" fill="none" opacity=".7"/>';
+    });
+    s+=kr;
+  }
   // Tuppkam: rakade sidor (skuggning) + en kam av hår på toppen
   if(c.hair==='tupp') s+='<path d="M58 92c-2-26 16-40 42-40s44 14 42 40c-6-10-16-16-42-16s-36 6-42 16z" fill="'+hcD+'" opacity=".22"/>'+
     '<path d="M88 74c-4-12-2-28 4-42 4 6 4 10 4 14 2-8 6-14 10-18 0 8 2 14 2 20 4-6 8-8 12-10-2 10-6 22-12 36-6-2-14-2-20 0z" fill="url(#'+id+'h)"'+HL+'/>';
@@ -30813,17 +30895,25 @@ function avatarSVG(c, urlMap){
   if(c.glasses==='glas') s+='<g fill="#fff" fill-opacity=".12" stroke="#2A2A2A" stroke-width="3"><rect x="71" y="90" width="26" height="20" rx="8"/><rect x="103" y="90" width="26" height="20" rx="8"/><path d="M97 98c2-2 4-2 6 0M71 97l-14-4M129 97l14-4" fill="none"/></g>';
   if(c.glasses==='sol') s+='<g><path d="M68 91h31l-2 14c-1 7-25 7-27 0z" fill="#151A22" stroke="#000" stroke-width="2"/><path d="M101 91h31l-2 14c-1 7-25 7-27 0z" fill="#151A22" stroke="#000" stroke-width="2"/><path d="M99 94h2M68 93l-12-3M132 93l12-3" stroke="#000" stroke-width="3"/><path d="M74 95l10 0M107 95l10 0" stroke="#7FB3E6" stroke-width="2.4" opacity=".7" stroke-linecap="round"/></g>';
   // huvudbonad
-  if(c.acc==='keps') s+='<path d="M53 86c0-30 21-45 47-45s47 15 47 45c-25-7-69-7-94 0z" fill="url(#'+id+'a)" stroke="'+acDD+'" stroke-width="2.2"/>'+
+  // Release 528: keps med böjd eller rak skärm, och lågt/normalt/högt på huvudet
+  if(c.acc==='keps') {
+    var capY = c.capFit==='hog' ? -8 : (c.capFit==='lag' ? 6 : 0), flat = c.capBrim==='rak';
+    s+='<g transform="translate(0 '+capY+')">'+
+     '<path d="M53 86c0-30 21-45 47-45s47 15 47 45c-25-7-69-7-94 0z" fill="url(#'+id+'a)" stroke="'+acDD+'" stroke-width="2.2"/>'+
      '<path d="M100 41v38M76 46c-6 10-8 24-8 36M124 46c6 10 8 24 8 36" stroke="'+acD+'" stroke-width="1.6" fill="none"/>'+
-     '<path d="M52 85c-8 2-10 8-4 11 32-9 74-9 104-2 2-5-2-8-8-9-25-6-67-6-92 0z" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/><circle cx="100" cy="42" r="3.6" fill="'+acD+'" stroke="'+acDD+'"/>'+
-     avMarkSVG(capMark, 100, 65, 36, 18, ac, id, urlMap);
+     (flat
+       ? '<path d="M47 83.5c18-4 88-4 106 0 3 .7 4 3.6 2 5.6l-5 5.4c-30-3.6-70-3.6-100 0l-5-5.4c-2-2-1-4.9 2-5.6z" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/><path d="M52 91.5c28-3 68-3 96 0" stroke="'+acDD+'" stroke-width="1.4" fill="none" opacity=".55"/><path d="M60 86.5c24-2 56-2 80 0" stroke="#fff" stroke-width="1.6" fill="none" opacity=".25"/>'
+       : '<path d="M52 85c-8 2-10 8-4 11 32-9 74-9 104-2 2-5-2-8-8-9-25-6-67-6-92 0z" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/>')+
+     '<circle cx="100" cy="42" r="3.6" fill="'+acD+'" stroke="'+acDD+'"/>'+
+     avMarkOrText(c, 'cap', capMark, 100, 66, 46, 14, ac, id, urlMap)+'</g>';
+  }
   if(c.acc==='mossa') s+='<path d="M53 90c-2-34 19-50 47-50s49 16 47 50z" fill="url(#'+id+'a)" stroke="'+acDD+'" stroke-width="2.2"/>'+
      '<path d="M70 52c-4 10-5 24-4 36M85 45c-2 12-2 28-1 43M100 42v46M115 45c2 12 2 28 1 43M130 52c4 10 5 24 4 36" stroke="'+acD+'" stroke-width="2" fill="none"/>'+
      '<rect x="50" y="80" width="100" height="18" rx="8" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/><path d="M60 84v10M70 84v10M80 84v10M90 84v10M100 84v10M110 84v10M120 84v10M130 84v10M140 84v10" stroke="'+acDD+'" stroke-width="1.6" opacity=".6"/>'+
      '<circle cx="100" cy="37" r="11" fill="#fff" stroke="'+acDD+'" stroke-width="2"/><circle cx="96" cy="33" r="3" fill="#fff" stroke="#ddd"/>'+
-     avMarkSVG(capMark, 100, 89, 36, 13, acD, id, urlMap);
+     avMarkOrText(c, 'cap', capMark, 100, 89, 50, 11, acD, id, urlMap);
   if(c.acc==='visor') s+='<path d="M55 82c15-7 75-7 90 0v9c-25-7-65-7-90 0z" fill="url(#'+id+'a)" stroke="'+acDD+'" stroke-width="2.2"/><path d="M51 90c31-9 67-9 98 0 5 4 2 7-4 6-28-7-62-7-90 0-6 1-9-2-4-6z" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/>'+
-     avMarkSVG(capMark, 100, 85, 30, 8, ac, id, urlMap);
+     avMarkOrText(c, 'cap', capMark, 100, 85.5, 36, 7, ac, id, urlMap);
   if(kid) s+='</g>';
   s+='</g></svg>';
   return s;
@@ -30838,10 +30928,12 @@ var AV_COLORS = ['#1D7A55','#0E3B27','#2E8B57','#2E5E8C','#1F2A44','#6BB5E8','#7
 var AV_OPTS = {
   gender: [['m','Man'],['k','Kvinna'],['b','Barn']],
   head: [['rund','Rund'],['oval','Oval'],['fyrkant','Fyrkantig'],['lang','Lång']],
-  hair: [['kort','Kort'],['snagg','Snagg'],['sidbena','Sidbena'],['bakat','Bakåtkammat'],['taggigt','Taggigt'],['tupp','Tuppkam'],['pottfrisyr','Pottfrisyr'],['mullet','Hockeyfrilla'],['lockigt','Lockigt'],['afro','Afro'],['rasta','Rasta'],['knut','Knut'],['langt','Långt'],['bob','Page'],['hastsvans','Hästsvans'],['flator','Flätor'],['tofsar','Tofsar'],['flint','Flint']],
+  hair: [['kort','Kort'],['snagg','Snagg'],['sidbena','Sidbena'],['bakat','Bakåtkammat'],['taggigt','Taggigt'],['tupp','Tuppkam'],['pottfrisyr','Pottfrisyr'],['mullet','Hockeyfrilla'],['lockigt','Lockigt'],['krull','Kort krulligt'],['afro','Afro'],['rasta','Rasta'],['knut','Knut'],['langt','Långt'],['bob','Page'],['hastsvans','Hästsvans'],['flator','Flätor'],['tofsar','Tofsar'],['flint','Flint']],
   beard: [['','Inget'],['stubb','Stubb'],['mustasch','Mustasch'],['skagg','Helskägg']],
   glasses: [['','Inga'],['glas','Glasögon'],['sol','Solglasögon']],
   acc: [['','Ingen'],['keps','Keps'],['mossa','Mössa'],['visor','Visor']],
+  capBrim: [['bojd','Böjd skärm'],['rak','Rak skärm']],
+  capFit: [['lag','Lågt'],['normal','Normalt'],['hog','Högt']],
   shirt: [['pike','Piké'],['rund','Rund hals'],['zip','Dragkedja']],
   bg: [['gron','Grön'],['ljus','Ljus'],['sol','Solnedgång'],['bla','Blå']]
 };
@@ -30851,10 +30943,10 @@ function avRandomCfg(gender) {
   var g = gender || avRand(['m','k','b']);
   var ks = avRand(['p','k']), girl = g === 'k' || (g === 'b' && ks === 'k');
   var hairs = girl ? ['langt','bob','hastsvans','lockigt','kort','sidbena','flator','afro','rasta','knut'].concat(g === 'b' ? ['tofsar','flator'] : [])
-    : (g === 'b' ? ['kort','snagg','sidbena','lockigt','pottfrisyr','taggigt','tupp','afro'] : ['kort','snagg','sidbena','lockigt','flint','bakat','taggigt','tupp','mullet','afro','rasta','knut','pottfrisyr']);
+    : (g === 'b' ? ['kort','snagg','sidbena','lockigt','krull','pottfrisyr','taggigt','tupp','afro'] : ['kort','snagg','sidbena','lockigt','krull','flint','bakat','taggigt','tupp','mullet','afro','rasta','knut','pottfrisyr']);
   return { gender: g, head: avRand(['rund','oval','fyrkant','lang']), skin: avRand(AV.skins), hair: avRand(hairs),
     hairColor: avRand(g === 'b' ? ['svart','brun','ljusbrun','blond','rod'] : Object.keys(AV.hairCols)), beard: g !== 'm' ? '' : avRand(['','','stubb','mustasch','skagg']),
-    glasses: avRand(['','','','glas','sol']), acc: avRand(['','keps','keps','mossa','visor']), accColor: avRand(AV_COLORS), capMark: avRand(['','flag','ch:c-markt-flagga','ch:c-markt-boll']),
+    glasses: avRand(['','','','glas','sol']), acc: avRand(['','keps','keps','mossa','visor']), accColor: avRand(AV_COLORS), capBrim: avRand(['bojd','bojd','rak']), capFit: avRand(['lag','normal','normal','hog']), capMark: avRand(['','flag','ch:c-markt-flagga','ch:c-markt-boll']),
     shirt: avRand(['pike','pike','rund','zip']), shirtColor: avRand(AV_COLORS), shirtMark: avRand(['','','flag','ch:c-markt-boll','ch:emblem']), bg: avRand(['gron','ljus','sol','bla']),
     kidStyle: ks, freckles: g === 'b' && Math.random() < .4 };
 }
@@ -30875,7 +30967,7 @@ function openAvatarBuilder() {
     '<div id="avb-kid">' + lbl('Barn – stil') + '<div class="avb-row"><button type="button" class="avb-chip" data-k="kidStyle" data-v="p" onclick="avbSet(\'kidStyle\',\'p\')">Pojke</button><button type="button" class="avb-chip" data-k="kidStyle" data-v="k" onclick="avbSet(\'kidStyle\',\'k\')">Flicka</button></div>' +
       '<label class="avb-check"><input type="checkbox" id="avb-freck" onchange="avbSet(\'freckles\',this.checked)"> Fräknar</label></div>' +
     '<div id="avb-beard">' + lbl('Skägg') + chips('beard') + '</div>' + lbl('Glasögon') + chips('glasses') +
-    lbl('Huvudbonad') + chips('acc') + '<div id="avb-acc-more">' + lbl('Färg på huvudbonad') + sw('accColor', AV_COLORS) +
+    lbl('Huvudbonad') + chips('acc') + '<div id="avb-acc-more"><div id="avb-capopts">' + lbl('Kepsens skärm') + chips('capBrim') + lbl('Hur kepsen sitter') + chips('capFit') + '</div>' + lbl('Färg på huvudbonad') + sw('accColor', AV_COLORS) +
       lbl('Märke på huvudbonad') + avbMarkPicker('capMark') + '</div>' +
     lbl('Tröja') + chips('shirt') + lbl('Färg på tröja') + sw('shirtColor', AV_COLORS) +
       lbl('Märke på tröjan') + avbMarkPicker('shirtMark') +
@@ -30884,6 +30976,7 @@ function openAvatarBuilder() {
       '<button class="btn" onclick="_avb=null;closeModal()">Avbryt</button>' +
       '<button class="btn btn-primary" id="avb-save" onclick="avbSave()"><i class="ti ti-check"></i> Spara avatar</button></div>';
   showModal(h, true);
+  try { avEnsureFonts(); } catch(e) {}
   setTimeout(avbRefresh, 0);
 }
 // Märkesväljare: Inget, enkel flagga, ClubhouseTour-loggorna och alla märken i märkesbanken
@@ -30893,7 +30986,28 @@ function avbMarkPicker(k) {
   AV_CH_MARKS.forEach(function(x){ opts.push(['ch:' + x[0], '<img src="grafik/logor/' + x[0] + '.png" alt="' + esc(x[1]) + '" title="' + esc(x[1]) + '">', 'dark']); });
   return '<div class="avb-row avb-marks">' + opts.map(function(o){
     return '<button type="button" class="avb-mk' + (o[2] === 'dark' ? ' dk' : o[2] === 'light' ? ' lt' : '') + '" data-k="' + k + '" data-v="' + esc(o[0]) + '" onclick="avbSet(\'' + k + '\',this.dataset.v)">' + o[1] + '</button>'; }).join('') +
-    '<button type="button" class="avb-mk lt avb-mk-brand" id="avb-brandbtn-' + k + '" data-k="' + k + '" onclick="openAvatarBrandPicker(\'' + k + '\')" style="width:auto;min-width:132px;padding:4px 10px;gap:6px;color:#333;font-size:12px;font-weight:700"><i class="ti ti-tags"></i> Alla märken A–Ö</button></div>';
+    '<button type="button" class="avb-mk lt avb-mk-brand" id="avb-brandbtn-' + k + '" data-k="' + k + '" onclick="openAvatarBrandPicker(\'' + k + '\')" style="width:auto;min-width:132px;padding:4px 10px;gap:6px;color:#333;font-size:12px;font-weight:700"><i class="ti ti-tags"></i> Alla märken A–Ö</button>' +
+    '<button type="button" class="avb-mk" data-k="' + k + '" data-v="txt" onclick="avbSet(\'' + k + '\',\'txt\')" style="width:auto;padding:4px 12px;font-weight:800;font-size:13px;color:var(--text)"><i class="ti ti-typography"></i>&nbsp;Egen text</button></div>' +
+    avbTextPanel(k === 'capMark' ? 'cap' : 'shirt');
+}
+function avbTextPanel(pre) {
+  var max = AV_TEXT_MAX[pre];
+  return '<div class="avb-txt" id="avb-txt-' + pre + '" style="display:none">' +
+    '<div class="row" style="gap:8px;align-items:center"><input type="text" id="avb-txtin-' + pre + '" maxlength="' + max + '" placeholder="Max ' + max + ' tecken" autocomplete="off" oninput="avbTextInput(\'' + pre + '\',this.value)" style="flex:1;margin:0">' +
+      '<span id="avb-txtcnt-' + pre + '" style="font-size:11px;color:var(--text-3);min-width:38px;text-align:right">0/' + max + '</span></div>' +
+    '<div style="font-size:11px;color:var(--text-3);margin:6px 0 4px">Typsnitt</div><div class="avb-row">' +
+      AV_FONTS.map(function(f){ return '<button type="button" class="avb-chip avb-font" data-k="' + pre + 'Font" data-v="' + f[0] + '" onclick="avbSet(\'' + pre + 'Font\',\'' + f[0] + '\')" style="font-family:' + f[2].replace(/"/g, '') + ';font-weight:' + f[4] + ';font-size:15px">' + f[1] + '</button>'; }).join('') + '</div>' +
+    '<div style="font-size:11px;color:var(--text-3);margin:8px 0 4px">Textfärg</div><div class="avb-row">' +
+      AV_TEXT_COLORS.map(function(t){ return t[0] === 'auto' ? '<button type="button" class="avb-chip" data-k="' + pre + 'TextColor" data-v="auto" onclick="avbSet(\'' + pre + 'TextColor\',\'auto\')">Auto</button>'
+        : '<button type="button" class="avb-sw" data-k="' + pre + 'TextColor" data-v="' + t[0] + '" title="' + t[1] + '" style="background:' + t[0] + ';width:28px;height:28px" onclick="avbSet(\'' + pre + 'TextColor\',\'' + t[0] + '\')"></button>'; }).join('') + '</div>' +
+    '<label class="avb-check"><input type="checkbox" id="avb-upper-' + pre + '" onchange="avbSet(\'' + pre + 'Upper\',this.checked)"> VERSALER</label></div>';
+}
+function avbTextInput(pre, v) {
+  if(!_avb) return;
+  v = String(v || '').replace(/[<>&"]/g, '').slice(0, AV_TEXT_MAX[pre]);
+  _avb.cfg[pre + 'Text'] = v;
+  var cnt = document.getElementById('avb-txtcnt-' + pre); if(cnt) cnt.textContent = v.length + '/' + AV_TEXT_MAX[pre];
+  var pv = document.getElementById('avb-prev'); if(pv) pv.innerHTML = avatarSVG(_avb.cfg);
 }
 // Popup med alla märken i bokstavsordning (samma lista som Märkesloggor: alla kända märken,
 // egna märken och märken spelare skrivit in i sin bag). Märken utan logga döljs automatiskt.
@@ -30962,8 +31076,20 @@ function avbRefresh() {
   var cur = function(k){ return k === 'hairColor' ? (AV.hairCols[c.hairColor] || c.hairColor) : (c[k] == null ? '' : String(c[k])); };
   document.querySelectorAll('.avb-chip,.avb-sw').forEach(function(b){ b.classList.toggle('on', cur(b.dataset.k) === b.dataset.v); });
   var more = document.getElementById('avb-acc-more'); if(more) more.style.display = c.acc ? '' : 'none';
+  var co = document.getElementById('avb-capopts'); if(co) co.style.display = c.acc === 'keps' ? '' : 'none';
+  if(c.acc === 'keps') { if(!c.capBrim) c.capBrim = 'bojd'; if(!c.capFit) c.capFit = 'normal'; document.querySelectorAll('.avb-chip[data-k="capBrim"],.avb-chip[data-k="capFit"]').forEach(function(b){ b.classList.toggle('on', c[b.dataset.k] === b.dataset.v); }); }
   var curMark = function(k){ return c[k] !== undefined ? c[k] : ((k === 'capMark' ? c.capLogo : c.logo) ? 'flag' : ''); };
   document.querySelectorAll('.avb-mk').forEach(function(b){ if(b.classList.contains('avb-mk-brand')) return; b.classList.toggle('on', curMark(b.dataset.k) === b.dataset.v); });
+  ['cap','shirt'].forEach(function(pre){
+    var on = curMark(pre + 'Mark') === 'txt', panel = document.getElementById('avb-txt-' + pre); if(panel) panel.style.display = on ? '' : 'none';
+    if(!on) return;
+    if(!c[pre + 'Font']) c[pre + 'Font'] = 'bold';
+    if(!c[pre + 'TextColor']) c[pre + 'TextColor'] = 'auto';
+    var inp = document.getElementById('avb-txtin-' + pre); if(inp && document.activeElement !== inp) inp.value = c[pre + 'Text'] || '';
+    var cnt = document.getElementById('avb-txtcnt-' + pre); if(cnt) cnt.textContent = String(c[pre + 'Text'] || '').length + '/' + AV_TEXT_MAX[pre];
+    var up = document.getElementById('avb-upper-' + pre); if(up) up.checked = c[pre + 'Upper'] !== false;
+    document.querySelectorAll('[data-k="' + pre + 'Font"],[data-k="' + pre + 'TextColor"]').forEach(function(b){ b.classList.toggle('on', String(c[b.dataset.k]) === b.dataset.v); });
+  });
   ['capMark','shirtMark'].forEach(function(k){ var bb = document.getElementById('avb-brandbtn-' + k); if(!bb) return; var m = curMark(k), isB = m && (m.indexOf('img:') === 0 || m.indexOf('brand:') === 0);
     bb.classList.toggle('on', !!isB); bb.innerHTML = isB ? '<img src="' + esc(avMarkUrl(m)) + '" alt="" style="max-height:28px;max-width:70px"><span style="font-size:11px">Byt märke</span>' : '<i class="ti ti-tags"></i> Alla märken A–Ö'; });
   var kd = document.getElementById('avb-kid'); if(kd) kd.style.display = c.gender === 'b' ? '' : 'none';
@@ -30986,6 +31112,7 @@ function avatarToJpeg(cfg, cb) {
   });
 }
 function avatarToJpegDraw(cfg, map, cb) {
+  if(!map.__fontDone) { map.__fontDone = 1; avFontCSS(cfg, function(css){ map.__fontcss = css; avatarToJpegDraw(cfg, map, cb); }); return; }
   // Logor som inte gick att bädda in utelämnas hellre än att hela bilden misslyckas
   var c2 = JSON.parse(JSON.stringify(cfg));
   ['capMark','shirtMark'].forEach(function(k){ var u = avMarkUrl(c2[k]); if(u && !map[u]) c2[k] = ''; });
