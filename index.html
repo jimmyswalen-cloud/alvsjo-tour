@@ -1326,10 +1326,21 @@ function saveBrandLogo(name, imgData, cb) {
     im.src = imgData;
     return;
   }
-  uploadImageToStorage(imgData, 'brand-logos/'+key+'.jpg').then(function(url){
+  // Release 555: liten kopia (data-URL) sparas också, så att loggan kan användas i avatarer
+  // (bilder från Firebase Storage får inte läsas in i en canvas utan CORS-inställning).
+  var thumbP = new Promise(function(res){
+    var ti = new Image();
+    ti.onload = function(){ try { var w = ti.naturalWidth, h = ti.naturalHeight, k = Math.min(1, 360 / Math.max(w, h));
+      var cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+      var g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(ti, 0, 0, cv.width, cv.height);
+      var d = cv.toDataURL('image/jpeg', 0.88); res(d.length < 120000 ? d : null); } catch(e) { res(null); } };
+    ti.onerror = function(){ res(null); }; ti.src = imgData; });
+  Promise.all([uploadImageToStorage(imgData, 'brand-logos/'+key+'.jpg'), thumbP]).then(function(r){
+    var url = r[0], thumb = r[1];
     if(!url) { if(cb) cb(null); return; }
     var update = {};
     update[key] = { displayName: (name||'').trim(), url: url };
+    if(thumb) update[key].thumb = thumb;
     LOGO_BANK_REF.set(update, { merge: true }).then(function(){
       if(cb) cb(url);
     }).catch(function(err) {
@@ -26451,6 +26462,13 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '4 december 2026 (555)',
+    items: [
+      { type: 'fixed', text: 'Avatarbyggaren: valde man en egen uppladdad märkeslogga (t.ex. Bogeys and Birdies) på keps eller tröja flimrade sidan utan stopp. Loggan provades att laddas om i en oändlig slinga när den inte gick att läsa in – nu sker det bara en gång.' },
+      { type: 'improved', text: 'Nya märkesloggor som laddas upp sparar även en liten kopia som avatarbyggaren använder, så att egna loggor kan bearbetas (friställd/vit/svart) och följer med när avataren sparas.' },
+    ]
+  },
+  {
     date: '4 december 2026 (554)',
     items: [
       { type: 'fixed', text: 'Avatarbyggaren: den vita färgknappen visades som mörk i mörkt läge (appens mörka tema gjorde om vita bakgrunder). Nu är vit färg vit i alla paletter.' },
@@ -31216,7 +31234,7 @@ function avMarkUrl(m) {
   if(!m || m === 'flag') return '';
   if(m.indexOf('ch:') === 0) return 'grafik/logor/' + m.slice(3) + '.png';
   if(m.indexOf('img:') === 0) return m.slice(4);
-  if(m.indexOf('brand:') === 0) { var k = m.slice(6); try { return getBrandLogo((logoBank[k] && logoBank[k].displayName) || k) || ''; } catch(e) { return ''; } }
+  if(m.indexOf('brand:') === 0) { var k = m.slice(6); try { if(logoBank[k] && logoBank[k].thumb) return logoBank[k].thumb; return getBrandLogo((logoBank[k] && logoBank[k].displayName) || k) || ''; } catch(e) { return ''; } }
   return '';
 }
 // Release 533: märkesloggor har ofta mycket vit luft runt sig – beskär den (samma funktion som
@@ -31256,8 +31274,11 @@ function avLogoProcessed(url, mode, cb) {
   var key = url + '|' + mode, t = _avProc[key];
   if(t && t.url) { if(cb) cb(t.url); return t.url; }
   if(t && t.wait) { if(cb) t.wait.push(cb); return null; }
+  // Release 555: misslyckad laddning (t.ex. CORS på Firebase Storage) provas INTE om och om igen –
+  // det gav en oändlig omritning där avatarbyggaren bara flimrade.
+  if(t && t.failed) { if(cb) cb(null); return null; }
   _avProc[key] = t = { url: null, wait: cb ? [cb] : [] };
-  var finish = function(u){ t.url = u; var w = t.wait; t.wait = null; (w || []).forEach(function(f){ try { f(u); } catch(e) {} }); if(!cb) { try { avbRefresh(); } catch(e) {} } };
+  var finish = function(u){ t.url = u; if(!u) t.failed = true; var w = t.wait; t.wait = null; (w || []).forEach(function(f){ try { f(u); } catch(e) {} }); if(!cb) { try { avbRefresh(); } catch(e) {} } };
   var im = new Image(); im.crossOrigin = 'anonymous';
   im.onload = function(){
     var trimmed = null; try { trimmed = trimLogoImage(im); } catch(e) {}
@@ -31292,7 +31313,7 @@ function avMarkSVG(m, cx, cy, w, h, garment, id, urlMap, zone, logoStyle) {
   var lmode = isBrand && logoStyle && logoStyle !== 'patch' ? avLogoMode(logoStyle, garment) : null;
   var href = lmode ? ((urlMap && urlMap[url + '|' + lmode]) || avLogoProcessed(url, lmode) || null)
                    : ((urlMap && urlMap[url]) || (isBrand ? avTrimmed(url) : null) || url);
-  if(lmode && !href) return ''; // väntar på bearbetad logga (ritas strax)
+  if(lmode && !href) { var _pf = _avProc[url + '|' + lmode]; if(_pf && _pf.failed) href = url; else return ''; } // väntar på bearbetad logga (ritas strax) – gick den inte att bearbeta visas originalet
   var img = function(x, y, ww, hh, extra){ return '<image href="' + href + '" xlink:href="' + href + '" x="' + x + '" y="' + y + '" width="' + ww + '" height="' + hh + '" preserveAspectRatio="xMidYMid meet"' + (extra || '') + '/>'; };
   if(isBrand && lmode) return img(cx - w / 2, cy - h / 2, w, h);
   if(isBrand) {
