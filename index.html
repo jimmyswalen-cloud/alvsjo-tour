@@ -165,6 +165,9 @@ h3{font-size:16px;font-weight:600;color:var(--text);margin-bottom:12px}
 .btn-sm{padding:5px 10px;font-size:12px}
 input[type=text],input[type=email],input[type=number],input[type=date],input[type=time],input[type=password],textarea,select{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius);font-size:16px;background:var(--surface);color:var(--text);margin-bottom:8px;font-family:inherit}
 input:focus,select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(29,158,117,.1)}
+/* Release 552: fältinputs utan type (t.ex. med sökförslag/datalist) får samma stora stil som övriga fält */
+.field input:not([type]),.field input[type=search]{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius);font-size:16px;background:var(--surface);color:var(--text);margin-bottom:8px;font-family:inherit}
+.field input:not([type])::-webkit-calendar-picker-indicator{opacity:.6}
 label{font-size:13px;color:var(--text-2);display:block;margin-bottom:4px;font-weight:500}
 .field{margin-bottom:14px}
 .row{display:flex;gap:8px;align-items:center}
@@ -652,6 +655,8 @@ html[data-theme="dark"] img.brand-logo{filter:invert(1) hue-rotate(180deg);mix-b
 html[data-theme="dark"] .brand-logo-box{background:transparent !important;padding:0 !important}
 html[data-theme="dark"] [style*="#FFF6DD"]{background:linear-gradient(90deg,rgba(186,117,23,.28),transparent) !important}
 html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
+/* Release 553: tunna svarta linjer mellan kartrutorna på iPhone (avrundning vid zoom/filter) */
+.leaflet-tile-container img.leaflet-tile{width:256.6px !important;height:256.6px !important}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -16497,12 +16502,12 @@ function renderMyCoursesModal() {
   var dreamList = Array.from(new Set(DREAM_COURSES.concat(names))).sort(function(x, y){ return x.localeCompare(y, 'sv'); });
   var h = '<h3><i class="ti ti-flag-3" style="color:#0F6E56"></i> Mina banor – ' + esc((u && u.name) || b.username) + '</h3>';
   h += '<p style="font-size:12px;color:var(--text-2);margin-bottom:14px">Visas under "What\'s in the Bag?" på din profil.</p>';
-  h += '<div class="field"><label>❤️ Favoritbana</label><input id="mc-fav" value="' + esc(b.fav) + '" list="dl-mc-courses" autocomplete="off" placeholder="Sök bana…" oninput="mcHint(\'fav\')"><div id="mc-fav-hint" style="font-size:12px;margin-top:6px"></div></div>';
+  h += '<div class="field"><label>❤️ Favoritbana</label><input id="mc-fav" type="text" value="' + esc(b.fav) + '" list="dl-mc-courses" autocomplete="off" placeholder="Sök bana…" oninput="mcHint(\'fav\')"><div id="mc-fav-hint" style="font-size:12px;margin-top:6px"></div></div>';
   h += '<div class="field"><label>🔥 Mest spelad</label><div style="font-size:13px;color:var(--text-2);padding:4px 0">' +
     (most ? '<b style="color:var(--text)">' + esc(most.name) + '</b> – ' + most.n + (most.n === 1 ? ' runda' : ' rundor') : 'Inga rundor ännu') +
     '<div style="font-size:11px;color:var(--text-3);margin-top:2px">Räknas automatiskt från tävlingar och sällskapsronder.</div></div></div>';
-  h += '<div class="field"><label>✨ Drömbana att spela</label><input id="mc-dream" value="' + esc(b.dream) + '" list="dl-mc-dream" autocomplete="off" placeholder="T.ex. Augusta National" oninput="mcHint(\'dream\')"><div id="mc-dream-hint" style="font-size:12px;margin-top:6px"></div></div>';
-  h += '<div class="field"><label>Varför drömbanan? (valfritt)</label><input id="mc-why" value="' + esc(b.why) + '" maxlength="80" placeholder="T.ex. Amen Corner!"></div>';
+  h += '<div class="field"><label>✨ Drömbana att spela</label><input id="mc-dream" type="text" value="' + esc(b.dream) + '" list="dl-mc-dream" autocomplete="off" placeholder="T.ex. Augusta National" oninput="mcHint(\'dream\')"><div id="mc-dream-hint" style="font-size:12px;margin-top:6px"></div></div>';
+  h += '<div class="field"><label>Varför drömbanan? (valfritt)</label><input id="mc-why" type="text" value="' + esc(b.why) + '" maxlength="80" placeholder="T.ex. Amen Corner!"></div>';
   h += '<div class="field"><label><i class="ti ti-photo" style="color:#0F6E56"></i> Bild på drömbanan (valfritt)</label>' +
     '<div id="mc-img-prev">' + (b.img ? '<img src="' + b.img + '" style="width:100%;max-height:150px;object-fit:cover;border-radius:8px;margin-bottom:6px;display:block">' : '') + '</div>' +
     '<div style="display:flex;gap:6px"><button type="button" class="btn btn-sm" onclick="document.getElementById(\'mc-file\').click()"><i class="ti ti-photo"></i> ' + (b.img ? 'Byt bild' : 'Välj bild') + '</button>' +
@@ -17175,9 +17180,10 @@ function openPlayerGolfMap(username, name) {
     '<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#C7C5BE;margin-right:4px"></span>Ospelad</span>'+
   '</div>';
   h += '<div id="course-map-el" style="width:100%;height:420px;border-radius:10px;overflow:hidden;background:var(--surface2)"></div>';
+  h += '<div id="gm-missing"></div>';
   h += '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn btn-primary" onclick="closeCourseMapModal()">Stäng</button></div>';
   showModal(h, true, true);
-  setTimeout(function(){ initPlayerGolfMap(stats); }, 60);
+  setTimeout(function(){ initPlayerGolfMap(stats); renderGolfMapMissing(stats, username, name); }, 60);
 }
 
 function initPlayerGolfMap(stats) {
@@ -25804,6 +25810,41 @@ function renderCourseMapMarkers() {
   }
 }
 
+// Release 553: spelade banor som inte syns på golfkartan (saknar koordinater eller finns inte i
+// bandatabasen) listas under kartan – med knapp som slår upp positionen automatiskt.
+function golfMapMissingList(stats) {
+  return Object.keys(stats.playedMap).map(function(k){ var e = stats.playedMap[k], c = courseDbMatch(e.name);
+    return (!c || c.lat == null || c.lng == null || isNaN(c.lat) || isNaN(c.lng)) ? { name: e.name, c: c } : null; }).filter(Boolean)
+    .sort(function(a, b){ return a.name.localeCompare(b.name, 'sv'); });
+}
+function renderGolfMapMissing(stats, username, name) {
+  var el = document.getElementById('gm-missing'); if(!el) return;
+  var miss = golfMapMissingList(stats); if(!miss.length) { el.innerHTML = ''; return; }
+  var canFix = miss.some(function(m){ return m.c; });
+  el.innerHTML = '<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--surface2);font-size:12px;color:var(--text-2)">' +
+    '<div style="font-weight:700;color:var(--text);margin-bottom:4px"><i class="ti ti-map-pin-off"></i> Spelade banor som saknar plats på kartan (' + miss.length + ')</div>' +
+    '<div>' + miss.map(function(m){ return esc(m.name) + (m.c ? '' : ' <span style="color:var(--text-3)">(finns inte i bandatabasen)</span>'); }).join(' · ') + '</div>' +
+    (canFix ? '<button type="button" class="btn btn-sm" style="margin-top:8px" id="gm-geo-btn" onclick="golfMapGeocodeMissing(\'' + esc(username) + '\',\'' + esc(name) + '\')"><i class="ti ti-map-pin-search"></i> Hämta position automatiskt</button>' : '') +
+    '</div>';
+}
+async function golfMapGeocodeMissing(username, name) {
+  var btn = document.getElementById('gm-geo-btn'); if(btn) { btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2"></i> Söker…'; }
+  var miss = golfMapMissingList(computePlayerCourseStats(username)).filter(function(m){ return m.c; }), found = 0, notFound = [];
+  for(var i = 0; i < miss.length; i++) {
+    var co = await geocodeOneCourse(miss[i].c);
+    if(co) { miss[i].c.lat = co.lat; miss[i].c.lng = co.lng; found++; } else notFound.push(miss[i].name);
+    if(i < miss.length - 1) await new Promise(function(r){ setTimeout(r, 1100); });
+  }
+  if(found) saveCourseDb();
+  var stats = computePlayerCourseStats(username);
+  try { initPlayerGolfMap(stats); } catch(e) {}
+  renderGolfMapMissing(stats, username, name);
+  var el = document.getElementById('gm-missing');
+  if(el) el.insertAdjacentHTML('afterbegin', '<div style="margin-top:10px;font-size:12px;color:' + (found ? 'var(--green-dark)' : 'var(--text-2)') + '">' +
+    (found ? '<i class="ti ti-check"></i> ' + found + ' bana' + (found > 1 ? 'or' : '') + ' fick en plats på kartan.' : '') +
+    (notFound.length ? ' Hittade inte: ' + notFound.map(esc).join(', ') + (isAdmin() ? ' – lägg in koordinater under Bandata.' : ' – be admin lägga in koordinater.') : '') + '</div>');
+}
+
 // ── AUTOMATISK GEOKODNING (OpenStreetMap Nominatim - gratis, samma tjänst som kartan använder) ──
 function geocodeQueryFor(course) {
   var parts = [course.name];
@@ -25813,14 +25854,21 @@ function geocodeQueryFor(course) {
 }
 
 async function geocodeOneCourse(course) {
-  var query = encodeURIComponent(geocodeQueryFor(course));
-  var url = 'https://nominatim.openstreetmap.org/search?q='+query+'&format=json&limit=1';
-  try {
-    var res = await fetch(url, { headers: { 'Accept-Language': 'sv' } });
-    var data = await res.json();
-    if(data && data.length) return { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) };
-  } catch(err) {
-    console.error('Geokodning misslyckades för', course.name, err);
+  // Release 553: flera försök – banor som skapats vid sällskapsrond får land "Sverige" även när de
+  // ligger utomlands (t.ex. Campoamor i Spanien), så prova också utan land och med "golf".
+  var nm = String(course.name || '').trim(), dist = course.district ? course.district.replace(' Golfdistrikt', '') : '';
+  var qs = [geocodeQueryFor(course)];
+  if(dist) qs.push(nm + ', ' + dist);
+  qs.push(/golf/i.test(nm) ? nm : nm + ' golf');
+  qs.push(nm);
+  qs = qs.filter(function(q, i){ return q && qs.indexOf(q) === i; });
+  for(var i = 0; i < qs.length; i++) {
+    try {
+      if(i) await new Promise(function(r){ setTimeout(r, 1100); }); // Nominatim: max 1 förfrågan/sekund
+      var res = await fetch('https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(qs[i]) + '&format=json&limit=1', { headers: { 'Accept-Language': 'sv' } });
+      var data = await res.json();
+      if(data && data.length) return { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) };
+    } catch(err) { console.error('Geokodning misslyckades för', qs[i], err); }
   }
   return null;
 }
@@ -26402,6 +26450,19 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '4 december 2026 (553)',
+    items: [
+      { type: 'improved', text: 'Golfkartan: spelade banor som inte syns på kartan (saknar koordinater, t.ex. Campoamor, Peraleja och Altaona) listas nu under kartan, med knappen "Hämta position automatiskt" som slår upp dem och sätter ut dem på kartan.' },
+      { type: 'fixed', text: 'Den automatiska positionssökningen hittar nu även banor utomlands som skapats med fel land, genom att prova flera sökningar. Tunna svarta linjer mellan kartrutorna på iPhone är borta.' },
+    ]
+  },
+  {
+    date: '4 december 2026 (552)',
+    items: [
+      { type: 'fixed', text: 'Sök- och textfälten i Mina banor och What\'s in the Bag (t.ex. favoritbana, drömbana, märken och klubbor) var små och smala på telefonen. Nu är de lika stora och breda som övriga fält i appen.' },
+    ]
+  },
   {
     date: '4 december 2026 (551)',
     items: [
