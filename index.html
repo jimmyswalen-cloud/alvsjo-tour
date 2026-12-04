@@ -26462,6 +26462,13 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '4 december 2026 (556)',
+    items: [
+      { type: 'fixed', text: 'Avatarbyggaren: egna loggor som valts i "Alla märken A–Ö" använder nu den inbäddningsbara kopian av loggan, så att de följer med när avataren sparas.' },
+      { type: 'improved', text: 'Går en vald logga inte att spara på avataren visas en tydlig gul ruta under förhandsvisningen som förklarar varför och vad som behöver göras, i stället för att loggan bara försvinner vid sparandet.' },
+    ]
+  },
+  {
     date: '4 december 2026 (555)',
     items: [
       { type: 'fixed', text: 'Avatarbyggaren: valde man en egen uppladdad märkeslogga (t.ex. Bogeys and Birdies) på keps eller tröja flimrade sidan utan stopp. Loggan provades att laddas om i en oändlig slinga när den inte gick att läsa in – nu sker det bara en gång.' },
@@ -31233,19 +31240,26 @@ var AV_CH_MARKS = [['ordbild-boll','Ordbild boll'],['ordbild-flagga','Ordbild fl
 function avMarkUrl(m) {
   if(!m || m === 'flag') return '';
   if(m.indexOf('ch:') === 0) return 'grafik/logor/' + m.slice(3) + '.png';
-  if(m.indexOf('img:') === 0) return m.slice(4);
+  if(m.indexOf('img:') === 0) {
+    // Release 556: loggor som valts i "Alla märken A–Ö" sparas som img:<Storage-URL>. Finns en liten
+    // kopia (thumb) av samma logga i märkesbanken används den – den går att bädda in i avataren.
+    var iu = m.slice(4);
+    try { if(/^https?:/.test(iu)) { var lk = Object.keys(logoBank || {}).find(function(k){ return logoBank[k] && logoBank[k].url === iu && logoBank[k].thumb; }); if(lk) return logoBank[lk].thumb; } } catch(e) {}
+    return iu;
+  }
   if(m.indexOf('brand:') === 0) { var k = m.slice(6); try { if(logoBank[k] && logoBank[k].thumb) return logoBank[k].thumb; return getBrandLogo((logoBank[k] && logoBank[k].displayName) || k) || ''; } catch(e) { return ''; } }
   return '';
 }
 // Release 533: märkesloggor har ofta mycket vit luft runt sig – beskär den (samma funktion som
 // märkesbanken använder) så att loggan fyller patchen. Cachas per URL; förhandsvisningen ritas om när klar.
-var _avTrim = {};
+var _avTrim = {}, _avLogoBlocked = {}; // release 556: loggor som inte går att bädda in (Storage utan CORS)
 function avTrimmed(url) {
   var t = _avTrim[url];
   if(t) return t.url || null;
   _avTrim[url] = t = { url: null };
   var im = new Image(); im.crossOrigin = 'anonymous';
   im.onload = function(){ try { t.url = trimLogoImage(im) || null; } catch(e) { t.url = null; } if(t.url) { try { avbRefresh(); } catch(e) {} } };
+  im.onerror = function(){ if(/^https?:/.test(url)) { _avLogoBlocked[url] = 1; try { avbRefresh(); } catch(e) {} } };
   im.src = url;
   return null;
 }
@@ -31285,7 +31299,7 @@ function avLogoProcessed(url, mode, cb) {
     var go = function(src){ try { finish(avProcessCanvas(src, mode)); } catch(e) { console.warn('logostil', e); finish(null); } };
     if(trimmed) { var im2 = new Image(); im2.onload = function(){ go(im2); }; im2.onerror = function(){ go(im); }; im2.src = trimmed; } else go(im);
   };
-  im.onerror = function(){ finish(null); };
+  im.onerror = function(){ if(/^https?:/.test(url)) _avLogoBlocked[url] = 1; finish(null); };
   im.src = url;
   return null;
 }
@@ -31880,6 +31894,13 @@ function avbRefresh() {
   if(!_avb) return;
   var c = _avb.cfg, pv = document.getElementById('avb-prev'); if(!pv) return;
   pv.innerHTML = avatarSVG(c);
+  // Release 556: tala om ifall en vald logga inte kan sparas på avataren
+  try {
+    var wl = ['capMark','shirtMark'].map(function(k){ var u = avMarkUrl(c[k]); return u && _avLogoBlocked[u] ? (k === 'capMark' ? 'kepsen' : 'tröjan') : null; }).filter(Boolean);
+    var wb = document.getElementById('avb-logo-warn');
+    if(!wb && wl.length && pv.parentElement) { wb = document.createElement('div'); wb.id = 'avb-logo-warn'; pv.parentElement.parentElement.insertBefore(wb, pv.parentElement.nextSibling); }
+    if(wb) wb.innerHTML = wl.length ? '<div style="margin:8px 0 4px;padding:9px 12px;border-radius:10px;background:var(--gold-light);color:var(--text);font-size:12px;line-height:1.4"><i class="ti ti-alert-triangle" style="color:#B45309"></i> Loggan på ' + wl.join(' och ') + ' kan inte sparas på avataren. ' + (isAdmin() ? 'Ladda upp loggan igen under Inställningar → Märkeslogotyper (samma namn), så fungerar den.' : 'Be admin ladda upp loggan igen under Märkeslogotyper.') + '</div>' : '';
+  } catch(e) {}
   var cur = function(k){ if(k === 'eyeColor') return c.eyeColor || '#5B3A24'; return k === 'hairColor' ? (AV.hairCols[c.hairColor] || c.hairColor) : (c[k] == null ? '' : String(c[k])); };
   document.querySelectorAll('.avb-chip,.avb-sw').forEach(function(b){ b.classList.toggle('on', cur(b.dataset.k) === b.dataset.v); });
   var hg = _avb.hg || (AV_HAIR_GROUPS[c.gender] ? c.gender : 'm'), hgl = AV_HAIR_GROUPS[hg];
