@@ -2340,6 +2340,18 @@ function eventPeriodRowHTML(e) {
     ((chip || ord) ? '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">'+chip+ord+'</div>' : '');
 }
 
+// Release 516: sista anmälningsdag även i "Glöm inte anmäla dig"-rutan på startsidan
+function homeRegDeadlineLine(e) {
+  if(!e || !e.date || e.closed) return '';
+  var d = new Date(e.date + 'T12:00:00'); d.setDate(d.getDate() - 1);
+  var dl = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  var left = Math.round((new Date(dl + 'T12:00:00') - new Date(hcpTodayISO() + 'T12:00:00')) / 86400000);
+  if(left < 0) return '';
+  var urgent = left <= 2, cnt = left === 0 ? 'IDAG!' : left === 1 ? 'imorgon' : left + ' dagar kvar';
+  return '<div class="'+(urgent?'ev-deadline urgent':'')+'" style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 10px;border-radius:999px;font-size:12px;'+
+    (urgent ? 'background:#FDE6E5;color:#9B1C1C;border:1px solid #E24B4A' : 'background:#FFF4DC;color:#7A4B00;border:1px solid #E0A030')+'">'+
+    '<i class="ti ti-alarm" style="font-size:14px"></i><span>Sista anmälan <b>'+esc(dateShortSv(dl, false))+' kl 23:59</b> · <b>'+cnt+'</b></span></div>';
+}
 // Release 502: supertydlig sista anmälningsdag på deltävlingskortet. Deadline = kl 23:59
 // dagen före ordinarie datum (samma regel som isRegistrationDeadlinePassed). Utseendet
 // beror på spelarens läge: inte anmäld = stor gul/röd ruta med nedräkning, anmäld = diskret
@@ -6924,6 +6936,7 @@ function renderHomeNextRoundWidget() {
               (e.course ? '<span><i class="ti ti-map-pin" style="font-size:11px"></i> '+esc(e.course)+'</span>' : '')+
               '<span><i class="ti ti-calendar" style="font-size:11px"></i> '+dateLabel+'</span>'+
             '</div>'+
+            homeRegDeadlineLine(e)+
           '</div>'+
         '</div>'+
         '<div class="row" style="justify-content:flex-end;gap:8px;padding:0 14px 12px">'+
@@ -25790,6 +25803,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '4 december 2026 (516)',
+    items: [
+      { type: 'improved', text: 'Startsidans ruta "Glöm inte anmäla dig" visar nu sista anmälningsdag, t.ex. "Sista anmälan lör 12 dec kl 23:59 · 8 dagar kvar". De sista två dagarna blir den röd och pulserar.' },
+    ]
+  },
   {
     date: '1 december 2026 (515)',
     items: [
