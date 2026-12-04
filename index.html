@@ -362,6 +362,11 @@ body.has-bnav.kb-open #bnav{display:none}
 .avb-sw.on{box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--green);border-color:transparent}
 .avb-check{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:8px;cursor:pointer}
 .avb-check input{width:auto;margin:0}
+.avb-marks{max-height:132px;overflow-y:auto;padding:2px}
+.avb-mk{width:64px;height:40px;border-radius:9px;border:2px solid var(--border);background:var(--surface2);display:flex;align-items:center;justify-content:center;padding:4px;cursor:pointer}
+.avb-mk.dk{background:#1a2420}.avb-mk.lt{background:#fff}
+.avb-mk img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.avb-mk.on{border-color:var(--green);box-shadow:0 0 0 2px var(--green)}
 #avb-prev svg,#home-photo-reminder svg{display:block;width:100%;height:100%}
 .ev-unreg-btn{background:#FDECEC !important;color:#C0392B !important;border-color:#F5C2C0 !important}
 [data-theme="dark"] .ev-unreg-btn{background:rgba(255,154,154,.14) !important;color:#FFB3B3 !important;border-color:rgba(255,154,154,.35) !important}
@@ -21767,7 +21772,7 @@ function buildProfileHTML(pi){
   return '<div class="back-btn" onclick="goBackFromProfile()"><i class="ti ti-arrow-left"></i> Tillbaka</div>'+
     '<div style="display:flex;align-items:center;gap:16px;padding:0 0 1.25rem">'+
       (playerImg
-        ? '<img src="'+playerImg+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:72px;height:72px;border-radius:50%;object-fit:cover;flex-shrink:0;border:2px solid var(--green,#3B6D11)">'
+        ? '<span style="position:relative;flex-shrink:0;display:inline-block">'+'<img src="'+playerImg+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:72px;height:72px;border-radius:50%;object-fit:cover;display:block;border:2px solid var(--green,#3B6D11)">'+profileAltImgBadge(p.username)+'</span>'
         : '<div style="width:72px;height:72px;border-radius:50%;background:#E1F5EE;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:#0F6E56;flex-shrink:0">'+ini(p.name)+'</div>')+
       '<div><div style="font-size:22px;font-weight:700;color:var(--text)">'+esc(p.name)+'</div>'+
       '<div style="font-size:13px;color:var(--text-2);margin-top:3px">HCP '+fmtHcp(p.hcp)+' &nbsp;·&nbsp; '+esc(t.name+(t.season?' '+t.season:''))+'</div>'+
@@ -25814,6 +25819,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '4 december 2026 (520)',
+    items: [
+      { type: 'new', text: 'Bild OCH avatar: du kan nu ha både en uppladdad bild och en avatar. I Min profil visas båda sida vid sida, och du väljer vilken som ska visas i tävlingar, listor och på väggen (Bild / Avatar). Skapar du en avatar när du redan har en bild får du frågan om du vill använda avataren. I spelarprofilen syns den andra bilden som en liten rund bild vid profilbilden.' },
+    ]
+  },
+  {
+    date: '4 december 2026 (519)',
+    items: [
+      { type: 'new', text: 'Avatarbyggaren: välj märke på tröjan och på keps/mössa/visor. Det finns en enkel flagga, ClubhouseTour-loggan i sex varianter (ordbild med boll eller flagga, C-märke med boll eller flagga, staplad, emblem) och alla märken i märkesbanken (Titleist m.fl.). ClubhouseTour-loggan blir automatiskt mörk på ljusa plagg, och märkeslogor får en vit patch.' },
+    ]
+  },
   {
     date: '4 december 2026 (518)',
     items: [
@@ -30339,27 +30356,54 @@ var AV = {
 function avShade(hex,f){hex=hex||'#888888';var n=parseInt(hex.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;
   if(f<1){r*=f;g*=f;b*=f;}else{r+= (255-r)*(f-1);g+=(255-g)*(f-1);b+=(255-b)*(f-1);}
   return '#'+((1<<24)+(Math.round(r)<<16)+(Math.round(g)<<8)+Math.round(b)).toString(16).slice(1);}
+// Release 519: märken på tröja och huvudbonad. mark = 'flag' (enkel vektorflagga),
+// 'ch:<nyckel>' (ClubhouseTour-logga i grafik/logor/) eller 'brand:<nyckel>' (märke ur logoBank).
+// ClubhouseTour-loggorna är vita/gröna och läggs direkt på plagget; på ljusa plagg görs det vita
+// mörkt via ett färgfilter. Märkeslogor (oftast JPG med vit botten) får en vit "patch".
+var AV_CH_MARKS = [['ordbild-boll','Ordbild boll'],['ordbild-flagga','Ordbild flagga'],['c-markt-boll','C-märke boll'],['c-markt-flagga','C-märke flagga'],['staplad','Staplad'],['emblem','Emblem']];
+function avMarkUrl(m) {
+  if(!m || m === 'flag') return '';
+  if(m.indexOf('ch:') === 0) return 'grafik/logor/' + m.slice(3) + '.png';
+  if(m.indexOf('brand:') === 0) { var k = m.slice(6); try { return getBrandLogo((logoBank[k] && logoBank[k].displayName) || k) || ''; } catch(e) { return ''; } }
+  return '';
+}
+function avLum(hex) { var n = parseInt((hex || '#888888').slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; }
+function avMarkSVG(m, cx, cy, w, h, garment, id, urlMap) {
+  if(!m) return '';
+  if(m === 'flag') { var r = Math.min(w, h) / 2; return '<g transform="translate(' + cx + ' ' + cy + ')"><circle r="' + r + '" fill="#fff" stroke="' + avShade(garment, .6) + '" stroke-width="1.5"/><path d="M' + (-r * .22) + ' ' + (r * .6) + 'v' + (-r * 1.3) + 'l' + (r * .9) + ' ' + (r * .32) + '-' + (r * .9) + ' ' + (r * .32) + '" stroke="#1D7A55" stroke-width="2" fill="none" stroke-linejoin="round"/></g>'; }
+  var url = avMarkUrl(m); if(!url) return '';
+  var href = (urlMap && urlMap[url]) || url;
+  var img = function(x, y, ww, hh, extra){ return '<image href="' + href + '" xlink:href="' + href + '" x="' + x + '" y="' + y + '" width="' + ww + '" height="' + hh + '" preserveAspectRatio="xMidYMid meet"' + (extra || '') + '/>'; };
+  if(m.indexOf('brand:') === 0) {
+    return '<rect x="' + (cx - w / 2) + '" y="' + (cy - h / 2) + '" width="' + w + '" height="' + h + '" rx="' + Math.min(4, h / 3) + '" fill="#fff" stroke="' + avShade(garment, .6) + '" stroke-width="1.2"/>' + img(cx - w / 2 + 2, cy - h / 2 + 2, w - 4, h - 4);
+  }
+  var light = avLum(garment) > .62;
+  return img(cx - w / 2, cy - h / 2, w, h, light ? ' filter="url(#' + id + 'dk)"' : '');
+}
 var _avN=0;
-function avatarSVG(c){
+function avatarSVG(c, urlMap){
   var id='av'+(++_avN);
   var skin=c.skin||AV.skins[1], skD=avShade(skin,.82), skDD=avShade(skin,.68), skL=avShade(skin,1.12), line=avShade(skin,.45);
   var hc=AV.hairCols[c.hairColor]||c.hairColor||'#5A3825', hcD=avShade(hc,.7), hcL=avShade(hc,1.35);
   var bg=AV.bgs[c.bg]||AV.bgs.gron, sh=c.shirtColor||'#1D7A55', shD=avShade(sh,.78), shL=avShade(sh,1.18), kid=c.gender==='b', fem=c.gender==='k'||(kid&&c.kidStyle==='k');
   var ac=c.accColor||'#FFFFFF', acD=avShade(ac,.8), acDD=avShade(ac,.62);
   var OL=' stroke="'+line+'" stroke-width="2.2" stroke-linejoin="round"';
+  var shirtMark = c.shirtMark !== undefined ? c.shirtMark : (c.logo ? 'flag' : '');
+  var capMark = c.capMark !== undefined ? c.capMark : (c.capLogo ? 'flag' : '');
   var HL=' stroke="'+avShade(hc,.5)+'" stroke-width="2.2" stroke-linejoin="round"';
   var heads={rund:'M100 50c28 0 45 21 45 49 0 29-19 52-45 52s-45-23-45-52c0-28 17-49 45-49z',
     oval:'M100 47c26 0 42 22 42 51 0 31-18 54-42 54s-42-23-42-54c0-29 16-51 42-51z',
     fyrkant:'M100 50c29 0 45 17 45 43 0 23-4 37-15 48-8 8-18 11-30 11s-22-3-30-11c-11-11-15-25-15-48 0-26 16-43 45-43z',
     lang:'M100 44c25 0 40 23 40 54 0 34-17 57-40 57s-40-23-40-57c0-31 15-54 40-54z'};
   var head=heads[c.head]||heads.oval;
-  var s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><defs>'+
+  var s='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 200"><defs>'+
     '<clipPath id="'+id+'c"><circle cx="100" cy="100" r="100"/></clipPath>'+
     '<radialGradient id="'+id+'b" cx=".5" cy=".35" r=".8"><stop offset="0" stop-color="'+bg[0]+'"/><stop offset="1" stop-color="'+bg[1]+'"/></radialGradient>'+
     '<radialGradient id="'+id+'f" cx=".42" cy=".38" r=".75"><stop offset="0" stop-color="'+skL+'"/><stop offset=".65" stop-color="'+skin+'"/><stop offset="1" stop-color="'+skD+'"/></radialGradient>'+
     '<linearGradient id="'+id+'h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+hcL+'"/><stop offset=".45" stop-color="'+hc+'"/><stop offset="1" stop-color="'+hcD+'"/></linearGradient>'+
     '<linearGradient id="'+id+'s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="'+shD+'"/><stop offset=".4" stop-color="'+shL+'"/><stop offset="1" stop-color="'+shD+'"/></linearGradient>'+
     '<linearGradient id="'+id+'a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+avShade(ac,1.12)+'"/><stop offset="1" stop-color="'+acD+'"/></linearGradient>'+
+    '<filter id="'+id+'dk" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0.1 0 0 0 0  -0.9 1 0 0 0  -0.9 0 1 0 0  0 0 0 1 0"/></filter>'+
     '</defs><g clip-path="url(#'+id+'c)"><rect width="200" height="200" fill="url(#'+id+'b)"/>'+
     '<circle cx="100" cy="100" r="96" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="3"/>';
   // långt hår bakom
@@ -30376,7 +30420,7 @@ function avatarSVG(c){
   if(c.shirt==='pike') s+='<path d="M80 147l20 18 20-18 12 7-12 16-20-7-20 7-12-16z" fill="'+shL+'" stroke="'+avShade(sh,.5)+'" stroke-width="2" stroke-linejoin="round"/><path d="M100 165v30" stroke="'+shD+'" stroke-width="2"/><circle cx="100" cy="175" r="2.2" fill="#fff" stroke="'+shD+'"/><circle cx="100" cy="186" r="2.2" fill="#fff" stroke="'+shD+'"/>';
   else if(c.shirt==='rund') s+='<path d="M80 150c8 12 32 12 40 0" fill="none" stroke="'+shD+'" stroke-width="6" stroke-linecap="round"/>';
   else if(c.shirt==='zip') s+='<path d="M82 146l18 12 18-12 2 10-20 12-20-12z" fill="'+shL+'" stroke="'+avShade(sh,.5)+'" stroke-width="2" stroke-linejoin="round"/><path d="M100 168v34" stroke="#D0D4D2" stroke-width="3"/><rect x="97" y="166" width="6" height="9" rx="2" fill="#D0D4D2"/>';
-  if(c.logo) s+='<g transform="translate(126 176)"><circle r="8" fill="#fff" stroke="'+shD+'" stroke-width="1.5"/><path d="M-2 5v-11l7 2.5-7 2.5" stroke="#1D7A55" stroke-width="2" fill="none" stroke-linejoin="round"/></g>';
+  if(shirtMark) s+=avMarkSVG(shirtMark, kid?121:128, 178, 32, 18, sh, id, urlMap);
   // Barn (release 518): större och rundare huvud i förhållande till kroppen, större ögon, inget skägg
   if(kid) s+='<g transform="translate(100 104) scale(1.1) translate(-100 -100)">';
   // öron
@@ -30428,12 +30472,14 @@ function avatarSVG(c){
   if(c.acc==='keps') s+='<path d="M53 86c0-30 21-45 47-45s47 15 47 45c-25-7-69-7-94 0z" fill="url(#'+id+'a)" stroke="'+acDD+'" stroke-width="2.2"/>'+
      '<path d="M100 41v38M76 46c-6 10-8 24-8 36M124 46c6 10 8 24 8 36" stroke="'+acD+'" stroke-width="1.6" fill="none"/>'+
      '<path d="M52 85c-8 2-10 8-4 11 32-9 74-9 104-2 2-5-2-8-8-9-25-6-67-6-92 0z" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/><circle cx="100" cy="42" r="3.6" fill="'+acD+'" stroke="'+acDD+'"/>'+
-     (c.capLogo?'<g transform="translate(100 64)"><circle r="9" fill="#fff" stroke="'+acDD+'" stroke-width="1.5"/><path d="M-2 5.5v-12l8 3-8 3" stroke="#1D7A55" stroke-width="2.2" fill="none" stroke-linejoin="round"/></g>':'');
+     avMarkSVG(capMark, 100, 65, 36, 18, ac, id, urlMap);
   if(c.acc==='mossa') s+='<path d="M53 90c-2-34 19-50 47-50s49 16 47 50z" fill="url(#'+id+'a)" stroke="'+acDD+'" stroke-width="2.2"/>'+
      '<path d="M70 52c-4 10-5 24-4 36M85 45c-2 12-2 28-1 43M100 42v46M115 45c2 12 2 28 1 43M130 52c4 10 5 24 4 36" stroke="'+acD+'" stroke-width="2" fill="none"/>'+
      '<rect x="50" y="80" width="100" height="18" rx="8" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/><path d="M60 84v10M70 84v10M80 84v10M90 84v10M100 84v10M110 84v10M120 84v10M130 84v10M140 84v10" stroke="'+acDD+'" stroke-width="1.6" opacity=".6"/>'+
-     '<circle cx="100" cy="37" r="11" fill="#fff" stroke="'+acDD+'" stroke-width="2"/><circle cx="96" cy="33" r="3" fill="#fff" stroke="#ddd"/>';
-  if(c.acc==='visor') s+='<path d="M55 82c15-7 75-7 90 0v9c-25-7-65-7-90 0z" fill="url(#'+id+'a)" stroke="'+acDD+'" stroke-width="2.2"/><path d="M51 90c31-9 67-9 98 0 5 4 2 7-4 6-28-7-62-7-90 0-6 1-9-2-4-6z" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/>';
+     '<circle cx="100" cy="37" r="11" fill="#fff" stroke="'+acDD+'" stroke-width="2"/><circle cx="96" cy="33" r="3" fill="#fff" stroke="#ddd"/>'+
+     avMarkSVG(capMark, 100, 89, 36, 13, acD, id, urlMap);
+  if(c.acc==='visor') s+='<path d="M55 82c15-7 75-7 90 0v9c-25-7-65-7-90 0z" fill="url(#'+id+'a)" stroke="'+acDD+'" stroke-width="2.2"/><path d="M51 90c31-9 67-9 98 0 5 4 2 7-4 6-28-7-62-7-90 0-6 1-9-2-4-6z" fill="'+acD+'" stroke="'+acDD+'" stroke-width="2.2"/>'+
+     avMarkSVG(capMark, 100, 85, 30, 8, ac, id, urlMap);
   if(kid) s+='</g>';
   s+='</g></svg>';
   return s;
@@ -30463,8 +30509,8 @@ function avRandomCfg(gender) {
   var hairs = girl ? ['langt','bob','hastsvans','lockigt','kort','sidbena'] : (g === 'b' ? ['kort','snagg','sidbena','lockigt'] : ['kort','snagg','sidbena','lockigt','flint','kort']);
   return { gender: g, head: avRand(['rund','oval','fyrkant','lang']), skin: avRand(AV.skins), hair: avRand(hairs),
     hairColor: avRand(g === 'b' ? ['svart','brun','ljusbrun','blond','rod'] : Object.keys(AV.hairCols)), beard: g !== 'm' ? '' : avRand(['','','stubb','mustasch','skagg']),
-    glasses: avRand(['','','','glas','sol']), acc: avRand(['','keps','keps','mossa','visor']), accColor: avRand(AV_COLORS), capLogo: Math.random() < .5,
-    shirt: avRand(['pike','pike','rund','zip']), shirtColor: avRand(AV_COLORS), logo: Math.random() < .4, bg: avRand(['gron','ljus','sol','bla']),
+    glasses: avRand(['','','','glas','sol']), acc: avRand(['','keps','keps','mossa','visor']), accColor: avRand(AV_COLORS), capMark: avRand(['','flag','ch:c-markt-flagga','ch:c-markt-boll']),
+    shirt: avRand(['pike','pike','rund','zip']), shirtColor: avRand(AV_COLORS), shirtMark: avRand(['','','flag','ch:c-markt-boll','ch:emblem']), bg: avRand(['gron','ljus','sol','bla']),
     kidStyle: ks, freckles: g === 'b' && Math.random() < .4 };
 }
 function openAvatarBuilder() {
@@ -30485,15 +30531,26 @@ function openAvatarBuilder() {
       '<label class="avb-check"><input type="checkbox" id="avb-freck" onchange="avbSet(\'freckles\',this.checked)"> Fräknar</label></div>' +
     '<div id="avb-beard">' + lbl('Skägg') + chips('beard') + '</div>' + lbl('Glasögon') + chips('glasses') +
     lbl('Huvudbonad') + chips('acc') + '<div id="avb-acc-more">' + lbl('Färg på huvudbonad') + sw('accColor', AV_COLORS) +
-      '<label id="avb-caplogo" class="avb-check"><input type="checkbox" onchange="avbSet(\'capLogo\',this.checked)"> Klubblogga på kepsen</label></div>' +
+      lbl('Märke på huvudbonad') + avbMarkPicker('capMark') + '</div>' +
     lbl('Tröja') + chips('shirt') + lbl('Färg på tröja') + sw('shirtColor', AV_COLORS) +
-      '<label class="avb-check"><input type="checkbox" id="avb-logo" onchange="avbSet(\'logo\',this.checked)"> Klubbmärke på tröjan</label>' +
+      lbl('Märke på tröjan') + avbMarkPicker('shirtMark') +
     lbl('Bakgrund') + chips('bg') + '</div>' +
     '<div class="row" style="justify-content:space-between;gap:8px;margin:14px -1.5rem 0;position:sticky;bottom:-1.5rem;z-index:2;background:var(--surface);padding:10px 1.5rem 1.5rem;border-top:1px solid var(--border)">' +
       '<button class="btn" onclick="_avb=null;closeModal()">Avbryt</button>' +
-      '<button class="btn btn-primary" id="avb-save" onclick="avbSave()"><i class="ti ti-check"></i> Använd som profilbild</button></div>';
+      '<button class="btn btn-primary" id="avb-save" onclick="avbSave()"><i class="ti ti-check"></i> Spara avatar</button></div>';
   showModal(h, true);
   setTimeout(avbRefresh, 0);
+}
+// Märkesväljare: Inget, enkel flagga, ClubhouseTour-loggorna och alla märken i märkesbanken
+function avbMarkPicker(k) {
+  var opts = [['', '<span style="font-size:11px;color:var(--text-3)">Inget</span>', 'none'], ['flag', '<svg viewBox="-10 -10 20 20" width="22" height="22"><circle r="9" fill="#fff" stroke="#999"/><path d="M-2 5.5v-12l8 3-8 3" stroke="#1D7A55" stroke-width="2.2" fill="none"/></svg>', 'none']];
+  AV_CH_MARKS.forEach(function(x){ opts.push(['ch:' + x[0], '<img src="grafik/logor/' + x[0] + '.png" alt="' + esc(x[1]) + '" title="' + esc(x[1]) + '">', 'dark']); });
+  var brands = {};
+  try { Object.keys(STATIC_BRAND_LOGOS).forEach(function(b){ brands[b] = b; }); } catch(e) {}
+  try { Object.keys(logoBank || {}).forEach(function(b){ if(logoBank[b] && logoBank[b].url) brands[b] = logoBank[b].displayName || b; }); } catch(e) {}
+  Object.keys(brands).sort().forEach(function(b){ var u = avMarkUrl('brand:' + b); if(u) opts.push(['brand:' + b, '<img src="' + esc(u) + '" alt="' + esc(brands[b]) + '" title="' + esc(brands[b]) + '">', 'light']); });
+  return '<div class="avb-row avb-marks">' + opts.map(function(o){
+    return '<button type="button" class="avb-mk' + (o[2] === 'dark' ? ' dk' : o[2] === 'light' ? ' lt' : '') + '" data-k="' + k + '" data-v="' + esc(o[0]) + '" onclick="avbSet(\'' + k + '\',this.dataset.v)">' + o[1] + '</button>'; }).join('') + '</div>';
 }
 function avbSet(k, v) {
   if(!_avb) return;
@@ -30510,8 +30567,8 @@ function avbRefresh() {
   var cur = function(k){ return k === 'hairColor' ? (AV.hairCols[c.hairColor] || c.hairColor) : (c[k] == null ? '' : String(c[k])); };
   document.querySelectorAll('.avb-chip,.avb-sw').forEach(function(b){ b.classList.toggle('on', cur(b.dataset.k) === b.dataset.v); });
   var more = document.getElementById('avb-acc-more'); if(more) more.style.display = c.acc ? '' : 'none';
-  var cl = document.getElementById('avb-caplogo'); if(cl) { cl.style.display = c.acc === 'keps' ? '' : 'none'; cl.querySelector('input').checked = !!c.capLogo; }
-  var lg = document.getElementById('avb-logo'); if(lg) lg.checked = !!c.logo;
+  var curMark = function(k){ return c[k] !== undefined ? c[k] : ((k === 'capMark' ? c.capLogo : c.logo) ? 'flag' : ''); };
+  document.querySelectorAll('.avb-mk').forEach(function(b){ b.classList.toggle('on', curMark(b.dataset.k) === b.dataset.v); });
   var kd = document.getElementById('avb-kid'); if(kd) kd.style.display = c.gender === 'b' ? '' : 'none';
   var bd = document.getElementById('avb-beard'); if(bd) bd.style.display = c.gender === 'm' ? '' : 'none';
   var fr = document.getElementById('avb-freck'); if(fr) fr.checked = !!c.freckles;
@@ -30519,6 +30576,22 @@ function avbRefresh() {
 }
 // SVG -> JPEG (480 px) som laddas upp precis som en vanlig profilbild
 function avatarToJpeg(cfg, cb) {
+  // Release 519: logor bäddas in som data-URL:er (en SVG som ritas som bild får inte hämta externa filer)
+  var urls = [avMarkUrl(cfg.capMark), avMarkUrl(cfg.shirtMark)].filter(function(u, i, a){ return u && a.indexOf(u) === i; });
+  var map = {}, left = urls.length;
+  if(!left) return avatarToJpegDraw(cfg, map, cb);
+  urls.forEach(function(u){
+    var im = new Image(); im.crossOrigin = 'anonymous';
+    var done = function(){ if(--left === 0) avatarToJpegDraw(cfg, map, cb); };
+    im.onload = function(){ try { var cv = document.createElement('canvas'); var sc = Math.min(1, 600 / Math.max(im.naturalWidth, im.naturalHeight)); cv.width = Math.max(1, Math.round(im.naturalWidth * sc)); cv.height = Math.max(1, Math.round(im.naturalHeight * sc)); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); map[u] = cv.toDataURL('image/png'); } catch(e) { console.warn('avatar-logga', u, e); } done(); };
+    im.onerror = function(){ console.warn('avatar-logga kunde inte laddas', u); done(); };
+    im.src = u;
+  });
+}
+function avatarToJpegDraw(cfg, map, cb) {
+  // Logor som inte gick att bädda in utelämnas hellre än att hela bilden misslyckas
+  var c2 = JSON.parse(JSON.stringify(cfg));
+  ['capMark','shirtMark'].forEach(function(k){ var u = avMarkUrl(c2[k]); if(u && !map[u]) c2[k] = ''; });
   var img = new Image();
   img.onload = function(){
     try {
@@ -30528,20 +30601,46 @@ function avatarToJpeg(cfg, cb) {
     } catch(e) { console.error('avatar', e); cb(null); }
   };
   img.onerror = function(){ cb(null); };
-  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(avatarSVG(cfg));
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(avatarSVG(c2, map));
 }
+// ── Release 520: både bild och avatar ─────────────────────────────────────
+// u.photoImg = uppladdat foto (profile-images/{user}.jpg), u.avatarImg = avatar
+// (profile-images/{user}-avatar.jpg), u.imgPref = 'photo' | 'avatar'. u.img är alltid
+// den bild som används i appen (tävlingar, listor, väggen …) så att all övrig kod är oförändrad.
+// Äldre data (517–519): avataren sparades i u.img och då saknas foto.
+function userPhotoImg(u) { if(!u) return null; if(u.photoImg) return u.photoImg; if(u.avatarImg) return (u.img && u.img !== u.avatarImg) ? u.img : null; return u.avatarCfg ? null : (u.img || null); }
+function userAvatarImg(u) { if(!u) return null; if(u.avatarImg) return u.avatarImg; return u.avatarCfg ? (u.img || null) : null; }
+function userImgPref(u) { if(!u) return 'photo'; if(u.imgPref) return u.imgPref; return (userAvatarImg(u) && (!userPhotoImg(u) || u.img === userAvatarImg(u))) ? 'avatar' : 'photo'; }
+function applyUserImgPref(u, photo, avatar, pref) {
+  u.photoImg = photo || null; u.avatarImg = avatar || null; u.imgPref = pref || 'photo';
+  u.img = (u.imgPref === 'avatar' ? (avatar || photo) : (photo || avatar)) || null;
+}
+// Release 520: liten rund bild av den "andra" profilbilden (bild/avatar) i profilhuvudet
+function profileAltImgBadge(username) {
+  var u = findUser(username); if(!u) return '';
+  var ph = userPhotoImg(u), av = userAvatarImg(u); if(!ph || !av) return '';
+  var other = userImgPref(u) === 'avatar' ? ph : av;
+  return '<img src="'+other+'" onclick="event.stopPropagation();openImageLightbox(this.src)" title="'+(other === av ? 'Avatar' : 'Bild')+'" style="position:absolute;right:-6px;bottom:-4px;width:32px;height:32px;border-radius:50%;object-fit:cover;border:2px solid var(--surface);box-shadow:0 2px 6px rgba(0,0,0,.25);cursor:zoom-in">';
+}
+function avIsOldSharedPath(url, username) { return !!url && url.indexOf('profile-images%2F' + encodeURIComponent(username) + '.jpg') >= 0; }
+function uploadAvatarImage(dataUrl, username, cb) { uploadImageToStorage(dataUrl, 'profile-images/' + username + '-avatar.jpg').then(function(url){ cb(url); }); }
 function avbSave() {
   if(!_avb || !currentUser) return;
   var btn = document.getElementById('avb-save');
-  var reset = function(){ if(btn) { btn.disabled = false; btn.innerHTML = '<i class="ti ti-check"></i> Använd som profilbild'; } };
+  var reset = function(){ if(btn) { btn.disabled = false; btn.innerHTML = '<i class="ti ti-check"></i> Spara avatar'; } };
   if(btn) { btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2"></i> Sparar…'; }
   var cfg = JSON.parse(JSON.stringify(_avb.cfg));
   avatarToJpeg(cfg, function(dataUrl){
     if(!dataUrl) { alert('Kunde inte skapa bilden i den här webbläsaren. Försök igen eller ladda upp en vanlig bild.'); reset(); return; }
     var u = findUser(currentUser.username); if(!u) { reset(); return; }
-    uploadProfileImage(dataUrl, u.username, function(url){
+    var photo = userPhotoImg(u), prefBefore = u.imgPref;
+    uploadAvatarImage(dataUrl, u.username, function(url){
       if(!url) { reset(); return; }
-      u.img = url; u.avatarCfg = cfg; currentUser = u;
+      u.avatarCfg = cfg;
+      var pref = 'avatar';
+      if(photo) pref = prefBefore === 'avatar' ? 'avatar' : (confirm('Avataren är sparad! Vill du använda avataren i stället för din bild i tävlingar, listor och på väggen?\n\nDu kan byta när som helst i Min profil.') ? 'avatar' : 'photo');
+      applyUserImgPref(u, photo, url, pref);
+      currentUser = u;
       save(); _avb = null; closeModal();
       try { renderHomeUserBar(); renderHomePhotoReminder(); } catch(e) {}
       try { refreshCurrentView(); } catch(e) {}
@@ -30600,11 +30699,18 @@ function openMyProfile() {
   h += '</div></div>';
   h += '<div class="field"><label>HCP</label><input id="mp-hcp" type="number" step="0.1" value="'+(u.hcp!=null?u.hcp:0)+'"><p style="font-size:11px;color:var(--text-3);margin:4px 0 0">Plus-HCP skrivs med minus, t.ex. -2.5 för +2.5.</p></div>';
   h += '<p style="font-size:11px;color:var(--text-3);margin-top:-6px;margin-bottom:12px">Uppdatera manuellt när ditt HCP ändras, t.ex. i Min Golf/GIT.</p>';
-  h += '<div class="field"><label>Profilbild</label>';
-  h += '<div id="mp-img-prev">'+(u.img?'<img src="'+u.img+'" class="avatar-preview">':'')+'</div>';
-  h += '<button type="button" class="btn btn-sm" id="mp-img-btn"><i class="ti ti-upload"></i> '+(u.img?'Byt bild':'Välj bild')+'</button>';
-  h += ' <button type="button" class="btn btn-sm btn-primary" onclick="openAvatarBuilder()"><i class="ti ti-mood-smile"></i> '+(u.avatarCfg?'Ändra avatar':'Skapa avatar')+'</button>';
-  h += ' <span style="font-size:11px;color:var(--text-3)">eller klistra in en bild</span>';
+  // Release 520: både bild och avatar visas, och man väljer vilken som används i appen
+  var _ph = userPhotoImg(u), _av = userAvatarImg(u), _pref = userImgPref(u);
+  var _box = function(src, ph){ return src ? '<img src="'+src+'" style="width:84px;height:84px;border-radius:50%;object-fit:cover;display:block;margin:0 auto">' : '<div style="width:84px;height:84px;border-radius:50%;margin:0 auto;border:2px dashed var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-3)"><i class="ti '+ph+'" style="font-size:28px"></i></div>'; };
+  h += '<div class="field"><label>Profilbild</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">';
+  h += '<div style="text-align:center;padding:10px;border-radius:12px;background:var(--surface2)"><div style="font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--text-3);margin-bottom:6px">BILD</div><div id="mp-img-prev">'+_box(_ph,'ti-camera')+'</div>'+
+    '<button type="button" class="btn btn-sm" id="mp-img-btn" style="margin-top:8px"><i class="ti ti-upload"></i> '+(_ph?'Byt bild':'Välj bild')+'</button><div style="font-size:10.5px;color:var(--text-3);margin-top:3px">eller klistra in</div></div>';
+  h += '<div style="text-align:center;padding:10px;border-radius:12px;background:var(--surface2)"><div style="font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--text-3);margin-bottom:6px">AVATAR</div>'+_box(_av,'ti-mood-smile')+
+    '<button type="button" class="btn btn-sm btn-primary" style="margin-top:8px" onclick="openAvatarBuilder()"><i class="ti ti-mood-smile"></i> '+(u.avatarCfg?'Ändra avatar':'Skapa avatar')+'</button></div>';
+  h += '</div>';
+  h += '<div id="mp-pref-wrap" style="margin-top:10px;'+((_ph||_av)?'':'display:none')+'"><div style="font-size:12px;color:var(--text-2);margin-bottom:4px">Visa i tävlingar, listor och på väggen:</div><div class="row" style="gap:16px">'+
+    '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;font-weight:400"><input type="radio" name="mp-imgpref" value="photo" '+(_pref!=='avatar'?'checked':'')+' style="width:auto;margin:0"> Bild</label>'+
+    '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;font-weight:400"><input type="radio" name="mp-imgpref" value="avatar" '+(_pref==='avatar'?'checked':'')+' style="width:auto;margin:0"> Avatar</label></div></div>';
   h += '<input type="file" id="mp-file-inp" accept="image/*" style="display:none">';
   h += '</div>';
   h += '<p style="font-size:12px;color:var(--text-3);margin-top:10px"><i class="ti ti-info-circle"></i> Styrkor, svagheter, bag och statistik redigerar du från din profilsida (Spelare).</p>';
@@ -30627,7 +30733,8 @@ function onMyProfileImgFile(file) {
     showCropModal(d, 1, function(cropped) {
       _myProfileImg = cropped;
       var prev = document.getElementById('mp-img-prev');
-      if(prev) prev.innerHTML = '<img src="'+cropped+'" class="avatar-preview">';
+      if(prev) prev.innerHTML = '<img src="'+cropped+'" style="width:84px;height:84px;border-radius:50%;object-fit:cover;display:block;margin:0 auto">';
+      var pw = document.getElementById('mp-pref-wrap'); if(pw) pw.style.display = '';
     });
   });
 }
@@ -30657,13 +30764,25 @@ function submitMyProfile() {
     var globalProfileEl = document.getElementById('global-player-profile');
     if(globalProfileEl && globalProfileEl.style.display !== 'none') showGlobalPlayerProfile(u.username);
   }
+  var prefEl = document.querySelector('input[name="mp-imgpref"]:checked');
+  var pref = prefEl ? prefEl.value : userImgPref(u);
+  var photo0 = userPhotoImg(u), avatar0 = userAvatarImg(u);
   if(_myProfileImg) {
-    uploadProfileImage(_myProfileImg, u.username, function(url){
-      if(url) u.img = url;
-      _myProfileImg = null;
-      finishSubmitMyProfile();
+    var newPhoto = _myProfileImg;
+    // Avatarer från 517–519 låg på samma sökväg som fotot – flytta avataren först så den inte skrivs över
+    var moveAvatar = function(done){
+      if(!(avatar0 && u.avatarCfg && avIsOldSharedPath(avatar0, u.username))) { done(avatar0); return; }
+      avatarToJpeg(u.avatarCfg, function(d){ if(!d) { done(null); return; } uploadAvatarImage(d, u.username, function(url){ done(url || null); }); });
+    };
+    moveAvatar(function(avatar1){
+      uploadProfileImage(newPhoto, u.username, function(url){
+        applyUserImgPref(u, url || photo0, avatar1, pref);
+        _myProfileImg = null;
+        finishSubmitMyProfile();
+      });
     });
   } else {
+    if(photo0 || avatar0) applyUserImgPref(u, photo0, avatar0, pref);
     finishSubmitMyProfile();
   }
 }
@@ -30740,7 +30859,7 @@ function buildGlobalPlayerProfileHTML(username) {
   h += '<div class="row" style="justify-content:space-between;align-items:flex-start">';
   h += '<div style="display:flex;align-items:center;gap:16px;padding:0 0 1.25rem">'+
     (playerImg
-      ? '<img src="'+playerImg+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:72px;height:72px;border-radius:50%;object-fit:cover;flex-shrink:0;border:2px solid var(--green,#3B6D11)">'
+      ? '<span style="position:relative;flex-shrink:0;display:inline-block"><img src="'+playerImg+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:72px;height:72px;border-radius:50%;object-fit:cover;display:block;border:2px solid var(--green,#3B6D11)">'+profileAltImgBadge(u.username)+'</span>'
       : '<div style="width:72px;height:72px;border-radius:50%;background:#E1F5EE;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:#0F6E56;flex-shrink:0">'+ini(displayName)+'</div>')+
     '<div><div style="font-size:22px;font-weight:700;color:var(--text)">'+esc(displayName)+'</div>'+
     (playerBrandLogoTag(u.username, 20)?'<div class="brand-logo-box" style="background:#fff;border-radius:8px;padding:4px 9px;display:inline-flex;align-items:center;margin-top:5px">'+playerBrandLogoTag(u.username, 20)+'</div>':'')+
@@ -31416,11 +31535,16 @@ function saveEditUser(i) {
     save(); closeModal(); renderUsersList();
   }
   if(_editUserImg) {
-    uploadProfileImage(_editUserImg, u.username, function(url){
-      if(url) u.img = url;
-      _editUserImg = null;
-      finishSaveEditUser();
-    });
+    var a0 = userAvatarImg(u), p0 = userPhotoImg(u), pr0 = userImgPref(u), img0 = _editUserImg;
+    var go = function(avatar1){
+      uploadProfileImage(img0, u.username, function(url){
+        if(url) applyUserImgPref(u, url, avatar1, avatar1 ? pr0 : 'photo');
+        _editUserImg = null;
+        finishSaveEditUser();
+      });
+    };
+    if(a0 && u.avatarCfg && avIsOldSharedPath(a0, u.username)) avatarToJpeg(u.avatarCfg, function(d){ if(!d) { go(null); return; } uploadAvatarImage(d, u.username, function(url){ go(url || null); }); });
+    else go(a0);
   } else {
     finishSaveEditUser();
   }
