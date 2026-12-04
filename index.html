@@ -354,6 +354,10 @@ body.has-bnav.kb-open #bnav{display:none}
 #bsheet .bs-head b{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
 #bsheet{max-height:calc(92vh / var(--ctz,1));overflow-y:auto;-webkit-overflow-scrolling:touch}
 #bsheet .bs-ts{display:flex;align-items:center;gap:4px}
+#bnav button[data-k="mer"]{position:relative}
+.fr-badge{position:absolute;top:2px;right:calc(50% - 22px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#E24B4A;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--surface)}
+.btn .fr-badge{top:-7px;right:-7px}
+.fr-pill{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#E24B4A;color:#fff;font-size:11px;line-height:18px}
 .avb-lbl{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:12px 0 6px}
 .avb-row{display:flex;flex-wrap:wrap;gap:6px}
 .avb-chip{border:1px solid var(--border);background:var(--surface2);color:var(--text-2);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
@@ -719,6 +723,7 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
   <div class="bs-grid">
     <button type="button" class="bs-it bs-wide" style="background:linear-gradient(135deg,#FFE3B3,#FFD08A);color:#7A4100" onclick="bsheetGo(startCasualRoundWizard)"><i class="ti ti-users-group"></i>Ny sällskapsrond</button>
     <button type="button" class="bs-it bs-wide" style="background:linear-gradient(135deg,#0E5A3A,#2E8B57);color:#fff" onclick="bsheetGo(showChallenges)"><i class="ti ti-swords"></i>Utmaningar</button>
+    <button type="button" class="bs-it bs-wide" style="background:linear-gradient(135deg,#2E5E8C,#4F86C6);color:#fff;position:relative" onclick="bsheetGo(function(){ openFriends(); })"><i class="ti ti-users"></i>Mina vänner &amp; meddelanden<span id="bsheet-friends-badge" class="fr-badge" style="display:none;top:8px;right:10px"></span></button>
     <!-- Genvägar (release 304): Tourer, Banor och Min profil direkt från Mer-menyn -->
     <button type="button" class="bs-it" style="background:#9FE1CB;color:#085041" onclick="bsheetGo(showToursList)"><i class="ti ti-trophy"></i>Tourer</button>
     <button type="button" class="bs-it" style="background:#B5D4F4;color:#0C447C" onclick="bsheetGo(showCoursesShortcut)"><i class="ti ti-flag"></i>Banor</button>
@@ -751,6 +756,7 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
     <div id="home-user-bar" style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 16px;display:flex;align-items:center;gap:12px;margin-bottom:12px"></div>
     <div id="home-ongoing-widget"></div>
     <div id="home-photo-reminder"></div>
+    <div id="home-friends-widget"></div>
     <div id="home-push-banner"></div>
     <div id="home-billing-widget"></div>
     <div id="home-pending-users-widget"></div>
@@ -2784,6 +2790,7 @@ function showHomeScreen() {
   subscribeHomeActivityFeed();
   try { renderHomePushBanner(); } catch(e) {}
   try { if(_cr && _cr.unsub) { _cr.unsub(); _cr.unsub = null; _cr.id = null; } subscribeCasualRounds(); renderHomeCasualWidget(); } catch(e) { console.error('casual', e); }
+  try { subscribeFriends(); renderHomeFriendsWidget(); frUpdateBadges(); } catch(e) { console.error('friends', e); } // release 521
   try { renderHomeBillingWidget(); } catch(e) {}
   try { renderHomeCourseReviewWidget(); } catch(e) {}
   try { renderHomePendingUsers(); } catch(e) {}
@@ -16457,6 +16464,15 @@ function buildBagDisplayHTML(p, tourUser) {
     if(bag.notes) h += '<div style="font-size:12px;color:var(--text-3);margin-top:8px;font-style:italic">"'+esc(bag.notes)+'"</div>';
   }
   if(bag.img) h += '<img src="'+bag.img+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:100%;border-radius:10px;margin-top:'+(hasOtherContent?'14px':'0')+';display:block" alt="Bild på bagen">';
+  // Release 522: spelarens avatar längst ner i bag-kortet
+  try {
+    var _bu = tourUser && tourUser.username ? (findUser(tourUser.username) || tourUser) : null, _ba = _bu ? userAvatarImg(_bu) : null;
+    if(_ba) h += '<div style="display:flex;align-items:center;gap:14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">'+
+      '<img src="'+_ba+'" onclick="event.stopPropagation();openImageLightbox(this.src)" alt="Avatar" style="cursor:zoom-in;width:96px;height:96px;border-radius:50%;object-fit:cover;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,.2)">'+
+      '<div style="min-width:0"><div style="font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--text-3)">'+(canEdit && currentUser && currentUser.username===_bu.username ? 'MIN AVATAR' : 'AVATAR')+'</div>'+
+        '<div style="font-size:13px;color:var(--text-2);margin-top:2px">Redo för första tee.</div>'+
+        (currentUser && currentUser.username===_bu.username ? '<button class="btn btn-sm" style="margin-top:6px" onclick="openAvatarBuilder()"><i class="ti ti-mood-smile"></i> Ändra avatar</button>' : '')+'</div></div>';
+  } catch(e) {}
   h += '</div></div>';
   return h;
 }
@@ -18540,13 +18556,273 @@ var PUSH_TOKENS_COL = db.collection('pushTokens');
 var PUSH_PREFS_COL = db.collection('pushPrefs');
 var PUSH_OUTBOX_COL = db.collection('pushOutbox');
 var PUSH_CONFIG_REF = db.collection('golfapp').doc('pushConfig');
+
+// ══ MINA VÄNNER & PRIVATA MEDDELANDEN (release 521) ══════════════════════════
+// friendships/{a__b}  -> { users:[a,b], requester, status:'pending'|'accepted', createdAt, acceptedAt }
+// dmThreads/{a__b}    -> { users:[a,b], lastText, lastFrom, lastAt, unread:{ user: antal } }
+// dmThreads/{a__b}/messages/{id} -> { from, text, at }
+// Vänskap kräver att mottagaren godkänner. Meddelanden kan bara skickas mellan vänner.
+// Sökning: alla godkända spelare i appen (alla klubbhus) – visar bara namn, bild och klubbhus.
+// Push: en rad i pushOutbox (kind 'dm' / 'friend') om mottagaren inte stängt av "Vänner & meddelanden".
+var FRIENDS_COL = db.collection('friendships');
+var DM_COL = db.collection('dmThreads');
+var _fr = { user: null, unsubF: null, unsubT: null, list: [], threads: [], tab: 'friends', q: '', chatWith: null, unsubMsg: null, msgs: [] };
+function frPairKey(a, b) { return [a, b].sort().join('__'); }
+function frMe() { return currentUser ? currentUser.username : null; }
+function frOther(doc) { var me = frMe(); return (doc.users || []).filter(function(x){ return x !== me; })[0]; }
+function frUser(username) { return (S.users || []).find(function(u){ return u && u.username === username; }) || null; }
+function frName(username) { var u = frUser(username); return u ? (u.name || u.username) : username; }
+function frClubLabel(u) {
+  try { var ids = userClubIds(u), cl = clubList(); return ids.map(function(id){ var c = cl.find(function(x){ return x.id === id; }); return c ? clubShort(c) : ''; }).filter(Boolean).join(' · '); } catch(e) { return ''; }
+}
+function frAvatarHTML(username, size) {
+  size = size || 40; var u = frUser(username), img = u ? playerPhoto(u.username, u.img) : null;
+  return img ? '<img src="' + img + '" style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;object-fit:cover;flex-shrink:0">'
+             : '<div class="avatar-ph" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size / 2.8) + 'px;flex-shrink:0">' + esc(ini(frName(username))) + '</div>';
+}
+function frStatusWith(username) {
+  var d = _fr.list.find(function(x){ return frOther(x) === username; });
+  if(!d) return 'none';
+  if(d.status === 'accepted') return 'friends';
+  return d.requester === frMe() ? 'sent' : 'received';
+}
+function frIsFriend(username) { return frStatusWith(username) === 'friends'; }
+function frUnreadTotal() { var me = frMe(); return _fr.threads.reduce(function(s, t){ return s + ((t.unread && t.unread[me]) || 0); }, 0); }
+function frIncomingCount() { var me = frMe(); return _fr.list.filter(function(d){ return d.status === 'pending' && d.requester !== me; }).length; }
+
+function subscribeFriends() {
+  var me = frMe(); if(!me) return;
+  if(_fr.user === me && _fr.unsubF) return;
+  unsubscribeFriends();
+  _fr.user = me;
+  _fr.unsubF = FRIENDS_COL.where('users', 'array-contains', me).onSnapshot(function(snap){
+    _fr.list = []; snap.forEach(function(d){ var x = d.data(); x.id = d.id; _fr.list.push(x); });
+    frOnChange();
+  }, function(err){ console.error('friendships', err); });
+  _fr.unsubT = DM_COL.where('users', 'array-contains', me).onSnapshot(function(snap){
+    _fr.threads = []; snap.forEach(function(d){ var x = d.data(); x.id = d.id; _fr.threads.push(x); });
+    frOnChange();
+  }, function(err){ console.error('dmThreads', err); });
+}
+function unsubscribeFriends() {
+  try { if(_fr.unsubF) _fr.unsubF(); if(_fr.unsubT) _fr.unsubT(); if(_fr.unsubMsg) _fr.unsubMsg(); } catch(e) {}
+  _fr.unsubF = _fr.unsubT = _fr.unsubMsg = null; _fr.list = []; _fr.threads = []; _fr.user = null;
+}
+function frOnChange() {
+  try { renderHomeFriendsWidget(); } catch(e) {}
+  try { frUpdateBadges(); } catch(e) {}
+  if(document.getElementById('fr-root')) renderFriends();
+  if(document.getElementById('dm-root')) renderDMHeaderOnly();
+  var pb = document.getElementById('fr-prof-btns'); if(pb) pb.innerHTML = frProfileButtonsInner(pb.getAttribute('data-u'));
+}
+function frUpdateBadges() {
+  var n = frUnreadTotal() + frIncomingCount();
+  var mer = document.querySelector('#bnav button[data-k="mer"]');
+  if(mer) { var b = mer.querySelector('.fr-badge'); if(!b) { b = document.createElement('span'); b.className = 'fr-badge'; mer.appendChild(b); } b.textContent = n > 9 ? '9+' : String(n); b.style.display = n ? '' : 'none'; }
+  var t = document.getElementById('bsheet-friends-badge'); if(t) { t.textContent = n > 9 ? '9+' : String(n); t.style.display = n ? '' : 'none'; }
+}
+function renderHomeFriendsWidget() {
+  var el = document.getElementById('home-friends-widget'); if(!el) return;
+  var unread = frUnreadTotal(), inc = frIncomingCount();
+  if(!currentUser || (!unread && !inc)) { el.innerHTML = ''; return; }
+  var parts = [];
+  if(unread) parts.push('<b>' + unread + '</b> ' + (unread === 1 ? 'nytt meddelande' : 'nya meddelanden'));
+  if(inc) parts.push('<b>' + inc + '</b> ' + (inc === 1 ? 'vänförfrågan' : 'vänförfrågningar'));
+  el.innerHTML = '<div class="card" onclick="openFriends(\'' + (inc && !unread ? 'requests' : 'friends') + '\')" style="cursor:pointer;margin-bottom:12px;padding:12px 14px;display:flex;align-items:center;gap:12px;border-color:#6D9DE0">' +
+    '<span style="width:38px;height:38px;border-radius:11px;background:#2E5E8C;color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0"><i class="ti ti-' + (unread ? 'message-circle' : 'user-plus') + '"></i></span>' +
+    '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">Mina vänner</div><div style="font-size:12px;color:var(--text-2)">' + parts.join(' · ') + '</div></div><i class="ti ti-chevron-right" style="color:var(--text-3)"></i></div>';
+}
+
+// ── Vänskap ────────────────────────────────────────────────────────────────
+function frPush(to, kind, title, body) {
+  // Respektera mottagarens val i notisinställningarna (kategori "dm")
+  try {
+    PUSH_PREFS_COL.doc(to).get().then(function(d){
+      var p = d.exists ? d.data() : null;
+      if(p && p.dm === false) return;
+      PUSH_OUTBOX_COL.add({ kind: kind, toUsers: [to], title: title, body: body, createdBy: frMe(), createdAt: Date.now() }).catch(function(){});
+    }).catch(function(){});
+  } catch(e) {}
+}
+function frSendRequest(username) {
+  var me = frMe(); if(!me || username === me) return;
+  var st = frStatusWith(username);
+  if(st === 'received') { frAccept(username); return; }
+  if(st !== 'none') return;
+  FRIENDS_COL.doc(frPairKey(me, username)).set({ users: [me, username], requester: me, status: 'pending', createdAt: Date.now() })
+    .then(function(){ frPush(username, 'friend', 'Ny vänförfrågan', frName(me) + ' vill bli vän med dig i ClubhouseTour.'); })
+    .catch(function(e){ alert('Kunde inte skicka förfrågan: ' + e.message); });
+}
+function frAccept(username) {
+  var me = frMe();
+  FRIENDS_COL.doc(frPairKey(me, username)).update({ status: 'accepted', acceptedAt: Date.now() })
+    .then(function(){ frPush(username, 'friend', 'Ni är nu vänner', frName(me) + ' godkände din vänförfrågan.'); })
+    .catch(function(e){ alert('Kunde inte godkänna: ' + e.message); });
+}
+function frRemove(username, confirmText) {
+  if(confirmText && !confirm(confirmText)) return;
+  FRIENDS_COL.doc(frPairKey(frMe(), username)).delete().catch(function(e){ alert('Kunde inte ta bort: ' + e.message); });
+}
+
+// ── Vy: Mina vänner ────────────────────────────────────────────────────────
+function openFriends(tab) {
+  if(!currentUser) return;
+  subscribeFriends();
+  _fr.tab = tab || _fr.tab || 'friends'; _fr.q = '';
+  showModal('<div id="fr-root"></div>', true);
+  renderFriends();
+}
+function frTab(t) { _fr.tab = t; renderFriends(); if(t === 'search') setTimeout(function(){ var i = document.getElementById('fr-q'); if(i) i.focus(); }, 50); }
+function frRow(username, right, sub) {
+  var u = frUser(username);
+  return '<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)">' + frAvatarHTML(username, 40) +
+    '<div style="flex:1;min-width:0;cursor:pointer" onclick="frOpenProfile(\'' + esc(username) + '\')"><div style="font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(frName(username)) + '</div>' +
+      '<div style="font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (sub || esc(u ? frClubLabel(u) : '')) + '</div></div>' +
+    '<div class="row" style="gap:6px;flex-shrink:0">' + right + '</div></div>';
+}
+function frOpenProfile(username) { closeModal(); try { showUsersView(); showGlobalPlayerProfile(username); } catch(e) {} }
+function renderFriends() {
+  var root = document.getElementById('fr-root'); if(!root) return;
+  var me = frMe(), inc = frIncomingCount();
+  var tabs = [['friends', 'Vänner'], ['requests', 'Förfrågningar' + (inc ? ' <span class="fr-pill">' + inc + '</span>' : '')], ['search', '<i class="ti ti-search"></i> Hitta']];
+  var h = '<h3 style="margin-bottom:10px"><i class="ti ti-users" style="color:var(--green)"></i> Mina vänner</h3>' +
+    '<div style="display:flex;gap:3px;padding:3px;border-radius:11px;background:var(--surface2);border:1px solid var(--border);margin-bottom:10px">' +
+    tabs.map(function(t){ var on = _fr.tab === t[0]; return '<button type="button" onclick="frTab(\'' + t[0] + '\')" style="flex:1;border:none;border-radius:8px;padding:7px 0;font:inherit;font-size:13px;font-weight:700;cursor:pointer;' + (on ? 'background:var(--green-dark);color:#fff' : 'background:transparent;color:var(--text-2)') + '">' + t[1] + '</button>'; }).join('') + '</div>';
+  if(_fr.tab === 'friends') {
+    var friends = _fr.list.filter(function(d){ return d.status === 'accepted'; }).map(frOther).filter(Boolean);
+    var thr = function(u){ return _fr.threads.find(function(t){ return t.id === frPairKey(me, u); }); };
+    friends.sort(function(a, b){ var ta = thr(a), tb = thr(b); return ((tb && tb.lastAt) || 0) - ((ta && ta.lastAt) || 0) || frName(a).localeCompare(frName(b), 'sv'); });
+    h += friends.length ? friends.map(function(u){
+      var t = thr(u), unread = (t && t.unread && t.unread[me]) || 0;
+      var sub = t && t.lastText ? '<span style="' + (unread ? 'color:var(--text);font-weight:700' : '') + '">' + (t.lastFrom === me ? 'Du: ' : '') + esc(String(t.lastText).slice(0, 60)) + '</span>' : null;
+      return frRow(u, '<button class="btn btn-sm btn-primary" style="position:relative" onclick="openDM(\'' + esc(u) + '\')"><i class="ti ti-message-circle"></i> Skriv' + (unread ? '<span class="fr-badge" style="display:block">' + unread + '</span>' : '') + '</button>', sub);
+    }).join('') : '<div style="text-align:center;padding:18px 6px;color:var(--text-3);font-size:13px"><i class="ti ti-users" style="font-size:30px;display:block;margin-bottom:6px"></i>Du har inga vänner här än.<br>Tryck på <b>Hitta</b> och sök på namn – även spelare i andra klubbhus.</div>';
+  } else if(_fr.tab === 'requests') {
+    var incoming = _fr.list.filter(function(d){ return d.status === 'pending' && d.requester !== me; }).map(frOther);
+    var outgoing = _fr.list.filter(function(d){ return d.status === 'pending' && d.requester === me; }).map(frOther);
+    h += '<div class="avb-lbl" style="margin-top:4px">Till dig</div>' + (incoming.length ? incoming.map(function(u){
+      return frRow(u, '<button class="btn btn-sm btn-primary" onclick="frAccept(\'' + esc(u) + '\')"><i class="ti ti-check"></i> Godkänn</button><button class="btn btn-sm" onclick="frRemove(\'' + esc(u) + '\')">Avböj</button>');
+    }).join('') : '<p style="font-size:13px;color:var(--text-3);margin:4px 0">Inga förfrågningar just nu.</p>');
+    h += '<div class="avb-lbl">Skickade</div>' + (outgoing.length ? outgoing.map(function(u){
+      return frRow(u, '<span style="font-size:11px;color:var(--text-3)">Väntar</span><button class="btn btn-sm" onclick="frRemove(\'' + esc(u) + '\')">Ångra</button>');
+    }).join('') : '<p style="font-size:13px;color:var(--text-3);margin:4px 0">Inga skickade förfrågningar.</p>');
+  } else {
+    h += '<input id="fr-q" type="text" placeholder="Sök på namn …" value="' + esc(_fr.q) + '" oninput="_fr.q=this.value;frRenderSearch()" style="margin:0 0 6px" autocomplete="off">' +
+      '<div style="font-size:11px;color:var(--text-3);margin-bottom:4px">Du hittar spelare i alla klubbhus. Bara namn, bild och klubbhus visas.</div><div id="fr-results"></div>';
+  }
+  h += '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" onclick="closeModal()">Stäng</button></div>';
+  root.innerHTML = h;
+  if(_fr.tab === 'search') frRenderSearch();
+}
+function frRenderSearch() {
+  var el = document.getElementById('fr-results'); if(!el) return;
+  var me = frMe(), q = (_fr.q || '').trim().toLowerCase();
+  var myClubs = userClubIds(frUser(me) || currentUser);
+  var users = (S.users || []).filter(function(u){ return u && u.username !== me && !u.isTest && !(typeof isPendingUser === 'function' && isPendingUser(u)); });
+  var list;
+  if(q.length < 2) {
+    // Förslag: spelare i mina klubbhus som inte redan är vänner
+    list = users.filter(function(u){ return userClubIds(u).some(function(c){ return myClubs.indexOf(c) >= 0; }) && frStatusWith(u.username) === 'none'; }).slice(0, 12);
+    el.innerHTML = list.length ? '<div class="avb-lbl" style="margin-top:6px">Förslag från ditt klubbhus</div>' + list.map(frSearchRow).join('') : '';
+    return;
+  }
+  list = users.filter(function(u){ return (u.name || u.username).toLowerCase().indexOf(q) >= 0; })
+    .sort(function(a, b){ return (a.name || a.username).localeCompare(b.name || b.username, 'sv'); }).slice(0, 30);
+  el.innerHTML = list.length ? list.map(frSearchRow).join('') : '<p style="font-size:13px;color:var(--text-3)">Ingen spelare hittades.</p>';
+}
+function frSearchRow(u) {
+  var st = frStatusWith(u.username), b;
+  if(st === 'friends') b = '<span style="font-size:12px;color:var(--green-dark);font-weight:700"><i class="ti ti-check"></i> Vänner</span>';
+  else if(st === 'sent') b = '<span style="font-size:12px;color:var(--text-3)">Förfrågan skickad</span>';
+  else if(st === 'received') b = '<button class="btn btn-sm btn-primary" onclick="frAccept(\'' + esc(u.username) + '\')"><i class="ti ti-check"></i> Godkänn</button>';
+  else b = '<button class="btn btn-sm btn-primary" onclick="frSendRequest(\'' + esc(u.username) + '\');this.disabled=true;this.textContent=\'Skickad\'"><i class="ti ti-user-plus"></i> Lägg till</button>';
+  return frRow(u.username, b);
+}
+// Knapp i spelarprofilen
+function frProfileButtonsHTML(username) {
+  if(!currentUser || username === frMe()) return '';
+  subscribeFriends();
+  return '<div id="fr-prof-btns" data-u="' + esc(username) + '">' + frProfileButtonsInner(username) + '</div>';
+}
+function frProfileButtonsInner(username) {
+  var st = frStatusWith(username), h = '';
+  if(st === 'friends') h = '<button class="btn btn-sm btn-primary" onclick="openDM(\'' + esc(username) + '\')"><i class="ti ti-message-circle"></i> Skicka meddelande</button>' +
+    '<button class="btn btn-sm" onclick="frRemove(\'' + esc(username) + '\',\'Ta bort ' + esc(frName(username)).replace(/'/g, '') + ' som vän?\')"><i class="ti ti-user-minus"></i> Ta bort vän</button>';
+  else if(st === 'sent') h = '<span style="font-size:12px;color:var(--text-3)"><i class="ti ti-clock"></i> Vänförfrågan skickad</span>';
+  else if(st === 'received') h = '<button class="btn btn-sm btn-primary" onclick="frAccept(\'' + esc(username) + '\')"><i class="ti ti-check"></i> Godkänn vänförfrågan</button>';
+  else h = '<button class="btn btn-sm btn-primary" onclick="frSendRequest(\'' + esc(username) + '\');this.disabled=true;this.innerHTML=\'Förfrågan skickad\'"><i class="ti ti-user-plus"></i> Lägg till som vän</button>';
+  return '<div class="row" style="gap:6px;flex-wrap:wrap;margin:-6px 0 14px">' + h + '</div>';
+}
+
+// ── Chatt (privata meddelanden) ────────────────────────────────────────────
+function openDM(username) {
+  var me = frMe(); if(!me) return;
+  if(!frIsFriend(username)) { alert('Ni behöver vara vänner för att skicka meddelanden.'); return; }
+  if(_fr.unsubMsg) { try { _fr.unsubMsg(); } catch(e) {} }
+  _fr.chatWith = username; _fr.msgs = [];
+  var key = frPairKey(me, username);
+  showModal('<div id="dm-root"><div id="dm-head"></div><div id="dm-list" style="height:min(55vh,460px);overflow-y:auto;padding:8px 2px;display:flex;flex-direction:column;gap:6px;background:var(--surface2);border-radius:12px"></div>' +
+    '<div class="row" style="gap:6px;margin-top:8px;align-items:flex-end"><textarea id="dm-text" rows="1" maxlength="1000" placeholder="Skriv ett meddelande …" style="flex:1;margin:0;resize:none;font-size:16px;max-height:120px" oninput="this.style.height=\'auto\';this.style.height=Math.min(120,this.scrollHeight)+\'px\'" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey){event.preventDefault();dmSend()}"></textarea>' +
+    '<button class="btn btn-primary" onclick="dmSend()" aria-label="Skicka"><i class="ti ti-send"></i></button></div>' +
+    '<div class="row" style="justify-content:space-between;margin-top:10px"><button class="btn btn-sm" onclick="openFriends(\'friends\')"><i class="ti ti-arrow-left"></i> Vänner</button><button class="btn btn-sm" onclick="dmClose()">Stäng</button></div></div>', true);
+  renderDMHeaderOnly();
+  _fr.unsubMsg = DM_COL.doc(key).collection('messages').orderBy('at', 'asc').limitToLast(200).onSnapshot(function(snap){
+    _fr.msgs = []; snap.forEach(function(d){ _fr.msgs.push(d.data()); });
+    renderDMMessages(); dmMarkRead();
+  }, function(err){ console.error('dm', err); });
+}
+function dmClose() { if(_fr.unsubMsg) { try { _fr.unsubMsg(); } catch(e) {} _fr.unsubMsg = null; } _fr.chatWith = null; closeModal(); }
+function renderDMHeaderOnly() {
+  var el = document.getElementById('dm-head'); if(!el || !_fr.chatWith) return;
+  var u = frUser(_fr.chatWith);
+  el.innerHTML = '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">' + frAvatarHTML(_fr.chatWith, 40) +
+    '<div style="min-width:0"><div style="font-weight:800;font-size:16px">' + esc(frName(_fr.chatWith)) + '</div><div style="font-size:11.5px;color:var(--text-3)">' + esc(u ? frClubLabel(u) : '') + ' · privat</div></div></div>';
+}
+function dmTimeLbl(ts) {
+  var d = new Date(ts), now = new Date(), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  if(d.toDateString() === now.toDateString()) return hm;
+  var y = new Date(now); y.setDate(now.getDate() - 1);
+  if(d.toDateString() === y.toDateString()) return 'igår ' + hm;
+  return d.getDate() + ' ' + ['jan','feb','mar','apr','maj','jun','jul','aug','sep','okt','nov','dec'][d.getMonth()] + ' ' + hm;
+}
+function renderDMMessages() {
+  var el = document.getElementById('dm-list'); if(!el) return;
+  var me = frMe();
+  el.innerHTML = _fr.msgs.length ? _fr.msgs.map(function(m){
+    var mine = m.from === me;
+    return '<div style="display:flex;justify-content:' + (mine ? 'flex-end' : 'flex-start') + ';padding:0 6px"><div style="max-width:78%;padding:8px 11px;border-radius:' + (mine ? '14px 14px 4px 14px' : '14px 14px 14px 4px') + ';' +
+      (mine ? 'background:var(--green-dark);color:#fff' : 'background:var(--surface);color:var(--text);border:1px solid var(--border)') + ';font-size:14px;line-height:1.35;white-space:pre-wrap;word-wrap:break-word">' + esc(m.text) +
+      '<div style="font-size:10px;opacity:.7;margin-top:3px;text-align:right">' + dmTimeLbl(m.at) + '</div></div></div>';
+  }).join('') : '<div style="margin:auto;text-align:center;color:var(--text-3);font-size:13px;padding:20px"><i class="ti ti-message-circle" style="font-size:28px;display:block;margin-bottom:4px"></i>Inga meddelanden än – säg hej!</div>';
+  el.scrollTop = el.scrollHeight;
+}
+function dmMarkRead() {
+  var me = frMe(), w = _fr.chatWith; if(!me || !w) return;
+  var t = _fr.threads.find(function(x){ return x.id === frPairKey(me, w); });
+  if(t && t.unread && t.unread[me]) { var upd = { unread: {} }; upd.unread[me] = 0; DM_COL.doc(t.id).set(upd, { merge: true }).catch(function(){}); }
+}
+function dmSend() {
+  var me = frMe(), w = _fr.chatWith, inp = document.getElementById('dm-text'); if(!me || !w || !inp) return;
+  var text = inp.value.trim(); if(!text) return;
+  if(!frIsFriend(w)) { alert('Ni är inte längre vänner.'); return; }
+  var key = frPairKey(me, w), now = Date.now();
+  inp.value = ''; inp.style.height = 'auto';
+  var upd = { users: [me, w].sort(), lastText: text.slice(0, 120), lastFrom: me, lastAt: now, unread: {} };
+  upd.unread[w] = firebase.firestore.FieldValue.increment(1);
+  DM_COL.doc(key).collection('messages').add({ from: me, text: text.slice(0, 1000), at: now })
+    .then(function(){ return DM_COL.doc(key).set(upd, { merge: true }); })
+    .then(function(){ frPush(w, 'dm', frName(me), text.length > 90 ? text.slice(0, 90) + '…' : text); })
+    .catch(function(e){ alert('Kunde inte skicka: ' + e.message); inp.value = text; });
+}
+
 var PUSH_CATEGORIES = [
   { key:'reminders',  icon:'ti-alarm',          label:'Påminnelser om rundor', desc:'Anmälan stänger ikväll, din starttid i morgon och idag.' },
   { key:'todo',       icon:'ti-clipboard-check', label:'Att göra för mig',      desc:'Attestera som markör, side bets du lagts till i, lottad i boll.' },
   { key:'live',       icon:'ti-trophy',          label:'Resultat & rekord',     desc:'Vinnare, säsongsmästare, nytt banrekord, stark rond, side bet-vinst.' },
   { key:'livebirdie', icon:'ti-feather',         label:'Birdies & eagles live', desc:'Birdie, eagle, albatross och hole-in-one från andra bollar.' },
   { key:'wall',       icon:'ti-messages',        label:'Väggen (The Wall)',         desc:'Nya inlägg och bilder på väggen.' },
-  { key:'likes',      icon:'ti-thumb-up',        label:'Gillningar',            desc:'När någon gillar ditt inlägg.' }
+  { key:'likes',      icon:'ti-thumb-up',        label:'Gillningar',            desc:'När någon gillar ditt inlägg.' },
+  { key:'dm',         icon:'ti-message-circle',  label:'Vänner & meddelanden',  desc:'Privata meddelanden och vänförfrågningar.' }
 ];
 var _pushSwReg = null, _pushOnMsgBound = false, _pushPrefs = null;
 
@@ -25820,6 +26096,20 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '4 december 2026 (522)',
+    items: [
+      { type: 'improved', text: 'När du sparar en avatar och redan har en bild kommer ingen fråga längre. Din bild fortsätter att visas, och en kort notis talar om att du väljer Bild eller Avatar i Min profil → Profilbild.' },
+      { type: 'new', text: 'Din avatar visas nu längst ner i "What\'s in the Bag?" på profilsidan, med knappen Ändra avatar på din egen profil.' },
+    ]
+  },
+  {
+    date: '4 december 2026 (521)',
+    items: [
+      { type: 'new', text: 'Mina vänner! Under Mer finns "Mina vänner & meddelanden". Sök på namn och lägg till spelare – både i ditt eget och i andra klubbhus. Den andra spelaren godkänner förfrågan, sedan är ni vänner. I spelarprofilen finns också knappen "Lägg till som vän".' },
+      { type: 'new', text: 'Privata meddelanden mellan vänner: tryck Skriv vid en vän (eller "Skicka meddelande" i profilen) för att chatta. Nya meddelanden och förfrågningar syns med en röd siffra vid Mer och som en ruta på startsidan, och skickas som pushnotis (kan stängas av under Notiser → Vänner & meddelanden).' },
+    ]
+  },
+  {
     date: '4 december 2026 (520)',
     items: [
       { type: 'new', text: 'Bild OCH avatar: du kan nu ha både en uppladdad bild och en avatar. I Min profil visas båda sida vid sida, och du väljer vilken som ska visas i tävlingar, listor och på väggen (Bild / Avatar). Skapar du en avatar när du redan har en bild får du frågan om du vill använda avataren. I spelarprofilen syns den andra bilden som en liten rund bild vid profilbilden.' },
@@ -30190,6 +30480,7 @@ function tryAutoLogin() {
 }
 
 function logout() {
+  try { unsubscribeFriends(); } catch(e) {} // release 521
   try { if(typeof unsubscribePushInbox === 'function') unsubscribePushInbox(); } catch(e) {}
   localStorage.removeItem('tourapp_session');
   try { sessionStorage.removeItem('champHelloShown'); } catch(e) {}
@@ -30637,9 +30928,10 @@ function avbSave() {
     uploadAvatarImage(dataUrl, u.username, function(url){
       if(!url) { reset(); return; }
       u.avatarCfg = cfg;
-      var pref = 'avatar';
-      if(photo) pref = prefBefore === 'avatar' ? 'avatar' : (confirm('Avataren är sparad! Vill du använda avataren i stället för din bild i tävlingar, listor och på väggen?\n\nDu kan byta när som helst i Min profil.') ? 'avatar' : 'photo');
+      // Release 522: ingen fråga – har man en bild behålls nuvarande val. Valet görs i Min profil.
+      var pref = photo ? (prefBefore === 'avatar' ? 'avatar' : 'photo') : 'avatar';
       applyUserImgPref(u, photo, url, pref);
+      try { showPushToast('Avataren är sparad', photo && pref === 'photo' ? 'Din bild visas fortfarande i tävlingar och listor. Vill du visa avataren i stället? Välj det i Min profil → Profilbild.' : 'Avataren visas nu som din profilbild.'); } catch(e) {}
       currentUser = u;
       save(); _avb = null; closeModal();
       try { renderHomeUserBar(); renderHomePhotoReminder(); } catch(e) {}
@@ -30867,6 +31159,7 @@ function buildGlobalPlayerProfileHTML(username) {
     '</div></div>';
   if(isOwnProfile) h += '<button class="btn btn-sm" onclick="openMyProfile()"><i class="ti ti-settings"></i> Kontouppgifter</button>';
   h += '</div>';
+  try { h += frProfileButtonsHTML(u.username); } catch(e) {} // release 521: Lägg till vän / Skicka meddelande
 
   h += buildAllScorecardsHTML(u.username, 'gp');
   h += buildProfileStatsBlockHTML(u.username, displayName);
