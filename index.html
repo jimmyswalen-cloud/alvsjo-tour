@@ -405,6 +405,11 @@ html[data-theme="dark"] .wb-card{background:linear-gradient(135deg,#33290F,var(-
 .wb-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .wb-bagimg{width:62px;height:80px;border-radius:10px;background-size:cover;background-position:center;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.15)}
 .wb-face{width:56px;height:56px;border-radius:50%;object-fit:cover;flex-shrink:0}
+.ballp-grp{margin-bottom:12px}
+.ballp-hd{display:flex;align-items:center;font-size:12px;font-weight:800;letter-spacing:.04em;color:var(--text-2);margin-bottom:6px}
+.ballp-row{display:flex;flex-wrap:wrap;gap:6px}
+.ballp-chip{border:1px solid var(--border);background:var(--surface2);color:var(--text);border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.ballp-chip.on{background:#1D9E75;border-color:#1D9E75;color:#fff}
 .wb-friend{margin-top:8px;display:flex;justify-content:flex-end}
 .wb-friend .btn{white-space:normal;text-align:left}
 .wb-items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
@@ -16846,11 +16851,60 @@ function customLogoBrands() {
   return Object.keys(logoBank||{}).map(function(k){ return (logoBank[k] && logoBank[k].displayName) || k; })
     .filter(function(n){ return n && !known[brandKey(n)]; });
 }
+
+// ── GOLFBOLLAR (release 563): modeller att välja på i What's in the Bag ─────
+var BALL_MODELS = [
+  ['Titleist', ['Pro V1','Pro V1x','Pro V1x Left Dash','AVX','Tour Soft','TruFeel','Velocity']],
+  ['TaylorMade', ['TP5','TP5x','TP5 Pix','TP5x Pix','Tour Response','SpeedSoft','Distance+']],
+  ['Callaway', ['Chrome Tour','Chrome Tour X','Chrome Tour Triple Diamond','Chrome Soft','Supersoft','ERC Soft','Warbird']],
+  ['Srixon', ['Z-Star','Z-Star XV','Z-Star Diamond','Q-Star Tour','AD333','Soft Feel','Distance']],
+  ['Bridgestone', ['Tour B X','Tour B XS','Tour B RX','Tour B RXS','e6','e12 Contact']],
+  ['Wilson', ['Staff Model','Staff Model X','Triad','Duo Soft','Duo Soft+','Ultra Distance']],
+  ['Vice Golf', ['Pro','Pro Plus','Pro Soft','Drive','Tour']],
+  ['Mizuno', ['Pro S','Pro X','RB Tour','RB Tour X']],
+  ['Volvik', ['Vivid','S4','S3','Crystal']],
+  ['Maxfli', ['Tour','Tour X','Tour S']],
+  ['Snell', ['MTB Prime','MTB Black']],
+  ['Pinnacle', ['Rush','Soft']],
+  ['Kirkland Signature', ['Performance Plus']],
+  ['PXG', ['Xtreme','Xtreme Tour']]
+];
+var BALL_SPECIALS = [['Floridabollar','🌴'],['Blandar från Out Of Bounds','🔎'],['Rangebollar','🏌️']];
+var BALL_FULL_NAMES = [].concat.apply([], BALL_MODELS.map(function(g){ return g[1].map(function(m){ return g[0] + ' ' + m; }); })).concat(BALL_SPECIALS.map(function(x){ return x[0]; }));
+// Märket i en bollsträng ("Titleist Pro V1" -> "Titleist"), för logga och "Team"-räkning
+function ballBrandOf(v) {
+  var s0 = String(v || '').trim().toLowerCase(); if(!s0) return '';
+  var brands = BALL_MODELS.map(function(g){ return g[0]; }).concat(typeof BALL_BRANDS !== 'undefined' ? BALL_BRANDS : []).concat(['Vice']);
+  brands.sort(function(a, b){ return b.length - a.length; });
+  var hit = brands.find(function(b){ var k = b.toLowerCase(); return s0 === k || s0.indexOf(k + ' ') === 0; });
+  if(!hit) return '';
+  return hit === 'Vice' ? 'Vice Golf' : hit;
+}
+function openBallPicker() {
+  syncBagOtherFields();
+  var cur = (_editingBag && _editingBag.ball) || '';
+  var chip = function(val, label){ var on = cur.toLowerCase() === val.toLowerCase();
+    return '<button type="button" class="ballp-chip' + (on ? ' on' : '') + '" onclick="pickBall(\'' + esc(val).replace(/'/g, '&#39;') + '\')">' + label + '</button>'; };
+  var h = '<h3><i class="ti ti-circle" style="color:#0F6E56"></i> Välj golfboll</h3>' +
+    '<div class="ballp-grp"><div class="ballp-hd">Annat</div><div class="ballp-row">' + BALL_SPECIALS.map(function(x){ return chip(x[0], x[1] + ' ' + esc(x[0])); }).join('') + '</div></div>' +
+    BALL_MODELS.map(function(g){ return '<div class="ballp-grp"><div class="ballp-hd">' + (function(){ try { return brandLogoTag(g[0], 16); } catch(e) { return ''; } })() + esc(g[0]) + '</div><div class="ballp-row">' +
+      g[1].map(function(m){ return chip(g[0] + ' ' + m, esc(m)); }).join('') + '</div></div>'; }).join('') +
+    '<div class="ballp-grp"><div class="ballp-hd">Fritext</div><div class="row" style="gap:6px"><input id="ballp-free" type="text" placeholder="T.ex. Titleist Pro V1 (gul) eller annat" value="' + esc(BALL_FULL_NAMES.indexOf(cur) < 0 ? cur : '') + '" style="margin:0;flex:1">' +
+      '<button type="button" class="btn btn-sm btn-primary" onclick="pickBall(document.getElementById(\'ballp-free\').value)">Använd</button></div></div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" onclick="renderBagModal()">Tillbaka</button></div>';
+  showModal(h, true, true);
+}
+function pickBall(v) {
+  if(!_editingBag) return;
+  _editingBag.ball = String(v || '').trim();
+  renderBagModal();
+}
+
 function bagDatalists() {
   var x = customLogoBrands();
   var L = function(list){ return x.length ? list.concat(x) : list; };
   return buildDatalist('dl-club-brands', L(CLUB_BRANDS))+buildDatalist('dl-putter-brands', L(PUTTER_BRANDS))+
-    buildDatalist('dl-ball-brands', L(BALL_BRANDS))+buildDatalist('dl-shaft-brands', L(SHAFT_BRANDS))+
+    buildDatalist('dl-ball-brands', BALL_FULL_NAMES.concat(L(BALL_BRANDS).filter(function(b){ return !BALL_MODELS.some(function(g){ return g[0] === b; }); })))+buildDatalist('dl-shaft-brands', L(SHAFT_BRANDS))+
     buildDatalist('dl-grip-brands', L(GRIP_BRANDS))+buildDatalist('dl-bag-brands', L(BAG_BRANDS))+
     buildDatalist('dl-shoe-brands', L(SHOE_BRANDS))+buildDatalist('dl-clothing-brands', L(CLOTHING_BRANDS))+
     buildDatalist('dl-gps-brands', L(GPS_BRANDS))+buildDatalist('dl-rangefinder-brands', L(RANGEFINDER_BRANDS))+
@@ -16863,7 +16917,7 @@ var _bagClubDraft = null; // klubban som just nu läggs till/redigeras, eller nu
 function computeDominantBrand(bag) {
   var counts = {};
   (bag.clubs||[]).forEach(function(c){ if(c.maker) counts[c.maker] = (counts[c.maker]||0)+1; });
-  if(bag.ball) counts[bag.ball] = (counts[bag.ball]||0)+1;
+  var _bb = ballBrandOf(bag.ball); if(_bb) counts[_bb] = (counts[_bb]||0)+1; // release 563: bara märket räknas (inte "Floridabollar")
   var best = null, bestCount = 0;
   Object.keys(counts).forEach(function(k){ if(counts[k]>bestCount){ best=k; bestCount=counts[k]; } });
   return best;
@@ -16935,7 +16989,7 @@ function buildBagDisplayHTML(p, tourUser) {
     var irons = clubs.filter(function(c){ return c.type==='Järn'; });
     var putter = clubs.find(function(c){ return c.type==='Putter'; });
     var highlights = [];
-    if(bag.ball) highlights.push({ icon:'⚪', label:'Boll', val: brandLogoTag(bag.ball)+esc(bag.ball) });
+    if(bag.ball) highlights.push({ icon:'⚪', label:'Boll', val: brandLogoTag(ballBrandOf(bag.ball) || bag.ball)+esc(bag.ball) });
     if(driver) highlights.push({ icon:'🏌️', label:'Driver', val: brandLogoTag(driver.maker)+(esc(((driver.maker||'')+' '+(driver.model||'')).trim())||'–'),
       sub: driver.shaftModel ? esc(driver.shaftModel)+(driver.shaftFlex?' '+esc(driver.shaftFlex):'') : '' });
     if(irons.length) highlights.push({ icon:'🏌️', label: irons.length>1?'Järnset':'Järn',
@@ -17055,7 +17109,8 @@ function renderBagModal() {
   h += '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:10px;border-top:1px solid var(--border);padding-top:14px">Favoritmärke</div>';
   h += '<div class="field"><label>"Team..." (visas som rubrik på profilen)</label><input id="bag-favoritebrand" value="'+esc(b.favoriteBrand)+'" list="dl-all-brands" autocomplete="off" placeholder="T.ex. Titleist"></div>';
   h += '<div style="font-size:13px;font-weight:600;color:var(--text);margin:16px 0 10px">Övrig utrustning</div>';
-  h += '<div class="field"><label>Golfboll</label><input id="bag-ball" value="'+esc(b.ball)+'" list="dl-ball-brands" autocomplete="off"></div>';
+  h += '<div class="field"><label>Golfboll</label><div class="row" style="gap:6px;align-items:stretch"><input id="bag-ball" value="'+esc(b.ball)+'" list="dl-ball-brands" autocomplete="off" placeholder="Välj i listan eller skriv fritt" style="margin:0;flex:1;min-width:0">'+
+    '<button type="button" class="btn btn-sm" style="white-space:nowrap" onclick="openBallPicker()"><i class="ti ti-list"></i> Välj boll</button></div></div>';
   h += '<div class="field"><label>Handske</label><input id="bag-glove" value="'+esc(b.glove)+'"></div>';
   h += '<div class="field"><label>Puttergrepp</label><input id="bag-puttergrip" value="'+esc(b.putterGrip)+'" list="dl-grip-brands" autocomplete="off"></div>';
   h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">'+
@@ -17247,7 +17302,7 @@ function computeTourBagStats(t) {
         if(dist) driverDistances.push({ hcp: p.hcp||0, dist: dist });
       }
     });
-    if(bag.ball) { balls.push(bag.ball); brandVotes.push(bag.ball); }
+    if(bag.ball) { balls.push(bag.ball); var _bb2 = ballBrandOf(bag.ball); if(_bb2) brandVotes.push(_bb2); }
   });
 
   var nameKey = function(c){ return ((c.maker||'')+' '+(c.model||'')).trim(); };
@@ -26930,6 +26985,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '7 december 2026 (563)',
+    items: [
+      { type: 'new', text: 'What\'s in the Bag: välj golfboll med knappen "Välj boll" – alla modeller från Titleist, TaylorMade, Callaway, Srixon, Bridgestone, Wilson, Vice, Mizuno, Volvik, Maxfli, Snell, Pinnacle, Kirkland och PXG, plus Floridabollar, Blandar från Out Of Bounds och Rangebollar. Fritext går fortfarande bra, och modellerna föreslås också när man skriver.' },
+      { type: 'improved', text: 'Bollens märkeslogga visas även när man valt en modell (t.ex. "Titleist Pro V1"), och bara märket räknas när appen räknar ut "Team …" och märkesstatistiken.' },
+    ]
+  },
   {
     date: '7 december 2026 (562)',
     items: [
