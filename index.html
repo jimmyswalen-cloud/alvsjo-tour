@@ -16880,30 +16880,105 @@ function ballBrandOf(v) {
   if(!hit) return '';
   return hit === 'Vice' ? 'Vice Golf' : hit;
 }
-function openBallPicker() {
-  syncBagOtherFields();
-  var cur = (_editingBag && _editingBag.ball) || '';
+// Release 564: gemensam väljare för boll och handske (märke -> modell, specialval och fritext)
+var GLOVE_MODELS = [
+  ['FootJoy', ['StaSof','Pure Touch','WeatherSof','GTxtreme','HyperFLX','Spectrum','RainGrip']],
+  ['Titleist', ['Players','Players Flex','Perma-Soft']],
+  ['TaylorMade', ['Tour Preferred','Stratus Tech','Stratus Soft','Tour Response']],
+  ['Callaway', ['Tour Authentic','Weather Spann','Dawn Patrol','Opti Color','Syntech']],
+  ['Mizuno', ['Elite','Comp','Tour','RainFit']],
+  ['Srixon', ['Premium Cabretta','All Weather']],
+  ['Wilson', ['Staff Model','Grip Plus','Feel Plus']],
+  ['PING', ['Tour','Sport']],
+  ['Cobra', ['Pur Tour']],
+  ['Under Armour', ['Iso-Chill','Medal','Spieth Tour']],
+  ['Bionic', ['StableGrip','RelaxGrip']],
+  ['G/FORE', ['Collection Golf Glove']],
+  ['Vice', ['Pure','Duro']],
+  ['Golfvante', ['STANDARD','xTHIN','xPALM','xMARK']],
+  ['Nike', ['Dura Feel','Tour Classic']],
+  ['PXG', ['Players','Tour']],
+  ['Zero Friction', ['Compression Fit']]
+];
+var GLOVE_SPECIALS = [['Ingen handske','✋']];
+var GLOVE_FULL_NAMES = [].concat.apply([], GLOVE_MODELS.map(function(g){ return g[1].map(function(m){ return g[0] + ' ' + m; }); })).concat(GLOVE_SPECIALS.map(function(x){ return x[0]; }));
+
+// Release 565: grepp – klubbgrepp och puttergrepp hålls isär (märke, modell, storlek, utförande)
+var CLUB_GRIP_MODELS = [
+  ['Golf Pride', ['Tour Velvet','MCC','MCC Plus4','MCC Align','Z-Grip','Z-Grip Cord','Tour Velvet Cord','Tour Wrap','CP2 Pro','CP2 Wrap','Tour Velvet 360']],
+  ['Lamkin', ['Crossline','Crossline Cord','UTx','Sonar','Sonar Tour','ST+2 Hybrid','Genesis','Deep Etched']],
+  ['Winn', ['Dri-Tac','Dri-Tac LT','Dri-Tac X','Excel','AVS','Wrap','NTP']],
+  ['SuperStroke', ['Crossline 2.0','REVL Comfort','REVL Player','REVL Element','S-Tech','S-Tech Cord']],
+  ['IOMIC', ['Sticky 2.3','Sticky 1.8','X-Evolution','X-Grip','Absolute']],
+  ['PURE Grips', ['DTX','Pro','Wrap']],
+  ['JumboMax', ['JMX Ultralite','Tour Series','Zen Lite']],
+  ['Karma', ['Velvet','Jumbo','Black Velvet']],
+  ['CHAMPKEY', ['Premium','Traction-X']],
+  ['Star Grip', ['Sidewinder','Classic']],
+  ['Tacki-Mac', ['Arthritic','Itomic']],
+  ['Grip Master', ['Roo','Kidd']]
+];
+var PUTTER_GRIP_MODELS = [
+  ['SuperStroke', ['Zenergy Pistol','Zenergy Tour','Zenergy Flatso','Zenergy Claw','Pistol GT','Traxion Tour']],
+  ['Golf Pride', ['Pro Only Red Star','Pro Only Green Star','Pro Only Blue Star','Tour SNSR','Tour SNSR Contour']],
+  ['PING', ['PP58','PP58 Midsize','PP60','PP62']],
+  ['Odyssey', ['Pistol','Oversize','DFX']],
+  ['Scotty Cameron', ['Pistolero','Matador','Pistolini']],
+  ['Lamkin', ['Deep Etched','Sink Fit']],
+  ['Winn', ['Excel Pistol','Pro X']],
+  ['Flat Cat', ['Standard','Slim','Big Boy']],
+  ['Garsen', ['Quad Tour','Max','Ultimate']],
+  ['L.A.B. Golf', ['Press Pistol','Press II']],
+  ['JumboMax', ['JumboFlat']],
+  ['Bettinardi', ['Lamkin SINK Fit']]
+];
+var GRIP_SIZES = ['Undersize','Standard','Midsize','Jumbo / Oversize'];
+var GRIP_TEXTURES = ['Rubber','Cord','Half Cord','Wrap','Soft / Tacky'];
+var gripFull = function(list){ return [].concat.apply([], list.map(function(g){ return g[1].map(function(m){ return g[0] + ' ' + m; }); })); };
+var CLUB_GRIP_FULL = gripFull(CLUB_GRIP_MODELS), PUTTER_GRIP_FULL = gripFull(PUTTER_GRIP_MODELS);
+var GEAR_PICKERS = {
+  ball: { field: 'ball', title: 'Välj golfboll', icon: 'ti-circle', models: function(){ return BALL_MODELS; }, specials: function(){ return BALL_SPECIALS; }, full: function(){ return BALL_FULL_NAMES; }, ph: 'T.ex. Titleist Pro V1 (gul) eller annat' },
+  putterGrip: { field: 'putterGrip', title: 'Välj puttergrepp', icon: 'ti-grip-horizontal', models: function(){ return PUTTER_GRIP_MODELS; }, specials: function(){ return []; }, full: function(){ return PUTTER_GRIP_FULL; }, ph: 'T.ex. SuperStroke Zenergy Pistol 2.0' },
+  clubGrip: { club: true, field: 'gripModel', title: 'Välj grepp', icon: 'ti-grip-horizontal', models: function(){ return CLUB_GRIP_MODELS; }, specials: function(){ return []; }, full: function(){ return CLUB_GRIP_FULL; }, ph: 'T.ex. Golf Pride MCC Plus4 Midsize' },
+  clubPutterGrip: { club: true, field: 'gripModel', title: 'Välj puttergrepp', icon: 'ti-grip-horizontal', models: function(){ return PUTTER_GRIP_MODELS; }, specials: function(){ return []; }, full: function(){ return PUTTER_GRIP_FULL; }, ph: 'T.ex. SuperStroke Zenergy Pistol' },
+  glove: { field: 'glove', title: 'Välj golfhandske', icon: 'ti-hand-stop', models: function(){ return GLOVE_MODELS; }, specials: function(){ return GLOVE_SPECIALS; }, full: function(){ return GLOVE_FULL_NAMES; }, ph: 'T.ex. FootJoy StaSof (vänster, ML)' }
+};
+function openGearPicker(kind) {
+  var P = GEAR_PICKERS[kind]; if(!P) return;
+  if(P.club) syncBagClubDraft(); else syncBagOtherFields();
+  var tgt = P.club ? _bagClubDraft : _editingBag;
+  var cur = (tgt && tgt[P.field]) || '';
   var chip = function(val, label){ var on = cur.toLowerCase() === val.toLowerCase();
-    return '<button type="button" class="ballp-chip' + (on ? ' on' : '') + '" onclick="pickBall(\'' + esc(val).replace(/'/g, '&#39;') + '\')">' + label + '</button>'; };
-  var h = '<h3><i class="ti ti-circle" style="color:#0F6E56"></i> Välj golfboll</h3>' +
-    '<div class="ballp-grp"><div class="ballp-hd">Annat</div><div class="ballp-row">' + BALL_SPECIALS.map(function(x){ return chip(x[0], x[1] + ' ' + esc(x[0])); }).join('') + '</div></div>' +
-    BALL_MODELS.map(function(g){ return '<div class="ballp-grp"><div class="ballp-hd">' + (function(){ try { return brandLogoTag(g[0], 16); } catch(e) { return ''; } })() + esc(g[0]) + '</div><div class="ballp-row">' +
+    return '<button type="button" class="ballp-chip' + (on ? ' on' : '') + '" onclick="pickGear(\'' + kind + '\',this.dataset.v)" data-v="' + esc(val) + '">' + label + '</button>'; };
+  var h = '<h3><i class="ti ' + P.icon + '" style="color:#0F6E56"></i> ' + P.title + '</h3>' +
+    (P.specials().length ? '<div class="ballp-grp"><div class="ballp-hd">Annat</div><div class="ballp-row">' + P.specials().map(function(x){ return chip(x[0], x[1] + ' ' + esc(x[0])); }).join('') + '</div></div>' : '') +
+    P.models().map(function(g){ return '<div class="ballp-grp"><div class="ballp-hd">' + (function(){ try { return brandLogoTag(g[0], 16); } catch(e) { return ''; } })() + esc(g[0]) + '</div><div class="ballp-row">' +
       g[1].map(function(m){ return chip(g[0] + ' ' + m, esc(m)); }).join('') + '</div></div>'; }).join('') +
-    '<div class="ballp-grp"><div class="ballp-hd">Fritext</div><div class="row" style="gap:6px"><input id="ballp-free" type="text" placeholder="T.ex. Titleist Pro V1 (gul) eller annat" value="' + esc(BALL_FULL_NAMES.indexOf(cur) < 0 ? cur : '') + '" style="margin:0;flex:1">' +
-      '<button type="button" class="btn btn-sm btn-primary" onclick="pickBall(document.getElementById(\'ballp-free\').value)">Använd</button></div></div>' +
-    '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" onclick="renderBagModal()">Tillbaka</button></div>';
+    '<div class="ballp-grp"><div class="ballp-hd">Fritext</div><div class="row" style="gap:6px"><input id="gearp-free" type="text" placeholder="' + esc(P.ph) + '" value="' + esc(P.full().indexOf(cur) < 0 ? cur : '') + '" style="margin:0;flex:1;min-width:0">' +
+      '<button type="button" class="btn btn-sm btn-primary" onclick="pickGear(\'' + kind + '\',document.getElementById(\'gearp-free\').value)">Använd</button></div></div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" onclick="' + (P.club ? 'renderBagClubForm()' : 'renderBagModal()') + '">Tillbaka</button></div>';
   showModal(h, true, true);
 }
-function pickBall(v) {
-  if(!_editingBag) return;
-  _editingBag.ball = String(v || '').trim();
-  renderBagModal();
+function pickGear(kind, v) {
+  var P = GEAR_PICKERS[kind]; if(!P) return;
+  var tgt = P.club ? _bagClubDraft : _editingBag; if(!tgt) return;
+  tgt[P.field] = String(v || '').trim();
+  if(P.club) renderBagClubForm(); else renderBagModal();
 }
+// Läser av klubbformuläret till utkastet (så att inget försvinner när väljaren öppnas)
+function syncBagClubDraft() {
+  var d = _bagClubDraft; if(!d) return;
+  var m = { type:'bc-type', maker:'bc-maker', model:'bc-model', loft:'bc-loft', shaftModel:'bc-shaftmodel', shaftFlex:'bc-shaftflex', shaftLength:'bc-shaftlength', lie:'bc-lie', gripModel:'bc-gripmodel', gripSize:'bc-gripsize', gripTexture:'bc-griptex', gripWraps:'bc-gripwraps', carry:'bc-carry', total:'bc-total' };
+  Object.keys(m).forEach(function(k){ var el = document.getElementById(m[k]); if(el) d[k] = el.value.trim(); });
+}
+function openBallPicker() { openGearPicker('ball'); }
+function pickBall(v) { pickGear('ball', v); }
 
 function bagDatalists() {
   var x = customLogoBrands();
   var L = function(list){ return x.length ? list.concat(x) : list; };
   return buildDatalist('dl-club-brands', L(CLUB_BRANDS))+buildDatalist('dl-putter-brands', L(PUTTER_BRANDS))+
+    buildDatalist('dl-glove-models', GLOVE_FULL_NAMES)+buildDatalist('dl-club-grips', CLUB_GRIP_FULL)+buildDatalist('dl-putter-grips', PUTTER_GRIP_FULL)+
     buildDatalist('dl-ball-brands', BALL_FULL_NAMES.concat(L(BALL_BRANDS).filter(function(b){ return !BALL_MODELS.some(function(g){ return g[0] === b; }); })))+buildDatalist('dl-shaft-brands', L(SHAFT_BRANDS))+
     buildDatalist('dl-grip-brands', L(GRIP_BRANDS))+buildDatalist('dl-bag-brands', L(BAG_BRANDS))+
     buildDatalist('dl-shoe-brands', L(SHOE_BRANDS))+buildDatalist('dl-clothing-brands', L(CLOTHING_BRANDS))+
@@ -17111,8 +17186,10 @@ function renderBagModal() {
   h += '<div style="font-size:13px;font-weight:600;color:var(--text);margin:16px 0 10px">Övrig utrustning</div>';
   h += '<div class="field"><label>Golfboll</label><div class="row" style="gap:6px;align-items:stretch"><input id="bag-ball" value="'+esc(b.ball)+'" list="dl-ball-brands" autocomplete="off" placeholder="Välj i listan eller skriv fritt" style="margin:0;flex:1;min-width:0">'+
     '<button type="button" class="btn btn-sm" style="white-space:nowrap" onclick="openBallPicker()"><i class="ti ti-list"></i> Välj boll</button></div></div>';
-  h += '<div class="field"><label>Handske</label><input id="bag-glove" value="'+esc(b.glove)+'"></div>';
-  h += '<div class="field"><label>Puttergrepp</label><input id="bag-puttergrip" value="'+esc(b.putterGrip)+'" list="dl-grip-brands" autocomplete="off"></div>';
+  h += '<div class="field"><label>Handske</label><div class="row" style="gap:6px;align-items:stretch"><input id="bag-glove" value="'+esc(b.glove)+'" list="dl-glove-models" autocomplete="off" placeholder="Välj i listan eller skriv fritt" style="margin:0;flex:1;min-width:0">'+
+    '<button type="button" class="btn btn-sm" style="white-space:nowrap" onclick="openGearPicker(\'glove\')"><i class="ti ti-list"></i> Välj handske</button></div></div>';
+  h += '<div class="field"><label>Puttergrepp</label><div class="row" style="gap:6px;align-items:stretch"><input id="bag-puttergrip" value="'+esc(b.putterGrip)+'" list="dl-putter-grips" autocomplete="off" placeholder="Välj i listan eller skriv fritt" style="margin:0;flex:1;min-width:0">'+
+    '<button type="button" class="btn btn-sm" style="white-space:nowrap" onclick="openGearPicker(\'putterGrip\')"><i class="ti ti-list"></i> Välj grepp</button></div></div>';
   h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">'+
     '<div class="field"><label>Bag</label><input id="bag-bagbrand" value="'+esc(b.bagBrand)+'" list="dl-bag-brands" autocomplete="off"></div>'+
     '<div class="field"><label>Skor</label><input id="bag-shoes" value="'+esc(b.shoes)+'" list="dl-shoe-brands" autocomplete="off"></div>'+
@@ -17181,6 +17258,9 @@ function onBagClubTypeChange() {
   var makerInp = document.getElementById('bc-maker');
   if(!typeSel || !makerInp) return;
   makerInp.setAttribute('list', typeSel.value==='Putter' ? 'dl-putter-brands' : 'dl-club-brands');
+  // Release 565: greppfältet byter mellan klubbgrepp och puttergrepp
+  var wasPut = !!document.querySelector('#bc-gripmodel[list="dl-putter-grips"]');
+  if((typeSel.value === 'Putter') !== wasPut) { syncBagClubDraft(); renderBagClubForm(); }
 }
 
 function renderBagClubForm() {
@@ -17202,9 +17282,12 @@ function renderBagClubForm() {
   '</div>';
   h += '<div class="field"><label>Lie-vinkel</label><input id="bc-lie" value="'+esc(d.lie)+'" placeholder="t.ex. 60°"></div>';
   h += '<div style="font-size:12px;font-weight:600;color:var(--text-2);margin:12px 0 6px">Grepp</div>';
+  var isPut = d.type === 'Putter', selOpts = function(list, cur){ var o = '<option value="">–</option>' + list.map(function(x){ return '<option' + (x === cur ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); if(cur && list.indexOf(cur) < 0) o += '<option selected>' + esc(cur) + '</option>'; return o; };
+  h += '<div class="field"><label>' + (isPut ? 'Puttergrepp' : 'Märke och modell') + '</label><div class="row" style="gap:6px;align-items:stretch"><input id="bc-gripmodel" value="'+esc(d.gripModel)+'" list="' + (isPut ? 'dl-putter-grips' : 'dl-club-grips') + '" autocomplete="off" placeholder="Välj i listan eller skriv fritt" style="margin:0;flex:1;min-width:0">'+
+    '<button type="button" class="btn btn-sm" style="white-space:nowrap" onclick="openGearPicker(\'' + (isPut ? 'clubPutterGrip' : 'clubGrip') + '\')"><i class="ti ti-list"></i> Välj grepp</button></div></div>';
   h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">'+
-    '<div class="field"><label>Modell</label><input id="bc-gripmodel" value="'+esc(d.gripModel)+'" list="dl-grip-brands" autocomplete="off"></div>'+
-    '<div class="field"><label>Storlek</label><input id="bc-gripsize" value="'+esc(d.gripSize)+'" placeholder="t.ex. Standard"></div>'+
+    '<div class="field"><label>Storlek</label><select id="bc-gripsize">'+selOpts(GRIP_SIZES, d.gripSize||'')+'</select></div>'+
+    '<div class="field"><label>Utförande</label><select id="bc-griptex">'+selOpts(GRIP_TEXTURES, d.gripTexture||'')+'</select></div>'+
     '<div class="field"><label>Lager tejp</label><input id="bc-gripwraps" type="number" min="0" value="'+esc(d.gripWraps)+'"></div>'+
   '</div>';
   h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px">'+
@@ -17230,7 +17313,7 @@ function saveBagClubForm() {
   var club = {
     type: get('bc-type'), maker: get('bc-maker'), model: get('bc-model'), loft: get('bc-loft'),
     shaftModel: get('bc-shaftmodel'), shaftFlex: get('bc-shaftflex'), shaftLength: get('bc-shaftlength'),
-    lie: get('bc-lie'), gripModel: get('bc-gripmodel'), gripSize: get('bc-gripsize'), gripWraps: get('bc-gripwraps'),
+    lie: get('bc-lie'), gripModel: get('bc-gripmodel'), gripSize: get('bc-gripsize'), gripTexture: get('bc-griptex'), gripWraps: get('bc-gripwraps'),
     carry: get('bc-carry'), total: get('bc-total')
   };
   if(!club.maker && !club.model) { alert('Ange minst tillverkare eller modell.'); return; }
@@ -26985,6 +27068,19 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '7 december 2026 (565)',
+    items: [
+      { type: 'new', text: 'What\'s in the Bag: grepp går att välja ur listor – klubbgrepp (Golf Pride, Lamkin, Winn, SuperStroke, IOMIC m.fl.) och puttergrepp (SuperStroke, Golf Pride, PING, Odyssey, Scotty Cameron, Flat Cat, Garsen, L.A.B. Golf m.fl.) hålls isär. På varje klubba finns knappen "Välj grepp" (puttergrepp om klubban är en putter), och puttergreppet i bagen har en egen väljare.' },
+      { type: 'new', text: 'Greppets storlek (Undersize, Standard, Midsize, Jumbo / Oversize) och nytt fält för utförande (Rubber, Cord, Half Cord, Wrap, Soft / Tacky) väljs i listor. Fritext fungerar fortfarande för modellen.' },
+    ]
+  },
+  {
+    date: '7 december 2026 (564)',
+    items: [
+      { type: 'new', text: 'What\'s in the Bag: välj golfhandske med knappen "Välj handske" – FootJoy, Titleist, TaylorMade, Callaway, Mizuno, Srixon, Wilson, PING, Cobra, Under Armour, Bionic, G/FORE, Vice, svenska Golfvante, Nike, PXG och Zero Friction, plus "Ingen handske" och fritext. Modellerna föreslås också när man skriver.' },
+    ]
+  },
   {
     date: '7 december 2026 (563)',
     items: [
