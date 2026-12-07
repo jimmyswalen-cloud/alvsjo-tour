@@ -12015,8 +12015,9 @@ function feedPhotoPostHTML(it, avatar, likeCount, iLiked) {
       avatar+
       '<div style="flex:1;min-width:0">'+
         '<div style="font-size:14px;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(it.playerName)+'</div>'+
-        '<div style="font-size:11px;color:var(--text-3);margin-top:1px">'+(it._pinned?'<span style="color:#B45309;font-weight:700"><i class="ti ti-pin"></i> Fäst</span> · ':'')+subtitleName+(subtitleName?' · ':'')+formatRelativeTime(it.createdAt)+'</div>'+
+        '<div style="font-size:11px;color:var(--text-3);margin-top:1px">'+(it._pinned?'<span style="color:#B45309;font-weight:700"><i class="ti ti-pin"></i> Fäst</span> · ':'')+subtitleName+(subtitleName?' · ':'')+formatRelativeTime(it.createdAt)+feedEditedTag(it)+'</div>'+
       '</div>'+
+      feedEditButtonHTML(it, 16)+
       (canDeleteFeedItem(it) ? '<button onclick="deleteActivityFeedItem(\''+it._id+'\')" title="Radera inlägget" style="background:none;border:none;cursor:pointer;padding:6px 2px;color:var(--text-3);flex-shrink:0"><i class="ti ti-trash" style="font-size:16px"></i></button>' : '')+
     '</div>'+
     // Bilden kant i kant (kortets sidomarginal är 16 px)
@@ -12142,13 +12143,14 @@ function renderHomeActivityFeed(items) {
       avatar+
       '<div style="flex:1;min-width:0">'+
         '<div style="font-size:13px;color:var(--text)">'+lineHtml+'</div>'+
-        '<div style="font-size:11px;color:var(--text-3);margin-top:2px">'+(it._pinned?'<span style="color:#B45309;font-weight:700"><i class="ti ti-pin"></i> Fäst</span> · ':'')+subtitleName+(subtitleName?' · ':'')+formatRelativeTime(it.createdAt)+'</div>'+
+        '<div style="font-size:11px;color:var(--text-3);margin-top:2px">'+(it._pinned?'<span style="color:#B45309;font-weight:700"><i class="ti ti-pin"></i> Fäst</span> · ':'')+subtitleName+(subtitleName?' · ':'')+formatRelativeTime(it.createdAt)+feedEditedTag(it)+'</div>'+
         extraBanner+
       '</div>'+
       '<div style="display:flex;flex-direction:column;align-items:center;gap:2px;flex-shrink:0">'+
         '<button onclick="toggleActivityFeedLike(\''+it._id+'\')" style="background:none;border:none;cursor:pointer;padding:6px;color:'+(iLiked?'#1D9E75':'var(--text-3)')+'" title="Gilla"><i class="ti '+(iLiked?'ti-thumb-up-filled':'ti-thumb-up')+'" style="font-size:18px"></i></button>'+
         (likeCount>0 ? '<button onclick="showFeedLikers(\''+it._id+'\')" style="background:none;border:none;cursor:pointer;padding:2px 4px;font-size:11px;color:var(--text-3);text-decoration:underline">'+likeCount+'</button>' : '')+
       '</div>'+
+      feedEditButtonHTML(it, 15)+
       (canDeleteFeedItem(it) ? '<button onclick="deleteActivityFeedItem(\''+it._id+'\')" title="Radera inlägget" style="background:none;border:none;cursor:pointer;padding:6px 2px;color:var(--text-3);flex-shrink:0"><i class="ti ti-trash" style="font-size:15px"></i></button>' : '')+
     '</div>';
   }).join('');
@@ -12365,6 +12367,72 @@ function deleteActivityFeedItem(docId) {
   ACTIVITY_FEED_COL.doc(docId).delete().catch(function(err){
     console.error('Kunde inte radera feed-inlägget', err);
     alert('Kunde inte radera inlägget. Kontrollera internetanslutningen och försök igen.');
+  });
+}
+
+// ── REDIGERA INLÄGG PÅ VÄGGEN (release 566) ────────────────────────────────
+// Den som skrivit ett inlägg på väggen (wallpost) kan redigera texten i efterhand.
+// Admin (även klubbhus-admin) kan redigera alla inlägg med text som någon skrivit:
+// väggposter och bildtexter på bilder delade från tävlingschatten (chatpost).
+// Automatiska inlägg (birdies, vinnare, säsongsmästare m.m.) har ingen egen text
+// och kan inte redigeras. Ändringen sparas i text + caption och märks med
+// editedAt/editedBy, så att inlägget visar "redigerad" i undertexten. Det ändrar
+// inte createdAt, så inlägget behåller sin plats i flödet och skickar inga nya
+// pushnotiser (molnfunktionen reagerar bara på nya inlägg och nya gillningar).
+function canEditFeedItem(it) {
+  if(!it || !currentUser) return false;
+  if(it.category === 'wallpost') return isAdmin() || it.playerUsername === currentUser.username;
+  if(it.category === 'chatpost') return isAdmin();
+  return false;
+}
+function feedEditButtonHTML(it, size) {
+  if(!canEditFeedItem(it)) return '';
+  return '<button onclick="openEditFeedItem(\''+it._id+'\')" title="Redigera inlägget" style="background:none;border:none;cursor:pointer;padding:6px 2px;color:var(--text-3);flex-shrink:0"><i class="ti ti-pencil" style="font-size:'+(size||15)+'px"></i></button>';
+}
+function feedEditedTag(it) {
+  if(!it || !it.editedAt) return '';
+  var by = it.editedBy && it.editedBy !== it.playerUsername ? (' av ' + (it.editedByName || 'admin')) : '';
+  var when = new Date(it.editedAt).toLocaleString('sv-SE', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
+  return ' · <span title="Redigerad ' + esc(when) + esc(by) + '">redigerad' + esc(by) + '</span>';
+}
+function openEditFeedItem(docId) {
+  var it = (_homeFeedItems||[]).find(function(x){ return x && x._id === docId; });
+  if(!canEditFeedItem(it)) return;
+  var cur = it.category === 'wallpost' ? (it.text != null ? it.text : (it.caption || '')) : (it.caption || '');
+  var own = it.playerUsername === currentUser.username;
+  var h = '<h3><i class="ti ti-pencil"></i> Redigera inlägg</h3>';
+  if(!own) h += '<p style="font-size:12px;color:var(--text-3);margin:-4px 0 10px">Du redigerar <b>' + esc(it.playerName || it.playerUsername || '') + '</b>s inlägg som admin. Inlägget märks som redigerat av dig.</p>';
+  if(it.img) h += '<img src="' + esc(it.img) + '" alt="" style="max-width:120px;max-height:120px;border-radius:8px;display:block;margin-bottom:10px;border:1px solid var(--border)">';
+  h += '<textarea id="feed-edit-text" rows="5" maxlength="' + WALL_POST_MAX + '" oninput="document.getElementById(\'feed-edit-count\').textContent=this.value.length+\'/' + WALL_POST_MAX + '\'" ' +
+       'placeholder="' + (it.img ? 'Bildtext (valfritt)' : 'Skriv något…') + '" style="width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius);font-size:16px;font-family:inherit;line-height:1.4;resize:vertical">' + esc(cur) + '</textarea>';
+  h += '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><span id="feed-edit-status" style="font-size:12px;color:var(--danger-text)"></span><span id="feed-edit-count" style="font-size:11px;color:var(--text-3)">' + cur.length + '/' + WALL_POST_MAX + '</span></div>';
+  h += '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">' +
+         '<button class="btn" onclick="closeModal()">Avbryt</button>' +
+         '<button class="btn btn-primary" id="feed-edit-save" onclick="saveEditFeedItem(\'' + docId + '\')"><i class="ti ti-check"></i> Spara</button>' +
+       '</div>';
+  showModal(h);
+  setTimeout(function(){ var ta = document.getElementById('feed-edit-text'); if(ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 50);
+}
+function saveEditFeedItem(docId) {
+  var it = (_homeFeedItems||[]).find(function(x){ return x && x._id === docId; });
+  if(!canEditFeedItem(it)) { closeModal(); return; }
+  var ta = document.getElementById('feed-edit-text'), st = document.getElementById('feed-edit-status'), btn = document.getElementById('feed-edit-save');
+  if(!ta) return;
+  var text = ta.value.trim().slice(0, WALL_POST_MAX);
+  var old = it.category === 'wallpost' ? (it.text != null ? it.text : (it.caption || '')) : (it.caption || '');
+  if(text === String(old).trim()) { closeModal(); return; }
+  if(!text && !it.img) { if(st) st.textContent = 'Inlägget kan inte vara tomt. Radera det i stället om det ska bort.'; return; }
+  if(btn) btn.disabled = true;
+  if(st) { st.style.color = 'var(--text-3)'; st.textContent = 'Sparar…'; }
+  var me = findUser(currentUser.username) || currentUser;
+  var upd = { caption: text, editedAt: Date.now(), editedBy: currentUser.username, editedByName: me.name || me.username };
+  if(it.category === 'wallpost') upd.text = text;
+  ACTIVITY_FEED_COL.doc(docId).update(upd).then(function(){
+    closeModal();
+  }).catch(function(err){
+    console.error('Kunde inte spara ändringen', err);
+    if(btn) btn.disabled = false;
+    if(st) { st.style.color = 'var(--danger-text)'; st.textContent = 'Kunde inte spara. Kontrollera anslutningen och försök igen.'; }
   });
 }
 
@@ -27068,6 +27136,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '7 december 2026 (566)',
+    items: [
+      { type: 'new', text: 'Redigera inlägg på väggen: den som skrivit ett inlägg kan ändra texten i efterhand via pennan bredvid papperskorgen. Admin kan redigera alla inlägg med text, även bildtexter på bilder från tävlingschatten.' },
+      { type: 'new', text: 'Redigerade inlägg märks med "redigerad" i undertexten (och "redigerad av …" när admin ändrat någon annans inlägg). Inlägget behåller sin plats i flödet och det skickas inga nya notiser.' },
+    ]
+  },
   {
     date: '7 december 2026 (565)',
     items: [
