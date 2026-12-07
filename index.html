@@ -405,6 +405,8 @@ html[data-theme="dark"] .wb-card{background:linear-gradient(135deg,#33290F,var(-
 .wb-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .wb-bagimg{width:62px;height:80px;border-radius:10px;background-size:cover;background-position:center;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.15)}
 .wb-face{width:56px;height:56px;border-radius:50%;object-fit:cover;flex-shrink:0}
+.wb-friend{margin-top:8px;display:flex;justify-content:flex-end}
+.wb-friend .btn{white-space:normal;text-align:left}
 .wb-items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
 .wb-items:empty{display:none}
 .wb-it{background:var(--surface2);border-radius:8px;padding:6px 8px;min-width:0}
@@ -19137,6 +19139,7 @@ function subscribeFriends() {
   _fr.user = me;
   _fr.unsubF = FRIENDS_COL.where('users', 'array-contains', me).onSnapshot(function(snap){
     _fr.list = []; snap.forEach(function(d){ var x = d.data(); x.id = d.id; _fr.list.push(x); }); _fr.loaded = true;
+    try { renderBagRatingSlots(); renderHomeWeekBag(); } catch(e) {} // release 561: betygsknappar följer vänstatus
     frOnChange();
   }, function(err){ console.error('friendships', err); });
   _fr.unsubT = DM_COL.where('users', 'array-contains', me).onSnapshot(function(snap){
@@ -19218,6 +19221,17 @@ function brAgo(t) {
   if(!t) return ''; var d = Math.floor((Date.now() - t) / 86400000);
   return d <= 0 ? 'i dag' : d === 1 ? 'i går' : d < 30 ? d + ' dagar sedan' : new Date(t).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
 }
+// Release 561: är man inte vän med bagens ägare visas en knapp för att bli vän (krävs för att betygsätta)
+function brFriendCTA(owner, small) {
+  if(!currentUser || owner === currentUser.username) return '';
+  try { subscribeFriends(); } catch(e) {}
+  var st = 'none'; try { st = frStatusWith(owner); } catch(e) {}
+  if(st === 'friends') return '';
+  var first = brName(owner).split(' ')[0];
+  if(st === 'sent') return '<button class="btn btn-sm" disabled><i class="ti ti-clock"></i> Vänförfrågan skickad – när ' + esc(first) + ' godkänner kan du betygsätta</button>';
+  if(st === 'received') return '<button class="btn btn-sm btn-primary" onclick="frAccept(\'' + esc(owner) + '\')"><i class="ti ti-user-check"></i> Godkänn vänförfrågan – sedan kan du betygsätta</button>';
+  return '<button class="btn btn-sm btn-primary" onclick="frSendRequest(\'' + esc(owner) + '\')"><i class="ti ti-user-plus"></i> Bli vän' + (small ? '' : ' med ' + esc(first)) + ' för att betygsätta</button>';
+}
 function bagRateSlotHTML(owner) { subscribeBagRatings(); return '<div class="bag-rate" data-owner="' + esc(owner) + '">' + bagRateInnerHTML(owner) + '</div>'; }
 function renderBagRatingSlots() {
   document.querySelectorAll('.bag-rate[data-owner]').forEach(function(el){ el.innerHTML = bagRateInnerHTML(el.getAttribute('data-owner')); });
@@ -19237,7 +19251,7 @@ function bagRateInnerHTML(owner) {
   }
   h += '</div>';
   if(canRate) h += '<button type="button" class="btn btn-sm' + (mine ? '' : ' btn-primary') + '" style="margin-top:8px" onclick="openBagRate(\'' + esc(owner) + '\')"><i class="ti ti-star"></i> ' + (mine ? 'Ändra ditt betyg (' + mine.stars + '★)' : 'Betygsätt bagen') + '</button>';
-  else if(me && !isOwner) h += '<div style="font-size:11.5px;color:var(--text-3);margin-top:6px"><i class="ti ti-users"></i> Bara vänner kan betygsätta bagen.</div>';
+  else if(me && !isOwner) h += '<div style="font-size:11.5px;color:var(--text-3);margin-top:6px"><i class="ti ti-users"></i> Bara vänner kan betygsätta bagen.</div><div style="margin-top:6px">' + brFriendCTA(owner) + '</div>';
   var withText = st.list.filter(function(r){ return r.comment; });
   if(withText.length) {
     h += '<div class="br-list">' + withText.slice(0, 3).map(function(r){ return brReviewHTML(r, canDel); }).join('') + '</div>';
@@ -19345,7 +19359,8 @@ function renderHomeWeekBag() {
     '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">' +
       (canRate ? '<button class="btn btn-sm' + (mine ? '' : ' btn-primary') + '" onclick="openBagRate(\'' + esc(u.username) + '\')"><i class="ti ti-star"></i> ' + (mine ? 'Ditt betyg: ' + mine.stars + '★' : 'Betygsätt') + '</button>' : '') +
       '<button class="btn btn-sm" onclick="openBagTop()"><i class="ti ti-trophy"></i> Topplistan</button>' +
-      '<button class="btn btn-sm' + (canRate ? '' : ' btn-primary') + '" onclick="wbOpen(\'' + esc(u.username) + '\')"><i class="ti ti-eye"></i> Se bagen</button></div></div>';
+      '<button class="btn btn-sm' + (me !== u.username ? '' : ' btn-primary') + '" onclick="wbOpen(\'' + esc(u.username) + '\')"><i class="ti ti-eye"></i> Se bagen</button></div>' +
+    (!canRate && me !== u.username ? '<div class="wb-friend">' + brFriendCTA(u.username) + '</div>' : '') + '</div>';
 }
 function wbOpen(username) {
   showUsersView(); showGlobalPlayerProfile(username);
@@ -26898,6 +26913,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '7 december 2026 (561)',
+    items: [
+      { type: 'improved', text: 'Rate my bag: är du inte vän med bagens ägare visas nu knappen "Bli vän … för att betygsätta" på Veckans bag och i bag-rutan på profilen. Har du redan skickat en förfrågan står det att du kan betygsätta när den godkänts, och har du fått en förfrågan kan du godkänna den direkt. Så fort ni är vänner dyker knappen Betygsätt upp.' },
+    ]
+  },
   {
     date: '7 december 2026 (560)',
     items: [
