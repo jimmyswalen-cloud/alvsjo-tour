@@ -2508,7 +2508,7 @@ function cuDeadlineLabel(dl) {
 }
 function cuPush(usernames, title, body) {
   usernames = usernames.filter(Boolean); if(!usernames.length) return;
-  try { PUSH_OUTBOX_COL.add({ kind: 'broadcast', sub: 'callup', toUsers: usernames, title: title, body: body, createdBy: currentUser ? currentUser.username : null, createdAt: Date.now() }).catch(function(){}); } catch(e) {}
+  try { PUSH_OUTBOX_COL.add({ kind: 'broadcast', sub: 'callup', clubhouse: currentClubId(), toUsers: usernames, title: title, body: body, createdBy: currentUser ? currentUser.username : null, createdAt: Date.now() }).catch(function(){}); } catch(e) {}
 }
 // ── Admin: skapa/ändra kallelse ─────────────────────────────────────────────
 var _cuDraft = null;
@@ -20101,8 +20101,8 @@ function sendPushBroadcast() {
   var t = ((document.getElementById('push-bc-title')||{}).value||'').trim();
   var b = ((document.getElementById('push-bc-body')||{}).value||'').trim();
   if(!t) { alert('Skriv en rubrik.'); return; }
-  if(!confirm('Skicka "'+t+'" till alla spelare med notiser på?')) return;
-  PUSH_OUTBOX_COL.add({ kind:'broadcast', toUsers:'all', title:t, body:b, createdBy: currentUser.username, createdAt: Date.now() })
+  if(!confirm('Skicka "'+t+'" till alla spelare i '+((currentClub()||{}).name||'klubbhuset')+' med notiser på?')) return;
+  PUSH_OUTBOX_COL.add({ kind:'broadcast', clubhouse: currentClubId(), toUsers:'all', title:t, body:b, createdBy: currentUser.username, createdAt: Date.now() })
     .then(function(){ showPushToast('Utskick skickat', t); closeModal(); })
     .catch(function(e){ alert('Kunde inte skicka: '+e.message); });
 }
@@ -27136,6 +27136,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '7 december 2026 (567)',
+    items: [
+      { type: 'fixed', text: 'Kallelser och påminnelser skickas nu bara till de spelare som faktiskt kallats. Tidigare kunde notisen gå ut till alla konton i alla klubbhus.' },
+      { type: 'fixed', text: 'Admins utskick till "alla" går nu bara till spelarna i det klubbhus man står i.' },
+    ]
+  },
   {
     date: '7 december 2026 (566)',
     items: [
