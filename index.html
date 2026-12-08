@@ -1373,6 +1373,137 @@ function repairCourseBankImages() {
   }
   next();
 }
+// ── MASSUPPLADDNING AV BANBILDER (release 570) ─────────────────────────────
+// Admin väljer många bildfiler på en gång (jpg, jpeg, png, webp …). Varje fil
+// kopplas automatiskt till en bana utifrån filnamnet: först en fast lista med
+// kända filnamn (BULK_IMG_ALIASES, där en fil kan gå till flera dubblettbanor),
+// sedan en jämförelse av bannamnet utan ord som "GK", "Golfklubb", "Golf Club".
+// Admin kan ändra kopplingen per rad innan uppladdning. Bilderna komprimeras
+// till JPEG (max 1600 px) och sparas med samma funktion som en vanlig banbild.
+// Banor som redan har bild hoppas över om man inte kryssar i "Ersätt befintliga".
+var BULK_IMG_ALIASES = {
+  'a6 golf':['A6 Golf Club'], 'albatross':['Albatross Golf Club'], 'arninge golf':['Arninge Golfklubb'],
+  'björnhult':['Björnhults Golf Club'], 'blixtorp':['Blixtorps Golf AB'], 'boa olofström':['Boa Olofströms Golfklubb'], 'boa':[],
+  'bodens gk':['Bodens Golfklubb'], 'borås gk':['Borås Golfklubb'], 'bråvikens gk':['Bråviken GK'], 'carlscrona gk':['Carlskrona Golf Club'],
+  'delsjö gk':['Delsjö GK','Delsjö Golf Club'], 'eslöv gk':['Eslöv Golf Club'], 'falkenberg gk':['Falkenbergs Golfklubb'],
+  'falun borlänge gk':['Falun-Borlänge Golfklubb'], 'flommens gk':['Flommens GK'], 'fors gk':['Fors Golfklubb'], 'frösåker gk':['Frösåkers Golf Club'],
+  'fullerö gk':['Fullerö Golf Club'], 'glasrikets gk':['Glasrikets Golf Club'], 'glumslövs gk':['Glumslövs GK','Glumsövs Golfklubb'],
+  'gotska gk':['Gotska Golfklubben'], 'gävle gk':['Gävle Golfklubb'], 'göteborgs gk':['Göteborgs Golf Klubb'], 'halmstad gk':['Halmstad Golf Club'],
+  'halmstad norra gk':[], 'halmstad södra gk':[], 'haninge gk':['Haninge Golfklubb - Slottsbanan'], 'harabäckens gk':['Harabäckens Golfklubb'],
+  'helsingborgs gk viken':['Helsingborg Golf Club'], 'hills gk':['Hills Golf Club'], 'hylliekrokens gk':['Hylliekrokens Golf Center'], 'hörlycke gk':['Hörlycke GK'],
+  'jönköpings gk':['Jönköping Golf Club'], 'jönåkers gk':['Jönåker GK'], 'kalmar gk gamla banan':['Kalmar GK','Kalmar Golfklubb'],
+  'karlshamn gk':['Karlshamns Golfklubb'], 'karlstad gk':['Karlstad Golf Course'], 'kiruna gk':['Kiruna Golf Club'], 'kobergs gk':['Koberg Golfklubb'],
+  'kristiandstad gk east':['Kristianstads GK'], 'kristiandstad gk west':['Kristianstad Golf Club i Åhus'], 'kvarnby gk':['Kvarnby GK'],
+  'kårtsa gk':['Kårsta Golf Club'], 'kävlinge gk':['Kävlinge GK'], 'lerjedalens gk':['Lerjedalens GK'], 'leråka gk':['Leråkra Golfklubb'],
+  'linköpings gk':['Linköping Golf Club'], 'ljunghusen gk':['Ljunghusens Golf Club'], 'luleå gk':['Luleå Golfklubb'], 'lunds gk':['Lunds Akademiska GK'],
+  'lydinge gk':['Lydinge GK'], 'mosjö golf country club':['Mosjö Golf Country Club','Örebro City Golf & Country Club Mosjö'],
+  'rya gk':['Rya GK','Rya Golf Club']
+};
+function bulkImgCore(s) {
+  return String(s || '').toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[–—_]/g, '-')
+    .replace(/\b(golfklubben|golfklubb|golf club|golf course|golf center|golf country club|country club|golf klubb|golfbana|gk|gc|golf|ab|i åhus)\b/g, ' ')
+    .replace(/[^a-zåäöéü0-9]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/s$/, '');
+}
+function bulkImgMatch(fileName) {
+  var base = String(fileName || '').replace(/\.[^.]+$/, '').trim().toLowerCase().replace(/\s+/g, ' ');
+  var byName = function(n){ return (courseDb || []).find(function(c){ return c.name.toLowerCase() === n.toLowerCase(); }); };
+  if(Object.prototype.hasOwnProperty.call(BULK_IMG_ALIASES, base)) {
+    return BULK_IMG_ALIASES[base].map(byName).filter(Boolean);
+  }
+  var exact = byName(base); if(exact) return [exact];
+  var core = bulkImgCore(base); if(!core) return [];
+  var hits = (courseDb || []).filter(function(c){ return bulkImgCore(c.name) === core; });
+  if(hits.length) return hits;
+  hits = (courseDb || []).filter(function(c){ var cc = bulkImgCore(c.name); return cc && (cc.indexOf(core) === 0 || core.indexOf(cc) === 0); });
+  return hits.length === 1 ? hits : [];
+}
+var _bulkImg = null;
+function openBulkCourseImages() {
+  if(!isAdmin()) return;
+  _bulkImg = { rows: [], replace: false, busy: false };
+  renderBulkCourseImages();
+}
+function bulkImgPick(input) {
+  var files = Array.prototype.slice.call(input.files || []);
+  _bulkImg.rows = [];
+  var taken = {};
+  files.sort(function(a, b){ return a.name.localeCompare(b.name, 'sv'); }).forEach(function(f){
+    var url = URL.createObjectURL(f), hits = bulkImgMatch(f.name);
+    if(!hits.length) { _bulkImg.rows.push({ file: f, url: url, course: '', auto: false }); return; }
+    hits.forEach(function(c){
+      var dup = taken[c.id]; taken[c.id] = true;
+      _bulkImg.rows.push({ file: f, url: url, course: dup ? '' : c.name, auto: !dup, dupOf: dup ? c.name : null });
+    });
+  });
+  renderBulkCourseImages();
+}
+function bulkImgSet(i, val) { if(_bulkImg && _bulkImg.rows[i]) { _bulkImg.rows[i].course = val; _bulkImg.rows[i].auto = false; renderBulkCourseImages(); } }
+function bulkImgRowState(r) {
+  if(r.status) return r.status;
+  if(!r.course) return 'skip';
+  if(getCourseImage(r.course) && !_bulkImg.replace) return 'has';
+  return 'ready';
+}
+function renderBulkCourseImages() {
+  if(!_bulkImg) return;
+  var rows = _bulkImg.rows, opts = (courseDb || []).slice().sort(function(a, b){ return a.name.localeCompare(b.name, 'sv'); });
+  var ready = rows.filter(function(r){ return bulkImgRowState(r) === 'ready'; }).length;
+  var h = '<h3><i class="ti ti-photo-up"></i> Ladda upp flera banbilder</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 10px">Välj alla bilder på en gång (jpg, png, webp …). Appen kopplar varje fil till en bana utifrån filnamnet – kontrollera kopplingen och ändra vid behov innan du laddar upp.</p>' +
+    '<input type="file" accept="image/*,.webp" multiple onchange="bulkImgPick(this)" ' + (_bulkImg.busy ? 'disabled ' : '') + 'style="margin-bottom:10px">' +
+    '<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:10px;cursor:pointer"><input type="checkbox" ' + (_bulkImg.replace ? 'checked ' : '') + 'onchange="_bulkImg.replace=this.checked;renderBulkCourseImages()"> Ersätt befintliga banbilder</label>';
+  if(rows.length) {
+    var nMatch = rows.filter(function(r){ return r.course; }).length;
+    h += '<div style="font-size:12px;color:var(--text-3);margin-bottom:6px">' + rows.length + ' rader · ' + nMatch + ' kopplade till en bana · <b style="color:var(--green-dark)">' + ready + ' redo att laddas upp</b></div>';
+    h += '<div style="max-height:52vh;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius)">';
+    rows.forEach(function(r, i){
+      var st = bulkImgRowState(r);
+      var badge = st === 'ready' ? '<span style="color:var(--green-dark)">' + (r.auto ? 'Auto-kopplad' : 'Vald') + '</span>' :
+        st === 'has' ? '<span style="color:var(--gold)">Banan har redan bild – hoppas över</span>' :
+        st === 'done' ? '<span style="color:var(--green-dark)"><i class="ti ti-check"></i> Uppladdad</span>' :
+        st === 'busy' ? '<span style="color:var(--text-2)">Laddar upp…</span>' :
+        st === 'error' ? '<span style="color:var(--danger-text)">Misslyckades</span>' :
+        '<span style="color:var(--text-3)">' + (r.dupOf ? 'Annan fil är redan kopplad till ' + esc(r.dupOf) : 'Ingen bana vald – hoppas över') + '</span>';
+      h += '<div style="display:flex;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border)">' +
+        '<img src="' + r.url + '" alt="" style="width:64px;height:42px;object-fit:cover;border-radius:6px;flex-shrink:0;background:var(--surface2)">' +
+        '<div style="flex:1;min-width:0"><div style="font-size:12px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(r.file.name) + '</div>' +
+          '<select onchange="bulkImgSet(' + i + ',this.value)" ' + (_bulkImg.busy || st === 'done' ? 'disabled ' : '') + 'style="margin:2px 0;width:100%;font-size:13px">' +
+            '<option value="">— Hoppa över —</option>' +
+            opts.map(function(c){ return '<option value="' + esc(c.name) + '"' + (c.name === r.course ? ' selected' : '') + '>' + esc(c.name) + (getCourseImage(c.name) ? ' (har bild)' : '') + '</option>'; }).join('') +
+          '</select><div style="font-size:11.5px">' + badge + '</div></div></div>';
+    });
+    h += '</div>';
+  }
+  h += '<div id="bulkimg-progress" style="font-size:13px;color:var(--text-2);margin-top:8px">' + (_bulkImg.msg || '') + '</div>';
+  h += '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">' +
+    '<button class="btn" onclick="closeModal()"' + (_bulkImg.busy ? ' disabled' : '') + '>Stäng</button>' +
+    '<button class="btn btn-primary" onclick="bulkImgUpload()"' + (_bulkImg.busy || !ready ? ' disabled' : '') + '><i class="ti ti-upload"></i> Ladda upp ' + ready + ' bilder</button></div>';
+  showModal(h);
+}
+function bulkImgUpload() {
+  if(!_bulkImg || _bulkImg.busy || !isAdmin()) return;
+  var queue = _bulkImg.rows.filter(function(r){ return bulkImgRowState(r) === 'ready'; });
+  if(!queue.length) return;
+  _bulkImg.busy = true; var ok = 0, fail = 0, i = 0;
+  var cache = {};
+  function next() {
+    if(i >= queue.length) {
+      _bulkImg.busy = false;
+      _bulkImg.msg = '<b>Klart:</b> ' + ok + ' bilder uppladdade' + (fail ? ', ' + fail + ' misslyckades (prova igen)' : '') + '.';
+      renderBulkCourseImages(); try { renderCourseDbList(); } catch(e) {}
+      return;
+    }
+    var r = queue[i++]; r.status = 'busy';
+    _bulkImg.msg = 'Laddar upp ' + i + ' av ' + queue.length + ' …'; renderBulkCourseImages();
+    var withData = function(dataUrl){
+      saveCourseImage(r.course, dataUrl, function(url){ if(url) { r.status = 'done'; ok++; } else { r.status = 'error'; fail++; } next(); });
+    };
+    if(cache[r.file.name]) withData(cache[r.file.name]);
+    else compressImage(r.file, 1600, 1200, 0.82, function(d){ cache[r.file.name] = d; withData(d); });
+  }
+  next();
+}
+
 function saveCourseImage(name, imgData, cb) {
   if(!COURSE_BANK_REF) { if(cb) cb(null); return; }
   var key = courseKey(name);
@@ -26663,6 +26794,7 @@ function renderCourseDbSection(targetId) {
     html += '<tr><td>'+esc(c.name)+'</td><td>'+statusLabel+'</td><td>'+(existing ? esc(existing.name)+' (par '+existing.par+', holePars: '+(existing.holePars?existing.holePars.length+' hål':'saknas')+')' : '<span style="color:var(--text-3)">Ingen matchning</span>')+'</td></tr>';
   });
   html += '</tbody></table></div></details>';
+  if(courseDb.length && isAdmin()) html += '<button class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:10px" onclick="openBulkCourseImages()"><i class="ti ti-photo-up"></i> Ladda upp flera banbilder</button>';
   if(courseDb.length) {
     html += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">';
     html += '<div style="position:relative;flex:1;min-width:180px">'+
@@ -27173,6 +27305,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '8 december 2026 (570)',
+    items: [
+      { type: 'new', text: 'Inställningar → Banor: ny knapp "Ladda upp flera banbilder". Välj många bildfiler på en gång (jpg, png, webp m.fl.), appen kopplar varje fil till rätt bana utifrån filnamnet och du kan ändra kopplingen innan uppladdning. Bilderna komprimeras automatiskt och banor som redan har bild hoppas över om du inte väljer att ersätta dem.' },
+    ]
+  },
   {
     date: '8 december 2026 (569)',
     items: [
