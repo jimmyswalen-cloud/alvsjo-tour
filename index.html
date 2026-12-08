@@ -19535,15 +19535,18 @@ function openBagReviews(owner) {
   showModal(h, true, true);
 }
 
-// ── Veckans bag (release 559) ───────────────────────────────────────────────
-// Startsidan visar en bag per vecka (mån–sön) bland spelarna i klubbhuset:
-// 1) den bag som fått bäst betyg under veckan, 2) annars en av de betygsatta bagarna (roterar
-// varje vecka), 3) finns inga betyg alls: en ifylld bag som roterar – "bli först att betygsätta".
+// ── Månadens bag (release 559, ändrad från Veckans bag i release 568) ───────
+// Startsidan visar en bag per kalendermånad bland spelarna i klubbhuset:
+// 1) den bag som fått bäst betyg under månaden, 2) annars en av de betygsatta bagarna (roterar
+// varje månad), 3) finns inga betyg alls: en ifylld bag som roterar – "bli först att betygsätta".
+var WB_MONTHS = ['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'];
+function wbMonthStart(d) { d = new Date(d || Date.now()); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
+function wbMonthName(d) { d = new Date(d || Date.now()); return WB_MONTHS[d.getMonth()]; }
 function wbWeekStart(d) { d = new Date(d || Date.now()); d.setHours(0, 0, 0, 0); var wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return d.getTime(); }
 function wbWeekNo(d) { d = new Date(d || Date.now()); var t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); var dn = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - dn); var y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y0) / 86400000 + 1) / 7); }
 function wbHasBag(u) { var b = u && u.bag; return !!(b && ((b.clubs && b.clubs.length) || b.ball || b.img || b.favoriteBrand)); }
 function weeklyBagPick() {
-  var club = currentClubId(), ws = wbWeekStart(), wk = wbWeekNo() + new Date().getFullYear() * 53;
+  var club = currentClubId(), ws = wbMonthStart(), wk = new Date().getFullYear() * 12 + new Date().getMonth();
   var inClub = function(u){ try { return userClubIds(u).indexOf(club) >= 0; } catch(e) { return true; } };
   var users = (S.users || []).filter(function(u){ return u && !u.isTest && u.username !== 'admin' && inClub(u) && wbHasBag(u); });
   if(!users.length) return null;
@@ -19552,7 +19555,7 @@ function weeklyBagPick() {
   var week = Object.keys(byOwner).map(function(o){ var u = users.find(function(x){ return x.username === o; }); if(!u) return null;
     var rs = byOwner[o], sum = rs.reduce(function(a, r){ return a + Number(r.stars || 0); }, 0); return { u: u, n: rs.length, avg: sum / rs.length, score: (sum + BR_PRIOR * BR_PRIOR_N) / (rs.length + BR_PRIOR_N) }; })
     .filter(Boolean).sort(function(a, b){ return b.score - a.score || b.n - a.n; });
-  if(week.length) return { u: week[0].u, why: 'week', n: week[0].n, avg: week[0].avg };
+  if(week.length) return { u: week[0].u, why: 'month', n: week[0].n, avg: week[0].avg };
   var rated = users.filter(function(u){ return bagRatingStats(u.username).n; }).sort(function(a, b){ return a.username < b.username ? -1 : 1; });
   if(rated.length) return { u: rated[wk % rated.length], why: 'rotate' };
   var all = users.slice().sort(function(a, b){ return a.username < b.username ? -1 : 1; });
@@ -19569,9 +19572,10 @@ function renderHomeWeekBag() {
   var team = b.favoriteBrand || (function(){ try { return computeDominantBrand(b); } catch(e) { return ''; } })();
   var me = currentUser.username, canRate = me !== u.username && (function(){ try { return frIsFriend(u.username); } catch(e) { return false; } })();
   var mine = canRate && st.list.find(function(r){ return r.rater === me; });
-  var sub = pk.why === 'week' ? 'Bäst betyg den här veckan · ' + pk.n + (pk.n === 1 ? ' nytt omdöme' : ' nya omdömen') : pk.why === 'first' ? 'Ingen har betygsatt den än – bli först!' : 'Vecka ' + wbWeekNo() + ' i rampljuset';
+  var mn = wbMonthName(), Mn = mn.charAt(0).toUpperCase() + mn.slice(1);
+  var sub = pk.why === 'month' ? 'Bäst betyg i ' + mn + ' · ' + pk.n + (pk.n === 1 ? ' nytt omdöme' : ' nya omdömen') : pk.why === 'first' ? 'Ingen har betygsatt den än – bli först!' : Mn + ' i rampljuset';
   el.innerHTML = '<div class="card wb-card">' +
-    '<div class="wb-top"><div style="font-size:11px;font-weight:800;letter-spacing:.08em;color:#B45309"><i class="ti ti-golf"></i> VECKANS BAG · V.' + wbWeekNo() + '</div>' +
+    '<div class="wb-top"><div style="font-size:11px;font-weight:800;letter-spacing:.08em;color:#B45309"><i class="ti ti-golf"></i> MÅNADENS BAG · ' + wbMonthName().toUpperCase() + '</div>' +
       (st.n ? '<div style="display:flex;align-items:center;gap:4px">' + brStars(st.avg, 13) + '<b style="font-size:13px">' + brFmt(st.avg) + '</b></div>' : '') + '</div>' +
     '<div style="display:flex;gap:12px;align-items:center;margin-top:8px;cursor:pointer" onclick="wbOpen(\'' + esc(u.username) + '\')">' +
       (b.img ? '<div class="wb-bagimg" style="background-image:url(\'' + b.img + '\')"></div>' : (img ? '<img class="wb-face" src="' + img + '" alt="">' : '<div class="wb-face" style="display:flex;align-items:center;justify-content:center;background:#E1F5EE;color:#0F6E56;font-weight:800">' + ini(u.name || u.username) + '</div>')) +
@@ -27136,6 +27140,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '8 december 2026 (568)',
+    items: [
+      { type: 'changed', text: 'Veckans bag är nu Månadens bag. Startsidan lyfter fram den bag som fått bäst betyg under kalendermånaden, och bagen byts den 1:a varje månad i stället för varje måndag. Finns inga nya betyg under månaden roterar de betygsatta bagarna månadsvis.' },
+    ]
+  },
   {
     date: '7 december 2026 (567)',
     items: [
