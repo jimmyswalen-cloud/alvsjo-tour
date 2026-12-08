@@ -4255,7 +4255,7 @@ function chwRenderCourseHits() {
   var q = (_chw._courseQ||'').trim().toLowerCase();
   if(q.length < 2) { el.innerHTML = ''; return; }
   var have = {}; _chw.courses.forEach(function(n){ have[normCourseName(n)] = true; });
-  var hits = (courseDb||[]).filter(function(c){ return !have[normCourseName(c.name)] && [c.name, c.klubb, c.kommun].filter(Boolean).join(' ').toLowerCase().indexOf(q) >= 0; }).slice(0, 8);
+  var hits = (courseDb||[]).filter(function(c){ return coursePlayable(c) && !have[normCourseName(c.name)] && [c.name, c.klubb, c.kommun].filter(Boolean).join(' ').toLowerCase().indexOf(q) >= 0; }).slice(0, 8);
   el.innerHTML = hits.map(function(c){ return '<div class="ch-hit" onclick="_chw.courses.push('+JSON.stringify(c.name).replace(/"/g,'&quot;')+');_chw._courseQ=\'\';renderChallengeWizard()"><i class="ti ti-plus"></i> '+esc(c.name)+(c.kommun?' <span style="color:var(--text-3);font-size:12px">· '+esc(c.kommun)+'</span>':'')+'</div>'; }).join('') || '<p style="font-size:12px;color:var(--text-3);margin:6px 0 0">Ingen bana matchar.</p>';
 }
 function chwPickImage(file) {
@@ -9010,7 +9010,7 @@ function courseSearchInput(inp) {
   var fn = window[inp.getAttribute('data-pick')]; if(fn) fn(inp.value, false, inp.getAttribute('data-arg'));
   if(!hits) return;
   if(q.length < 2 || courseFind(inp.value)) { hits.innerHTML = ''; return; }
-  var list = (courseDb || []).filter(function(c){ return [c.name, c.klubb, c.kommun].filter(Boolean).join(' ').toLowerCase().indexOf(q) >= 0; })
+  var list = (courseDb || []).filter(function(c){ return coursePlayable(c) && [c.name, c.klubb, c.kommun].filter(Boolean).join(' ').toLowerCase().indexOf(q) >= 0; })
     .sort(function(a, b){ var as = (a.name || '').toLowerCase().indexOf(q) === 0 ? 0 : 1, bs = (b.name || '').toLowerCase().indexOf(q) === 0 ? 0 : 1; return as - bs || (a.name || '').localeCompare(b.name || '', 'sv'); }).slice(0, 8);
   if(list.length && st) st.innerHTML = '<span style="color:var(--text-3)"><i class="ti ti-hand-finger"></i> Välj banan i listan</span>';
   hits.innerHTML = list.length ? list.map(function(c){
@@ -9532,7 +9532,7 @@ function rcwSessionsHTML() {
   return '<div style="border:1px solid var(--border);border-radius:12px;padding:12px;margin:-4px 0 14px">' +
     '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap"><b style="font-size:13px">Passen</b>' +
       '<span class="row" style="gap:6px;align-items:flex-start;min-width:240px;flex:1;max-width:340px">' + courseSearchHTML('rcw-allcourse', '', 'rcwPickAll', null, 'Samma bana för alla…') + '<button type="button" class="btn btn-sm" onclick="rcwFillCourse()">Fyll i</button></span></div>' +
-    '<datalist id="rcw-courses">' + (courseDb || []).map(function(c){ return '<option value="' + esc(c.name) + '">'; }).join('') + '</datalist>' +
+    '<datalist id="rcw-courses">' + (courseDb || []).filter(coursePlayable).map(function(c){ return '<option value="' + esc(c.name) + '">'; }).join('') + '</datalist>' +
     fs.map(function(f, i){ var m = rcwSessionMeta(i);
       return '<div class="row" style="gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--border);flex-wrap:wrap">' +
         '<span style="flex:0 0 150px;font-size:13px"><b>Pass ' + (i + 1) + '</b> · ' + RC_FORMATS[f].label + '</span>' +
@@ -15823,9 +15823,9 @@ function renderEeciModal() {
     courseField = '<div class="field"><label>Bana</label>' +
       '<select id="eeci-course-sel" onchange="onEeciCourseSelChange()" style="margin-bottom:4px">' +
         '<option value="">-- Välj bana ur databas --</option>' +
-        courseDb.map(function(c){
+        courseDb.filter(function(c){ return coursePlayable(c) || c.name.toLowerCase()===(_editEventDraft.course||'').toLowerCase(); }).map(function(c){
           var sel = c.name.toLowerCase()===(_editEventDraft.course||'').toLowerCase() ? ' selected' : '';
-          return '<option value="'+esc(c.name)+'"'+sel+'>'+esc(c.name)+' (Par '+c.par+')</option>';
+          return '<option value="'+esc(c.name)+'"'+sel+'>'+esc(c.name)+' (Par '+c.par+')'+(courseRetired(c)?' – ej spelbar':'')+'</option>';
         }).join('') +
         '<option value="__manual__"'+(manualSelected?' selected':'')+'> ✏ Skriv in manuellt...</option>' +
       '</select>' +
@@ -16987,7 +16987,7 @@ function mcHint(field) {
 }
 function renderMyCoursesModal() {
   var b = _mcEdit, u = findUser(b.username), most = playerCourseCounts(b.username)[0];
-  var names = (courseDb || []).map(function(c){ return c.name; }).filter(Boolean);
+  var names = (courseDb || []).filter(coursePlayable).map(function(c){ return c.name; }).filter(Boolean);
   var dreamList = Array.from(new Set(DREAM_COURSES.concat(names))).sort(function(x, y){ return x.localeCompare(y, 'sv'); });
   var h = '<h3><i class="ti ti-flag-3" style="color:#0F6E56"></i> Mina banor – ' + esc((u && u.name) || b.username) + '</h3>';
   h += '<p style="font-size:12px;color:var(--text-2);margin-bottom:14px">Visas under "What\'s in the Bag?" på din profil.</p>';
@@ -18227,7 +18227,7 @@ function renderCasualCourseList() {
     '<i class="ti ti-plus"></i> Hittar du inte banan? Skapa ny bana</button>';
   if(q) {
     // Sökträffar - banor med komplett scorekort först
-    var list = (courseDb||[]).filter(function(c){ return [c.name, c.klubb, c.kommun, c.district].filter(Boolean).join(' ').toLowerCase().indexOf(q) >= 0; })
+    var list = (courseDb||[]).filter(function(c){ return coursePlayable(c) && [c.name, c.klubb, c.kommun, c.district].filter(Boolean).join(' ').toLowerCase().indexOf(q) >= 0; })
       .sort(function(a,b){ return (casualCourseHasCard(b) - casualCourseHasCard(a)) || a.name.localeCompare(b.name,'sv'); });
     var shown = list.slice(0, 30);
     h += '<div style="font-size:12px;color:var(--text-3);margin:0 2px 6px">'+list.length+' träff'+(list.length===1?'':'ar')+(list.length?' – tryck på en bana för att välja den':'')+'</div>';
@@ -18246,7 +18246,7 @@ function renderCasualCourseList() {
   h += '<div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text);margin:2px 2px 8px"><i class="ti ti-hand-finger" style="color:var(--green-dark)"></i> Tryck på en bana för att välja den</div>';
   if(_cwTab === 'recent') {
     // Release 473: banor man spelat senast - sällskapsronder och tourrundor, nyast först
-    var rec = casualRecentCourses();
+    var rec = casualRecentCourses().map(function(x){ var pc = coursePlayableVersion(x.c); return pc ? { c: pc, date: x.date, n: x.n } : null; }).filter(function(x, i, a){ return x && a.findIndex(function(y){ return y && y.c.id === x.c.id; }) === i; });
     h += rec.length ? '<div class="cw-cgrid">'+rec.slice(0, 8).map(function(x){ return casualCourseRowHTML(x.c); }).join('')+'</div>'
       : '<div class="card" style="padding:14px;font-size:13px;color:var(--text-2);text-align:center"><i class="ti ti-history" style="font-size:22px;color:var(--text-3)"></i><br>Inga spelade banor än. Banorna du spelar dyker upp här.</div>';
   } else if(_cwTab === 'near') {
@@ -18257,7 +18257,7 @@ function renderCasualCourseList() {
         ' Sök på banans namn ovan, eller välj bland dina favoriter.<div style="margin-top:8px"><button class="btn btn-sm" onclick="casualRequestPos()"><i class="ti ti-refresh"></i> Försök igen</button></div></div>';
       el.innerHTML = h + createBtn; return;
     }
-    var near = (courseDb||[]).filter(function(c){ return c.lat != null && c.lng != null && !isNaN(c.lat) && !isNaN(c.lng); })
+    var near = (courseDb||[]).filter(function(c){ return coursePlayable(c) && c.lat != null && c.lng != null && !isNaN(c.lat) && !isNaN(c.lng); })
       .map(function(c){ return { c:c, km: haversineKm(_cwPos.lat, _cwPos.lng, Number(c.lat), Number(c.lng)) }; })
       .sort(function(a,b){ return a.km - b.km; }).slice(0, 5);
     h += near.length ? '<div class="cw-cgrid">'+near.map(function(x){ return casualCourseRowHTML(x.c, '<i class="ti ti-map-pin"></i> '+(x.km < 10 ? x.km.toFixed(1).replace('.',',') : Math.round(x.km))+' km'); }).join('')+'</div>'
@@ -18267,7 +18267,7 @@ function renderCasualCourseList() {
     // Favoriter: mest spelade (sällskapsronder) först, sedan namn. Max 5 visas.
     var played = {};
     (_casualAll||[]).forEach(function(r){ if(r.courseId && casualIsParticipant(r, currentUser.username)) played[r.courseId] = (played[r.courseId]||0) + 1; });
-    var favs = favIds.map(function(id){ return (courseDb||[]).find(function(c){ return c.id === id; }); }).filter(Boolean)
+    var favs = favIds.map(function(id){ return coursePlayableVersion((courseDb||[]).find(function(c){ return c.id === id; })); }).filter(function(c, i, a){ return c && a.indexOf(c) === i; })
       .sort(function(a,b){ return ((played[b.id]||0) - (played[a.id]||0)) || a.name.localeCompare(b.name,'sv'); });
     if(!favs.length) h += '<div class="card" style="padding:14px;font-size:13px;color:var(--text-2);text-align:center"><i class="ti ti-star" style="font-size:22px;color:#E0A030"></i><br>Inga favoriter än. Tryck på stjärnan vid en bana för att spara den här.</div>';
     else {
@@ -24218,6 +24218,8 @@ function buildCourseProfileHTML(courseId) {
   var h = '';
   if(img) h += '<img src="'+img+'" style="width:100%;height:180px;object-fit:cover;border-radius:10px;margin-bottom:14px">';
   h += '<h3 style="margin-bottom:2px">'+courseFlagHTML(c, 16)+esc(c.name)+'</h3>';
+  if(courseRetired(c)) { var _nv = coursePlayableVersion(c); h += '<div style="font-size:12.5px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:7px 10px;margin:6px 0 10px"><i class="ti ti-lock"></i> <b>Gammal version – ej spelbar.</b> Statistik och historik finns kvar.' + (_nv ? ' Ny version: <a href="#" onclick="event.preventDefault();openCourseProfile(\''+_nv.id+'\')">'+esc(_nv.name)+'</a>' : '') + '</div>'; }
+  else if(c.previousVersion && courseById(c.previousVersion)) { var _pv = courseById(c.previousVersion); h += '<div style="font-size:12px;color:var(--text-2);margin:2px 0 8px"><i class="ti ti-history"></i> Ny version – tidigare: <a href="#" onclick="event.preventDefault();openCourseProfile(\''+_pv.id+'\')">'+esc(_pv.name)+'</a></div>'; }
   if(c.klubb && c.klubb!==c.name) h += '<div style="font-size:13px;color:var(--text-2);margin-bottom:10px">'+esc(c.klubb)+'</div>';
 
   // Grunddata badges
@@ -24749,6 +24751,15 @@ function openEditCourse(id) {
       '<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400"><input type="checkbox" id="cd-rvparking" style="width:auto;margin:0"'+(c.rvParking?' checked':'')+'> Husbilsparkering</label>' +
       '<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400"><input type="checkbox" id="cd-guestplay" style="width:auto;margin:0"'+(c.guestPlay?' checked':'')+'> Gästspel tillåtet</label>' +
     '</div>' +
+    '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-top:10px;background:var(--surface2)">' +
+      '<div style="font-size:13px;font-weight:600;margin-bottom:6px"><i class="ti ti-lock"></i> Spelbarhet</div>' +
+      '<label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;font-weight:400;cursor:pointer"><input type="checkbox" id="cd-retired" style="width:auto;margin:2px 0 0"'+(c.retired?' checked':'')+' onchange="document.getElementById(\'cd-repl-wrap\').style.display=this.checked?\'\':\'none\'"> <span><b>Ej spelbar – gammal version.</b> Finns kvar för statistik, historik och banprofil men kan inte väljas för nya ronder och tävlingar.</span></label>' +
+      '<div id="cd-repl-wrap" style="margin-top:8px;display:'+(c.retired?'':'none')+'"><label style="font-size:12px">Ersatt av (valfritt)</label><select id="cd-replacedby" style="margin:2px 0 0;width:100%"><option value="">— Ingen —</option>' +
+        courseDb.filter(function(x){ return x.id !== c.id && !x.retired; }).map(function(x){ return '<option value="'+x.id+'"'+(c.replacedBy===x.id?' selected':'')+'>'+esc(x.name)+'</option>'; }).join('') + '</select></div>' +
+      (c.previousVersion && courseById(c.previousVersion) ? '<div style="font-size:12px;color:var(--text-2);margin-top:6px"><i class="ti ti-history"></i> Ny version av <b>'+esc(courseById(c.previousVersion).name)+'</b></div>' : '') +
+      (!c.retired ? '<button type="button" class="btn btn-sm" style="margin-top:8px" onclick="openCourseVersionWizard(\''+c.id+'\')"><i class="ti ti-git-branch"></i> Banan har byggts om – skapa ny version…</button>' : '') +
+    '</div>' +
+    (courseIsUsed(c) ? '<div style="font-size:12px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1E40AF;border-radius:8px;padding:8px 10px;margin-top:8px"><i class="ti ti-shield-check"></i> <b>Banan används:</b> '+esc(courseUsageSummaryLines(c).join(' · '))+'. Byt hellre namn än att ta bort den.</div>' : '') +
     '<div class="row" style="justify-content:space-between;gap:8px;margin-top:8px">' +
       '<button class="btn btn-danger" onclick="deleteCourse(\''+c.id+'\')"><i class="ti ti-trash"></i> Ta bort</button>' +
       '<div class="row" style="gap:8px">' +
@@ -24801,6 +24812,12 @@ function submitEditCourse(id) {
   var oldName = c.name;
   if(f.name !== oldName && courseDb.some(function(x){ return x.id !== id && (x.name||'').toLowerCase() === f.name.toLowerCase(); })) { alert('Det finns redan en bana som heter så.'); return; }
   Object.keys(f).forEach(function(k){ c[k] = f[k]; });
+  var rEl = document.getElementById('cd-retired');
+  if(rEl) {
+    if(rEl.checked) { if(!c.retired) c.retiredAt = Date.now(); c.retired = true; var rb = document.getElementById('cd-replacedby'); c.replacedBy = (rb && rb.value) || null; }
+    else { delete c.retired; delete c.retiredAt; delete c.replacedBy; }
+    _courseUsage = null;
+  }
   if(f.name !== oldName) renameCourseEverywhere(c, oldName, f.name);
   courseDb.sort(function(a,b){ return a.name.localeCompare(b.name, 'sv'); });
   saveCourseDb();
@@ -24808,9 +24825,174 @@ function submitEditCourse(id) {
   renderCourseDbSection();
 }
 
+// ── VAR ANVÄNDS BANAN? (release 571) ───────────────────────────────────────
+// Räknar för varje bana i bandatabasen hur den används i ALLA klubbhus: spelade
+// tourronder (deltävlingar med resultat eller inlämnade scorekort), kommande
+// deltävlingar, sällskapsronder (avslutade + pågående) och spelare som valt den som
+// favorit- eller drömbana. Används för att visa "Spelad · statistik finns" i
+// bandatabasen och för att skydda mot att man av misstag tar bort en bana som används.
+var _courseUsage = null, _courseUsageAt = 0;
+function courseUsageIndex(force) {
+  if(!force && _courseUsage && Date.now() - _courseUsageAt < 4000) return _courseUsage;
+  var idx = {};
+  var get = function(c){ return idx[c.id] || (idx[c.id] = { tourRounds: 0, events: 0, upcoming: 0, sim: 0, casual: 0, casualActive: 0, favs: 0, last: '', tours: {} }); };
+  (S.tours || []).forEach(function(t){
+    (t.events || []).forEach(function(e){
+      if(!e || !e.course) return;
+      var c = courseDbMatch(e.course); if(!c) return;
+      var u = get(c), pis = {};
+      (e.results || []).forEach(function(r){ if(r && r.pi != null) pis[r.pi] = 1; });
+      (e.scoreSubmissions || []).forEach(function(x){ if(x && x.pi != null) pis[x.pi] = 1; });
+      var n = Object.keys(pis).length;
+      u.events++; u.tours[t.name + (t.season ? ' ' + t.season : '')] = 1;
+      if(n) { if(isSimTour(t)) u.sim += n; else u.tourRounds += n; if((e.date || '') > u.last) u.last = e.date || ''; }
+      else if(!e.closed) u.upcoming++;
+    });
+  });
+  ((typeof _casualRaw !== 'undefined' && _casualRaw.length ? _casualRaw : (typeof _casualAll !== 'undefined' ? _casualAll : [])) || []).forEach(function(r){
+    if(!r) return;
+    var c = r.courseId ? (courseDb || []).find(function(x){ return x.id === r.courseId; }) : null;
+    if(!c && r.courseName) c = courseDbMatch(r.courseName);
+    if(!c) return;
+    var u = get(c);
+    if(r.status === 'finished') { u.casual++; if((r.date || '') > u.last) u.last = r.date || ''; } else u.casualActive++;
+  });
+  (S.users || []).forEach(function(us){
+    var b = us && us.bag; if(!b) return;
+    [b.favCourse, b.dreamCourse].forEach(function(n){ var c = n ? courseDbMatch(n) : null; if(c) get(c).favs++; });
+  });
+  _courseUsage = idx; _courseUsageAt = Date.now();
+  return idx;
+}
+function courseUsageOf(c) { return (c && courseUsageIndex()[c.id]) || null; }
+function courseIsUsed(c) { var u = courseUsageOf(c); return !!(u && (u.events || u.casual || u.casualActive || u.favs)); }
+function courseUsageHTML(c) {
+  var u = courseUsageOf(c);
+  if(!u || !(u.events || u.casual || u.casualActive || u.favs)) return '<div style="font-size:11px;color:var(--text-3);margin-top:2px"><i class="ti ti-circle-dashed" style="font-size:11px"></i> Ej spelad – inga ronder kopplade</div>';
+  var played = u.tourRounds + u.casual + u.sim, bits = [];
+  if(u.tourRounds) bits.push(u.tourRounds + (u.tourRounds === 1 ? ' tourrond' : ' tourronder'));
+  if(u.casual) bits.push(u.casual + (u.casual === 1 ? ' sällskapsrond' : ' sällskapsronder'));
+  if(u.sim) bits.push(u.sim + (u.sim === 1 ? ' simulatorrond' : ' simulatorronder'));
+  var extra = [];
+  if(u.upcoming) extra.push(u.upcoming + (u.upcoming === 1 ? ' kommande deltävling' : ' kommande deltävlingar'));
+  if(u.casualActive) extra.push(u.casualActive + ' pågående rond' + (u.casualActive === 1 ? '' : 'er'));
+  if(u.favs) extra.push(u.favs + ' favorit/dröm');
+  return '<div style="font-size:11px;margin-top:2px;color:#2563EB;font-weight:600"><i class="ti ti-shield-check" style="font-size:11px"></i> ' +
+    (played ? 'Spelad · ' + bits.join(' + ') + ' · statistik finns' : 'Används') +
+    (extra.length ? '<span style="font-weight:400;color:var(--text-2)"> · ' + extra.join(' · ') + '</span>' : '') + '</div>';
+}
+function courseUsageSummaryLines(c) {
+  var u = courseUsageOf(c); if(!u) return [];
+  var L = [];
+  if(u.tourRounds) L.push(u.tourRounds + ' spelade tourronder i ' + u.events + ' deltävling(ar) – ' + Object.keys(u.tours).join(', '));
+  else if(u.events) L.push(u.events + ' deltävling(ar) – ' + Object.keys(u.tours).join(', '));
+  if(u.upcoming) L.push(u.upcoming + ' kommande deltävling(ar) är satta på banan');
+  if(u.sim) L.push(u.sim + ' simulatorronder');
+  if(u.casual) L.push(u.casual + ' avslutade sällskapsronder');
+  if(u.casualActive) L.push(u.casualActive + ' pågående sällskapsronder');
+  if(u.favs) L.push(u.favs + ' spelare har den som favorit- eller drömbana');
+  if(u.last) L.push('Senast spelad ' + u.last);
+  return L;
+}
+// ── EJ SPELBAR / NY VERSION AV BANA (release 572) ──────────────────────────
+// När en bana byggs om på riktigt skapas en ny version. Den gamla markeras som
+// ej spelbar (c.retired = true, c.replacedBy = den nya banans id). Den gamla finns
+// kvar i bandatabasen och i all statistik, historik och på banprofilen, men går inte
+// att välja för nya deltävlingar, sällskapsronder, utmaningar, Ryder Cup eller som
+// favorit/drömbana. I listor som "Favoriter" och "Senast spelade" visas den nya
+// versionen i stället för den gamla.
+function courseRetired(c) { return !!(c && c.retired); }
+function coursePlayable(c) { return !!c && !c.retired; }
+function courseById(id) { return id ? (courseDb || []).find(function(x){ return x.id === id; }) || null : null; }
+function coursePlayableVersion(c) {
+  var seen = {};
+  while(c && c.retired && c.replacedBy && !seen[c.id]) { seen[c.id] = 1; c = courseById(c.replacedBy); }
+  return coursePlayable(c) ? c : null;
+}
+function courseRetiredBadgeHTML(c) {
+  if(!courseRetired(c)) return '';
+  var nv = coursePlayableVersion(c);
+  return '<div style="font-size:11px;margin-top:2px;color:var(--text-2);font-weight:600"><i class="ti ti-lock" style="font-size:11px"></i> Ej spelbar – gammal version' +
+    (nv ? '<span style="font-weight:400"> · ersatt av ' + esc(nv.name) + '</span>' : '') + '</div>';
+}
+function openCourseVersionWizard(id) {
+  var c = courseById(id); if(!c || !isAdmin()) return;
+  var y = new Date().getFullYear();
+  var h = '<h3><i class="ti ti-git-branch"></i> Skapa ny version av banan</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 10px">Använd när banan byggts om (nya hål, ny längd, nytt scorekort). Den nuvarande versionen låses som <b>ej spelbar</b> men finns kvar med all statistik och historik. En ny bana skapas med samma plats, distrikt, land, bild och faciliteter – du fyller sedan i det nya scorekortet.</p>' +
+    '<div class="field"><label>Namn på den nya versionen</label><input id="cv-new" type="text" value="' + esc(c.name) + '"></div>' +
+    '<div class="field"><label>Den gamla versionen döps om till</label><input id="cv-old" type="text" value="' + esc(c.name + ' (t.o.m. ' + y + ')') + '">' +
+      '<div style="font-size:11.5px;color:var(--text-3);margin-top:3px">Spelade ronder följer med den gamla versionen. Kommande deltävlingar som inte spelats flyttas till den nya.</div></div>' +
+    '<div id="cv-err" style="font-size:12.5px;color:var(--danger-text);min-height:16px"></div>' +
+    '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:8px">' +
+      '<button class="btn" onclick="openEditCourse(\'' + id + '\')">Avbryt</button>' +
+      '<button class="btn btn-primary" onclick="createCourseVersion(\'' + id + '\')"><i class="ti ti-check"></i> Skapa ny version</button></div>';
+  showModal(h);
+}
+function createCourseVersion(id) {
+  var c = courseById(id); if(!c || !isAdmin()) return;
+  var newName = (document.getElementById('cv-new').value || '').trim(), oldName = (document.getElementById('cv-old').value || '').trim();
+  var err = function(t){ var e = document.getElementById('cv-err'); if(e) e.textContent = t; };
+  if(!newName || !oldName) return err('Båda namnen måste fyllas i.');
+  if(newName.toLowerCase() === oldName.toLowerCase()) return err('Den nya och den gamla versionen måste ha olika namn.');
+  var taken = function(n){ return courseDb.some(function(x){ return x.id !== id && (x.name || '').toLowerCase() === n.toLowerCase(); }); };
+  if(taken(newName)) return err('Det finns redan en bana som heter "' + newName + '".');
+  if(oldName.toLowerCase() !== c.name.toLowerCase() && taken(oldName)) return err('Det finns redan en bana som heter "' + oldName + '".');
+  var orig = c.name;
+  // 1) Gamla versionen: byt namn (spelade ronder, bild m.m. följer med) och lås den
+  if(oldName !== orig) { c.name = oldName; renameCourseEverywhere(c, orig, oldName); }
+  // 2) Ny version: kopia utan scorekort
+  var nc = {};
+  ['klubb','holes','par','kommun','lan','district','land','lat','lng','arkitekt','website','phone','greenfee','historik',
+   'drivingRange','practiceArea','restaurant','evCharging','rvParking','guestPlay'].forEach(function(k){ if(c[k] !== undefined) nc[k] = c[k]; });
+  nc.id = uid(); nc.name = newName; nc.previousVersion = c.id; nc.createdAt = Date.now();
+  nc.createdBy = currentUser ? currentUser.username : null;
+  c.retired = true; c.retiredAt = Date.now(); c.replacedBy = nc.id;
+  courseDb.push(nc);
+  // 3) Kommande, ospelade deltävlingar flyttas till den nya versionen
+  var moved = 0, lo = oldName.toLowerCase();
+  (S.tours || []).forEach(function(t){ (t.events || []).forEach(function(e){
+    if(!e || e.closed || (e.course || '').trim().toLowerCase() !== lo) return;
+    if((e.results || []).length || (e.scoreSubmissions || []).length) return;
+    e.course = newName; moved++;
+  }); });
+  if(moved) save();
+  // 4) Bilden: ligger kvar under det ursprungliga namnet om den nya versionen heter så, annars kopieras den
+  try {
+    var ok = courseKey(oldName), nk = courseKey(newName);
+    if(courseBank[ok] && !courseBank[nk] && !STATIC_COURSE_IMAGES[nk]) {
+      courseBank[nk] = Object.assign({}, courseBank[ok], { displayName: newName });
+      var upd = {}; upd[nk] = courseBank[nk]; COURSE_BANK_REF.set(upd, { merge: true }).catch(function(){});
+    }
+  } catch(x) {}
+  courseDb.sort(function(a,b){ return a.name.localeCompare(b.name, 'sv'); });
+  _courseUsage = null;
+  saveCourseDb();
+  alert('Klart! "' + oldName + '" är låst som ej spelbar.\n"' + newName + '" är skapad' + (moved ? ' och ' + moved + ' kommande deltävling(ar) har flyttats dit' : '') + '.\n\nFyll nu i det nya scorekortet.');
+  openEditCourse(nc.id);
+  try { renderCourseDbSection(); } catch(x) {}
+}
 function deleteCourse(id) {
-  if(!confirm('Ta bort banan? Det påverkar inte tävlingar som redan skapats.')) return;
+  var c = courseDb.find(function(x){ return x.id === id; }); if(!c || !isAdmin()) return;
+  var lines = courseUsageSummaryLines(courseUsageIndex(true) && c);
+  if(!lines.length) {
+    if(!confirm('Ta bort "' + c.name + '"?\n\nBanan är inte spelad och används inte någonstans.')) return;
+    return doDeleteCourse(id);
+  }
+  var h = '<h3 style="color:var(--danger-text)"><i class="ti ti-alert-triangle"></i> Banan används – ta bort ändå?</h3>' +
+    '<p style="font-size:13px;margin:0 0 8px"><b>' + courseFlagHTML(c) + esc(c.name) + '</b> används i appen:</p>' +
+    '<ul style="font-size:13px;margin:0 0 10px;padding-left:18px">' + lines.map(function(l){ return '<li>' + esc(l) + '</li>'; }).join('') + '</ul>' +
+    '<p style="font-size:12.5px;color:var(--text-2);margin:0 0 10px">Ronderna och resultaten finns kvar, men de tappar kopplingen till banans scorekort (par och hålindex), banbild, karta och banprofil – och banstatistiken kan bli ofullständig. Kommande deltävlingar och pågående ronder kan inte räknas om. Vill du bara rätta stavningen: använd <b>Redigera</b> och byt namn i stället, då följer allt med.</p>' +
+    '<div class="field"><label>Skriv <b>TA BORT</b> för att bekräfta</label><input id="cd-del-confirm" type="text" autocomplete="off" oninput="document.getElementById(\'cd-del-btn\').disabled=this.value.trim().toUpperCase()!==\'TA BORT\'"></div>' +
+    '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">' +
+      '<button class="btn" onclick="openEditCourse(\'' + id + '\')">Avbryt</button>' +
+      '<button class="btn btn-danger" id="cd-del-btn" disabled onclick="doDeleteCourse(\'' + id + '\')"><i class="ti ti-trash"></i> Ta bort ändå</button></div>';
+  showModal(h);
+}
+function doDeleteCourse(id) {
+  if(!isAdmin()) return;
   courseDb = courseDb.filter(function(x){ return x.id!==id; });
+  _courseUsage = null;
   saveCourseDb();
   closeModal();
   renderCourseDbSection();
@@ -26303,7 +26485,7 @@ function setNearbyRadius(km) {
 function renderNearbyResults() {
   var el = document.getElementById('nearby-content');
   if(!el || !_nearbyUserPos) return;
-  var withCoords = (courseDb||[]).filter(function(c){ return c.lat!=null && c.lng!=null; });
+  var withCoords = (courseDb||[]).filter(function(c){ return coursePlayable(c) && c.lat!=null && c.lng!=null; });
   var withDist = withCoords.map(function(c){
     return { course:c, km: haversineKm(_nearbyUserPos.lat, _nearbyUserPos.lng, c.lat, c.lng) };
   }).sort(function(a,b){ return a.km-b.km; });
@@ -26637,7 +26819,7 @@ function renderCourseMapMarkers() {
   _courseMapMarkers = [];
   var filterEl = document.getElementById('cmap-district-filter');
   var filterVal = filterEl ? filterEl.value : '';
-  var withCoords = courseDb.filter(function(c){ return c.lat!=null && c.lng!=null && (!filterVal || c.district===filterVal); });
+  var withCoords = courseDb.filter(function(c){ return coursePlayable(c) && c.lat!=null && c.lng!=null && (!filterVal || c.district===filterVal); });
   var countEl = document.getElementById('cmap-count');
   if(countEl) countEl.textContent = withCoords.length+' bana'+(withCoords.length===1?'':'or')+' visas';
   var bounds = [];
@@ -26807,6 +26989,9 @@ function renderCourseDbSection(targetId) {
       '<option value="no-coords"'+(_courseDbFilter==='no-coords'?' selected':'')+'>Saknar koordinater</option>'+
       '<option value="no-scorecard"'+(_courseDbFilter==='no-scorecard'?' selected':'')+'>Saknar scorekort</option>'+
       '<option value="complete"'+(_courseDbFilter==='complete'?' selected':'')+'>Bild + koordinater klart</option>'+
+      '<option value="used"'+(_courseDbFilter==='used'?' selected':'')+'>Spelade / används</option>'+
+      '<option value="unused"'+(_courseDbFilter==='unused'?' selected':'')+'>Ej spelade</option>'+
+      '<option value="retired"'+(_courseDbFilter==='retired'?' selected':'')+'>Ej spelbara (gamla versioner)</option>'+
     '</select>';
     html += '</div>';
   }
@@ -26832,6 +27017,9 @@ function renderCourseDbList() {
     if(_courseDbFilter==='no-coords' && hasCoords) return false;
     if(_courseDbFilter==='no-scorecard' && (c.holePars && c.holePars.length)) return false;
     if(_courseDbFilter==='complete' && !(hasImg && hasCoords)) return false;
+    if(_courseDbFilter==='used' && !courseIsUsed(c)) return false;
+    if(_courseDbFilter==='unused' && courseIsUsed(c)) return false;
+    if(_courseDbFilter==='retired' && !courseRetired(c)) return false;
     return true;
   });
 
@@ -26861,7 +27049,7 @@ function renderCourseDbList() {
         '<div style="font-size:12px;color:var(--text-2)">Par '+c.par+(c.district?' &nbsp;·&nbsp; '+esc(c.district):'')+' &nbsp;·&nbsp; <span class="cimg-ok" style="color:var(--green-dark)"><i class="ti ti-check" style="font-size:11px"></i> Bild OK</span>'+
         (c.lat!=null?' &nbsp;·&nbsp; <span style="color:var(--green-dark)"><i class="ti ti-map-pin" style="font-size:11px"></i> Karta OK</span>':' &nbsp;·&nbsp; <span style="color:var(--text-3)">Ingen koordinat</span>')+
         scorecardBadge+
-        '</div></div>' +
+        '</div>' + courseRetiredBadgeHTML(c) + courseUsageHTML(c) + '</div>' +
       '</div>';
     } else {
       html += '<div class="row" style="gap:10px;align-items:center;flex:1;min-width:0;cursor:pointer" onclick="openCourseProfile(\''+c.id+'\')">' +
@@ -26871,6 +27059,7 @@ function renderCourseDbList() {
         '<div style="font-size:11px;color:var(--text-3);margin-top:2px">Tryck <i class="ti ti-edit" style="font-size:10px"></i> för att ladda upp en bild</div>' +
         (c.lat==null?'<div style="font-size:11px;color:var(--text-3);margin-top:2px"><i class="ti ti-map-pin-off" style="font-size:11px"></i> Ingen koordinat satt</div>':'') +
         '<div style="font-size:11px;margin-top:2px">'+(hasScorecard?'<span style="color:var(--green-dark)"><i class="ti ti-list-numbers" style="font-size:11px"></i> Scorekort OK</span>':'<span style="color:var(--text-3)"><i class="ti ti-list-numbers" style="font-size:11px"></i> Inget scorekort</span>')+'</div>' +
+        courseRetiredBadgeHTML(c) + courseUsageHTML(c) +
         '</div>' +
       '</div>';
     }
@@ -27305,6 +27494,21 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '8 december 2026 (572)',
+    items: [
+      { type: 'new', text: 'Banor kan markeras som "Ej spelbar – gammal version" (Redigera bana → Spelbarhet). Banan finns kvar med all statistik, historik och banprofil men kan inte väljas för nya deltävlingar, sällskapsronder, utmaningar, Ryder Cup eller som favorit-/drömbana, och syns inte på bankartan eller i "Nära mig".' },
+      { type: 'new', text: 'Har en bana byggts om? Knappen "Banan har byggts om – skapa ny version…" låser den gamla versionen (som får ett nytt namn, t.ex. "Kyssinge GK (t.o.m. 2026)") och skapar en ny med samma plats, land, bild och faciliteter men tomt scorekort. Spelade ronder följer den gamla versionen, kommande ospelade deltävlingar flyttas till den nya.' },
+      { type: 'improved', text: 'Favoriter och Senast spelade vid ny sällskapsrond visar automatiskt den nya versionen av en ombyggd bana. Banprofilen länkar mellan gammal och ny version, och bandatabasen har ett nytt filter: "Ej spelbara (gamla versioner)".' },
+    ]
+  },
+  {
+    date: '8 december 2026 (571)',
+    items: [
+      { type: 'new', text: 'Bandatabasen visar nu om en bana används: "Spelad · 12 tourronder + 3 sällskapsronder · statistik finns", kommande deltävlingar, pågående ronder och om någon har banan som favorit- eller drömbana. Räknas över alla klubbhus. Nya filter: "Spelade / används" och "Ej spelade".' },
+      { type: 'improved', text: 'Skydd mot att ta bort en bana som används: redigeringsrutan visar en varning, och för att ta bort en spelad bana måste man skriva TA BORT och får se exakt vad som påverkas. Oanvända banor tas bort som förut.' },
+    ]
+  },
   {
     date: '8 december 2026 (570)',
     items: [
