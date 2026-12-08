@@ -2684,7 +2684,7 @@ function openCallup(i) {
   var defIso = def.getFullYear() + '-' + String(def.getMonth() + 1).padStart(2, '0') + '-' + String(def.getDate()).padStart(2, '0');
   if(defIso > regDl) defIso = regDl;
   _cuDraft = { i: i, deadline: c ? c.deadline : defIso, msg: c ? (c.msg || '') : '',
-    pis: c ? (c.pis || []).slice() : players.map(function(p, pi){ return p && !cuAnswer(e, pi) ? pi : -1; }).filter(function(x){ return x >= 0; }) };
+    pis: c ? (c.pis || []).slice() : players.map(function(p, pi){ return p && !userInactive(p.username) && !cuAnswer(e, pi) ? pi : -1; }).filter(function(x){ return x >= 0; }) };
   renderCallupModal();
 }
 function renderCallupModal() {
@@ -2697,7 +2697,7 @@ function renderCallupModal() {
     '<div class="field"><label>Meddelande från tävlingsledningen (valfritt)</label><textarea id="cu-msg" rows="2" maxlength="200" placeholder="T.ex. Vi behöver veta antalet för att boka starttider." style="width:100%;box-sizing:border-box">' + esc(d.msg) + '</textarea></div>' +
     '<div style="display:flex;align-items:center;justify-content:space-between;margin:4px 0 6px"><b style="font-size:13px">Kalla spelare (' + d.pis.length + ')</b>' +
       '<span class="row" style="gap:6px"><button type="button" class="btn btn-sm" onclick="cuSelect(\'all\')">Alla</button><button type="button" class="btn btn-sm" onclick="cuSelect(\'open\')">Ej svarat</button><button type="button" class="btn btn-sm" onclick="cuSelect(\'none\')">Ingen</button></span></div>' +
-    '<div class="cu-list">' + players.map(function(p, pi){ if(!p) return '';
+    '<div class="cu-list">' + players.map(function(p, pi){ if(!p || userInactive(p.username)) return '';
       var a = cuAnswer(e, pi), on = d.pis.indexOf(pi) >= 0;
       return '<label class="cu-row"><input type="checkbox" ' + (on ? 'checked' : '') + ' onchange="cuToggle(' + pi + ',this.checked)"><span style="flex:1;min-width:0">' + esc(p.name || p.username || '?') + (p.username ? '' : ' <span style="font-size:11px;color:var(--text-3)">(inget konto – ingen notis)</span>') + '</span>' + (a ? st[a] : '') + '</label>'; }).join('') + '</div>' +
     '<div class="row" style="justify-content:space-between;gap:8px;margin-top:14px">' + (e.callup ? '<button class="btn btn-sm" style="color:#dc2626" onclick="cancelCallup()"><i class="ti ti-x"></i> Avsluta kallelse</button>' : '<span></span>') +
@@ -2708,7 +2708,7 @@ function cuSyncFields() { var dl = document.getElementById('cu-dl'), m = documen
 function cuToggle(pi, on) { cuSyncFields(); var a = _cuDraft.pis, k = a.indexOf(pi); if(on && k < 0) a.push(pi); if(!on && k >= 0) a.splice(k, 1); renderCallupModal(); }
 function cuSelect(mode) {
   cuSyncFields(); var t = getTour(), e = t.events[_cuDraft.i], players = getPlayersForTour(t);
-  _cuDraft.pis = players.map(function(p, pi){ return p && (mode === 'all' || (mode === 'open' && !cuAnswer(e, pi))) ? pi : -1; }).filter(function(x){ return x >= 0; });
+  _cuDraft.pis = players.map(function(p, pi){ return p && !userInactive(p.username) && (mode === 'all' || (mode === 'open' && !cuAnswer(e, pi))) ? pi : -1; }).filter(function(x){ return x >= 0; });
   renderCallupModal();
 }
 function saveCallup() {
@@ -4091,7 +4091,7 @@ function chPeopleHTML() {
   if(canInvite && chStatus(c) !== 'ended') h += '<div class="ch-act" onclick="_chView.ptab=\'invite\';renderChallengeScreen()"><span class="ch-act-ic"><i class="ti ti-user-plus"></i></span><div style="flex:1">Bjud in spelare<div style="font-size:12px;font-weight:400;color:var(--text-3)">De får en inbjudan i appen och en notis</div></div><i class="ti ti-chevron-right" style="color:var(--text-3)"></i></div>';
   h += '<div class="ch-act" onclick="chShare(\''+c.id+'\')"><span class="ch-act-ic" style="background:var(--gold-light);color:var(--gold)"><i class="ti ti-link"></i></span><div style="flex:1">Dela inbjudningslänk<div style="font-size:12px;font-weight:400;color:var(--text-3)">Skicka i gruppchatten</div></div><i class="ti ti-chevron-right" style="color:var(--text-3)"></i></div>';
   var parts = c.participants||[], inv = (c.invited||[]).filter(function(u){ return parts.indexOf(u) < 0; });
-  var others = clubUsers().filter(function(u){ return u && u.username !== 'admin' && parts.indexOf(u.username) < 0 && inv.indexOf(u.username) < 0; });
+  var others = clubUsers().filter(function(u){ return u && userActive(u) && u.username !== 'admin' && parts.indexOf(u.username) < 0 && inv.indexOf(u.username) < 0; });
   var tb = function(k, l){ return '<button class="ch-tab'+(tab===k?' on':'')+'" onclick="_chView.ptab=\''+k+'\';renderChallengeScreen()">'+l+'</button>'; };
   h += '<div class="card" style="padding:12px 14px"><div class="ch-tabs" style="justify-content:flex-start;margin-top:0">'+tb('in','Deltagare ('+parts.length+')')+tb('inv','Inbjudna ('+inv.length+')')+(canInvite?tb('invite','Övriga'):'')+'</div>';
   var row = function(u, right){ var x = findUser(u)||{}; return '<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--border)">'+chAvatar(u, 44)+
@@ -4120,7 +4120,7 @@ function chPeopleListHTML(c, others) {
 function chRenderPeopleList() {
   var c = _chAll.find(function(x){ return x.id === _chView.id; }); var el = document.getElementById('ch-people-list'); if(!c || !el) return;
   var parts = c.participants||[], inv = c.invited||[];
-  el.innerHTML = chPeopleListHTML(c, clubUsers().filter(function(u){ return u && u.username !== 'admin' && parts.indexOf(u.username) < 0 && inv.indexOf(u.username) < 0; }));
+  el.innerHTML = chPeopleListHTML(c, clubUsers().filter(function(u){ return u && userActive(u) && u.username !== 'admin' && parts.indexOf(u.username) < 0 && inv.indexOf(u.username) < 0; }));
 }
 function chInvite(id, u) {
   var me = currentUser.username;
@@ -9288,7 +9288,7 @@ function renderPlayers() {
   if(isAdmin()) {
     var eligibleUsers = clubUsers(getTour() && getTour().clubhouse).filter(function(u){
       var wantsToPlay = u.isPlayer != null ? u.isPlayer : (u.role !== 'admin');
-      return wantsToPlay && (u.tourAccess||[]).indexOf(t.id) < 0;
+      return wantsToPlay && userActive(u) && (u.tourAccess||[]).indexOf(t.id) < 0;
     });
     var searchVal = '';
     var searchEl = document.getElementById('player-search-inp');
@@ -9520,7 +9520,7 @@ function openRyderCupWizard() {
   renderRyderCupWizard();
 }
 function rcwPlayers() {
-  return clubUsers(currentClubId()).filter(function(u){ return u.isPlayer != null ? u.isPlayer : (u.role !== 'admin'); })
+  return clubUsers(currentClubId()).filter(function(u){ return userActive(u) && (u.isPlayer != null ? u.isPlayer : (u.role !== 'admin')); })
     .sort(function(a, b){ return (a.name || a.username).localeCompare(b.name || b.username, 'sv'); });
 }
 // Release 339: passen i guiden – formatet kommer från upplägget, och datum och bana
@@ -10471,7 +10471,7 @@ function rcPlayerLocked(t, u) {
 }
 function rcSettingsHTML(t) {
   var inTeam = {}; t.rc.teams.forEach(function(tm){ tm.players.forEach(function(u){ inTeam[u] = tm.id; }); });
-  var free = clubUsers(itemClub(t)).filter(function(u){ return !inTeam[u.username] && (u.isPlayer != null ? u.isPlayer : (u.role !== 'admin')); })
+  var free = clubUsers(itemClub(t)).filter(function(u){ return !inTeam[u.username] && userActive(u) && (u.isPlayer != null ? u.isPlayer : (u.role !== 'admin')); })
     .sort(function(a, b){ return (a.name || a.username).localeCompare(b.name || b.username, 'sv'); });
   var h = '<p style="font-size:13px;color:var(--text-2);margin-bottom:14px">Inställningar för lagtävlingen. Passens datum, bana och format ändrar du med ✏️ på passet under Tävlingar.</p>';
   h += t.rc.teams.map(function(tm){
@@ -18354,7 +18354,7 @@ function renderCasualUserList(q) {
       '<button class="btn btn-sm btn-primary" onclick="casualAddUser(\''+esc(u.username)+'\')"><i class="ti ti-plus"></i></button></div>';
   };
   var all = clubUsers().filter(function(u){
-    if(!u || u.username === 'admin' || inRound[u.username] || (currentUser && u.username === currentUser.username)) return false;
+    if(!u || userInactive(u) || u.username === 'admin' || inRound[u.username] || (currentUser && u.username === currentUser.username)) return false;
     return !q || (u.name||u.username).toLowerCase().indexOf(q) >= 0;
   }).sort(function(a,b){ return (a.name||a.username).localeCompare(b.name||b.username,'sv'); });
   var h = '';
@@ -19712,7 +19712,7 @@ function wbHasBag(u) { var b = u && u.bag; return !!(b && ((b.clubs && b.clubs.l
 function weeklyBagPick() {
   var club = currentClubId(), ws = wbMonthStart(), wk = new Date().getFullYear() * 12 + new Date().getMonth();
   var inClub = function(u){ try { return userClubIds(u).indexOf(club) >= 0; } catch(e) { return true; } };
-  var users = (S.users || []).filter(function(u){ return u && !u.isTest && u.username !== 'admin' && inClub(u) && wbHasBag(u); });
+  var users = (S.users || []).filter(function(u){ return u && !u.isTest && userActive(u) && u.username !== 'admin' && inClub(u) && wbHasBag(u); });
   if(!users.length) return null;
   var byOwner = {};
   _br.all.forEach(function(r){ if(r.at >= ws) (byOwner[r.owner] = byOwner[r.owner] || []).push(r); });
@@ -19877,7 +19877,7 @@ function frRenderSearch() {
   var el = document.getElementById('fr-results'); if(!el) return;
   var me = frMe(), q = (_fr.q || '').trim().toLowerCase();
   var myClubs = userClubIds(frUser(me) || currentUser);
-  var users = (S.users || []).filter(function(u){ return u && u.username !== me && String(u.username).toLowerCase() !== 'admin' && String(u.name || '').trim().toLowerCase() !== 'admin' && !u.isTest && !(typeof isPendingUser === 'function' && isPendingUser(u)); });
+  var users = (S.users || []).filter(function(u){ return u && userActive(u) && u.username !== me && String(u.username).toLowerCase() !== 'admin' && String(u.name || '').trim().toLowerCase() !== 'admin' && !u.isTest && !(typeof isPendingUser === 'function' && isPendingUser(u)); });
   var list;
   if(q.length < 2) {
     // Release 532: förslag från det klubbhus man står i just nu (inte alla ens klubbhus), i bokstavsordning
@@ -27495,6 +27495,14 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '8 december 2026 (573)',
+    items: [
+      { type: 'new', text: 'Inaktiva spelare: admin kan under Redigera användare markera en spelare som inaktiv – "Har slutat spela", "Till minne – har gått bort" eller "Annat". Spelaren finns kvar i all statistik, historik, alla resultat, OoM och tourer, men kan inte logga in, får inga notiser och går inte att välja till nya ronder, kallelser, utmaningar, Ryder Cup, Månadens bag eller som vän.' },
+      { type: 'new', text: 'Till minne: väljer man "Till minne" visas 🕊 Till minne vid namnet och en valfri minnestext på spelarens profil. Eftermälet lever vidare.' },
+      { type: 'improved', text: 'Spelarlistan visar inaktiva spelare sist, under rubriken "Inaktiva spelare · finns kvar i statistiken".' },
+    ]
+  },
+  {
     date: '8 december 2026 (572)',
     items: [
       { type: 'new', text: 'Banor kan markeras som "Ej spelbar – gammal version" (Redigera bana → Spelbarhet). Banan finns kvar med all statistik, historik och banprofil men kan inte väljas för nya deltävlingar, sällskapsronder, utmaningar, Ryder Cup eller som favorit-/drömbana, och syns inte på bankartan eller i "Nära mig".' },
@@ -32033,6 +32041,11 @@ function doLogin() {
     errEl.style.display = '';
     return;
   }
+  if(userInactive(user)) {
+    errEl.innerHTML = '<b>Kontot är inaktivt.</b><br>Kontakta en admin om du vill börja spela igen.';
+    errEl.style.display = '';
+    return;
+  }
   if(isPendingUser(user)) {
     errEl.innerHTML = '<b>Ditt konto väntar på godkännande.</b><br>En admin behöver ge dig tillgång till ett klubbhus innan du kan logga in. Du kan logga in direkt när det är klart.';
     errEl.style.display = '';
@@ -32192,7 +32205,7 @@ function tryAutoLogin() {
   try {
     var sess = JSON.parse(raw);
     var user = findUser(sess.username);
-    if(user && !isPendingUser(user)) {
+    if(user && !isPendingUser(user) && !userInactive(user)) {
       currentUser = user;
       // Release 393: de flesta är redan inloggade och loggar aldrig in på nytt – logga därför
       // även när appen öppnas med sparad inloggning (högst en gång per dygn och enhet).
@@ -33515,7 +33528,8 @@ function buildGlobalPlayerProfileHTML(username) {
     (playerImg
       ? '<span style="position:relative;flex-shrink:0;display:inline-block"><img src="'+playerImg+'" onclick="event.stopPropagation();openImageLightbox(this.src)" style="cursor:zoom-in;width:72px;height:72px;border-radius:50%;object-fit:cover;display:block;border:2px solid var(--green,#3B6D11)">'+profileAltImgBadge(u.username)+'</span>'
       : '<div style="width:72px;height:72px;border-radius:50%;background:#E1F5EE;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:#0F6E56;flex-shrink:0">'+ini(displayName)+'</div>')+
-    '<div>'+(isOwnProfile?'':'<div style="font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--text-3);margin-bottom:1px">SPELARE</div>')+'<div style="font-size:22px;font-weight:700;color:var(--text)">'+esc(displayName)+'</div>'+
+    '<div>'+(isOwnProfile?'':'<div style="font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--text-3);margin-bottom:1px">SPELARE</div>')+'<div style="font-size:22px;font-weight:700;color:var(--text)">'+esc(displayName)+inactiveBadgeHTML(u)+'</div>'+
+      (userMemorial(u) ? '<div style="font-size:13px;color:#5B21B6;margin-top:3px;max-width:420px">🕊 <i>Till minne av ' + esc(displayName) + '.</i>' + (u.memorialText ? ' ' + esc(u.memorialText) : '') + '</div>' : (userInactive(u) ? '<div style="font-size:12px;color:var(--text-3);margin-top:2px">Inaktiv spelare – statistiken finns kvar</div>' : ''))+
     (playerBrandLogoTag(u.username, 20)?'<div class="brand-logo-box" style="background:#fff;border-radius:8px;padding:4px 9px;display:inline-flex;align-items:center;margin-top:5px">'+playerBrandLogoTag(u.username, 20)+'</div>':'')+
     (u.hcp!=null?'<div style="font-size:13px;color:var(--text-2);margin-top:3px">HCP '+fmtHcp(u.hcp)+(u.gender?' · '+(u.gender==='kvinna'?'Kvinna':'Man'):'')+'</div>':'')+
     '</div></div>';
@@ -33661,6 +33675,8 @@ function renderUsersList() {
   // eftersom listan sorteras om för visningen.
   var sortedUsers = users.slice().sort(function(a, b){
     // Bara admin ser admin-gruppen överst; för spelare sorteras alla i bokstavsordning
+    var aIn = userInactive(a), bIn = userInactive(b);
+    if(aIn !== bIn) return aIn ? 1 : -1; // release 573: inaktiva sist
     var aAdmin = admin && a.role === 'admin', bAdmin = admin && b.role === 'admin';
     if(aAdmin !== bAdmin) return aAdmin ? -1 : 1;
     return (a.name||a.username).localeCompare(b.name||b.username, 'sv');
@@ -33702,10 +33718,11 @@ function renderUsersList() {
       : '<div class="avatar-ph" style="width:40px;height:40px;font-size:14px;flex-shrink:0">'+ini(displayName)+'</div>';
     // Kompakt rad: bild, namn och märkeslogga (+ en liten timglasikon för admin om kontot väntar
     // på klubbhus, så att det inte missas). Tryck fäller ut resten.
-    return divider + '<div class="card pc'+(isOpen?' pc-open':'')+'">'+
+    if(userInactive(u) && !(idx > 0 && userInactive(sortedUsers[idx-1]))) divider = '<div style="display:flex;align-items:center;gap:10px;margin:18px 0 10px"><div style="flex:1;height:1px;background:var(--border)"></div><span style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">Inaktiva spelare · finns kvar i statistiken</span><div style="flex:1;height:1px;background:var(--border)"></div></div>';
+    return divider + '<div class="card pc'+(isOpen?' pc-open':'')+'"'+(userInactive(u)?' style="opacity:.82"':'')+'>'+
       '<div class="pc-head" onclick="togglePlayerCard(this, \''+esc(cardKey)+'\')">'+
         smallAvatar+
-        '<div class="pc-name">'+esc(displayName)+
+        '<div class="pc-name">'+esc(displayName)+inactiveBadgeHTML(u, true)+
           (admin && isPendingUser(u) ? ' <i class="ti ti-hourglass" title="Väntar på klubbhus" style="color:#185FA5;font-size:14px"></i>' : '')+
           (admin && u.role==='admin' ? ' <span class="badge badge-gold" style="font-size:10px;vertical-align:2px">Admin</span>' : '')+
           (u.isTest ? ' <span class="badge" style="font-size:10px;vertical-align:2px;background:#F2C14E;color:#3A2A00">🧪 Test</span>' : '')+
@@ -34089,6 +34106,17 @@ function openEditUser(i) {
   h += '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;font-weight:600"><input type="checkbox" id="u-isplayer" '+(isPlayerDefault?'checked':'')+' style="width:auto;margin:0"> Spelare i tourer</label>';
   h += '<p style="font-size:11px;color:var(--text-2);margin:6px 0 0 26px">Avgör om kontot syns som spelare (i resultat, OoM, anmälningar) i de tourer det har åtkomst till.</p>';
   h += '</div>';
+  // Release 573: inaktiv spelare
+  var _ir = u.inactiveReason || 'quit';
+  h += '<div class="field" style="background:var(--surface2);border-radius:10px;padding:10px 12px">';
+  h += '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;font-weight:600"><input type="checkbox" id="u-inactive" '+(u.inactive?'checked':'')+' onchange="toggleInactiveFields(this.checked)" style="width:auto;margin:0"> Inaktiv spelare</label>';
+  h += '<p style="font-size:11px;color:var(--text-2);margin:6px 0 0 26px">För den som slutat spela eller gått bort. Spelaren finns kvar i all statistik, historik och alla resultat, men kan inte logga in, får inga notiser och går inte att välja till nya ronder, kallelser eller utmaningar. Låt "Spelare i tourer" vara ikryssad så att statistiken syns.</p>';
+  h += '<div id="u-inactive-wrap" style="margin:8px 0 0 26px;display:'+(u.inactive?'':'none')+'">';
+  [['quit','Har slutat spela'],['memorial','Till minne – har gått bort'],['other','Annat']].forEach(function(o){
+    h += '<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;margin:3px 0"><input type="radio" name="u-inactive-reason" value="'+o[0]+'" '+(_ir===o[0]?'checked':'')+' onchange="toggleInactiveFields(true)" style="width:auto;margin:0"> '+o[1]+'</label>';
+  });
+  h += '<div id="u-memorial-wrap" style="margin-top:6px;display:'+(u.inactive&&_ir==='memorial'?'':'none')+'"><label style="font-size:12px">Minnestext på profilen (valfritt)</label><textarea id="u-memorial-text" rows="2" maxlength="300" placeholder="t.ex. En fantastisk lagkamrat och vän – alltid först till första tee." style="width:100%;box-sizing:border-box">'+esc(u.memorialText||'')+'</textarea></div>';
+  h += '</div></div>';
   h += '<div class="field"><label>Profilbild</label>';
   h += '<div id="u-img-prev">'+(u.img?'<img src="'+u.img+'" class="avatar-preview">':'')+'</div>';
   h += '<button type="button" class="btn btn-sm" id="u-img-btn"><i class="ti ti-upload"></i> '+(u.img?'Byt bild':'Välj bild')+'</button>';
@@ -34197,6 +34225,17 @@ function saveEditUser(i) {
   recordHcpChange(u, newHcpU); // sparas i spelarens HCP-historik (Mitt HCP)
   u.hcp = newHcpU;
   u.isPlayer = document.getElementById('u-isplayer').checked;
+  var _inEl = document.getElementById('u-inactive');
+  if(_inEl) {
+    if(_inEl.checked) {
+      if(!u.inactive) u.inactiveAt = Date.now();
+      u.inactive = true;
+      var _rEl = document.querySelector('input[name="u-inactive-reason"]:checked');
+      u.inactiveReason = _rEl ? _rEl.value : 'quit';
+      var _mt = document.getElementById('u-memorial-text');
+      if(u.inactiveReason === 'memorial' && _mt && _mt.value.trim()) u.memorialText = _mt.value.trim().slice(0, 300); else delete u.memorialText;
+    } else { delete u.inactive; delete u.inactiveAt; delete u.inactiveReason; delete u.memorialText; }
+  }
   u.role = document.querySelector('input[name="u-role"]:checked').value;
   u.tourAccess = _pendingTourAccess.slice();
   var clubIds = readClubAccessField();
@@ -34289,6 +34328,29 @@ function currentClub() { return clubById(currentClubId()); }
 function itemClub(x) { return (x && x.clubhouse) || DEFAULT_CLUB_ID; }
 function inCurrentClub(x) { return itemClub(x) === currentClubId(); }
 function clubTours() { var id = currentClubId(); return (S.tours||[]).filter(function(t){ return itemClub(t) === id; }); }
+// ── INAKTIVA SPELARE (release 573) ─────────────────────────────────────────
+// En spelare som slutat spela golf – eller gått bort – kan göras inaktiv av admin.
+// Spelaren finns kvar i ALL statistik, historik, resultat, OoM, tourer och profiler
+// (tourens spelarindex rörs aldrig), men kan inte logga in, får inga notiser och går
+// inte att välja till nya ronder, kallelser, utmaningar, Ryder Cup eller som vän.
+// u.inactive = true, u.inactiveAt, u.inactiveReason: 'quit' | 'memorial' | 'other',
+// u.memorialText (valfri minnestext som visas på profilen när reason = 'memorial').
+function userInactive(u) { if(typeof u === 'string') u = findUser(u); return !!(u && u.inactive); }
+function userActive(u) { return !!u && !u.inactive; }
+function userMemorial(u) { if(typeof u === 'string') u = findUser(u); return !!(u && u.inactive && u.inactiveReason === 'memorial'); }
+function inactiveBadgeHTML(u, small) {
+  if(!userInactive(u)) return '';
+  var fs = small ? 10 : 11;
+  return userMemorial(u)
+    ? ' <span class="badge" title="Till minne" style="font-size:' + fs + 'px;vertical-align:2px;background:#EDE9FE;color:#5B21B6">🕊 Till minne</span>'
+    : ' <span class="badge" title="Inaktiv spelare" style="font-size:' + fs + 'px;vertical-align:2px;background:var(--surface2);color:var(--text-2);border:1px solid var(--border)">Inaktiv</span>';
+}
+function toggleInactiveFields(on) {
+  var w = document.getElementById('u-inactive-wrap'); if(w) w.style.display = on ? '' : 'none';
+  var m = document.querySelector('input[name="u-inactive-reason"]:checked');
+  var mt = document.getElementById('u-memorial-wrap'); if(mt) mt.style.display = on && m && m.value === 'memorial' ? '' : 'none';
+}
+
 function clubUsers(clubId) {
   clubId = clubId || currentClubId();
   return (S.users||[]).filter(function(u){ return userClubIds(u).indexOf(clubId) >= 0; });
