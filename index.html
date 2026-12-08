@@ -355,7 +355,10 @@ body.has-bnav.kb-open #bnav{display:none}
 #bsheet .bs-grab span{display:block;width:40px;height:5px;border-radius:3px;background:#d5dad7;margin:0 auto}
 #bsheet .bs-head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 10px}
 #bsheet .bs-head b{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
-#bsheet{max-height:calc(92vh / var(--ctz,1));overflow-y:auto;-webkit-overflow-scrolling:touch}
+#bsheet{max-height:calc(92vh / var(--ctz,1));overflow:hidden;display:flex;flex-direction:column}
+#bsheet .bs-grab,#bsheet .bs-head{flex-shrink:0}
+#bsheet .bs-grid{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:4px}
+
 #bsheet .bs-ts{display:flex;align-items:center;gap:4px}
 #bnav button[data-k="mer"]{position:relative}
 .fr-badge{position:absolute;top:2px;right:calc(50% - 22px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#E24B4A;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--surface)}
@@ -539,6 +542,18 @@ html[data-theme="dark"] .wb-card{background:linear-gradient(135deg,#33290F,var(-
 #bsheet .bs-it.bs-wide .bs-tx{flex:1}
 #bsheet .bs-chev{font-size:20px !important;opacity:.7;flex-shrink:0}
 #bsheet .bs-it.bs-half{flex-direction:row;text-align:left;justify-content:center;gap:12px}
+/* Release 580: kompaktare rutor på mobil – ikon till vänster, text till höger – så att hela menyn oftast ryms utan skroll */
+@media (max-width:520px){
+  #bsheet .bs-grid{gap:7px}
+  #bsheet .bs-it{flex-direction:row;text-align:left;justify-content:flex-start;padding:9px 10px;gap:9px;border-radius:12px}
+  #bsheet .bs-it > i{font-size:22px;flex-shrink:0}
+  #bsheet .bs-lb{font-size:13.5px}
+  #bsheet .bs-sb{font-size:10.5px}
+  #bsheet .bs-grid .bs-it.bs-wide{padding:9px 12px;gap:10px}
+  #bsheet .bs-it.bs-wide > i:first-child{font-size:24px}
+  #bsheet .bs-grab{padding:4px 0 8px}
+  #bsheet .bs-head{margin-bottom:8px}
+}
 #bnav .bn-main .bn-c{position:relative;transition:background .25s}
 #bnav .bn-main .bn-dot{display:none;position:absolute;top:-2px;right:-2px;width:14px;height:14px;border-radius:50%;background:#E24B4A;border:2px solid var(--surface);animation:bnPulse 1.6s ease-out infinite}
 #bnav .bn-main.st-casual .bn-dot{display:block}
@@ -3416,6 +3431,7 @@ function openBottomSheet() {
   try { markTextSizeButtons(); } catch(e) {}
   var sh = document.getElementById('bsheet');
   sh.style.transform = '';
+  try { var g0 = sh.querySelector('.bs-grid'); if(g0) g0.scrollTop = 0; } catch(e) {}
   sh.classList.add('open');
   document.getElementById('bsheet-bg').classList.add('open');
   syncBottomNav();
@@ -3437,10 +3453,23 @@ function setupBottomNav() {
   if(!sh || sh._bnavInit) return;
   sh._bnavInit = true;
   // Dra ner arket för att stänga (följer fingret, stänger vid > 70 px)
-  var y0 = null, dy = 0;
-  function start(e){ y0 = (e.touches ? e.touches[0] : e).clientY; dy = 0; sh.classList.add('dragging'); }
-  function move(e){ if(y0 === null) return; dy = Math.max(0, (e.touches ? e.touches[0] : e).clientY - y0); sh.style.transform = 'translateY('+dy+'px)'; if(dy > 4 && e.cancelable) e.preventDefault(); }
-  function end(){ if(y0 === null) return; y0 = null; sh.classList.remove('dragging'); if(dy > 70) closeBottomSheet(); else sh.style.transform = ''; syncBottomNav(); }
+  var y0 = null, dy = 0, grid = sh.querySelector('.bs-grid');
+  // Release 580: tidigare kunde man inte skrolla tillbaka upp i menyn – ett drag nedåt flyttade hela
+  // arket i stället (och kunde stänga det). Nu dras arket bara från greppet/rubriken, eller när
+  // rutorna redan är skrollade högst upp; annars skrollar fingret innehållet som vanligt.
+  function start(e){
+    var t = e.target, onHead = t && t.closest && t.closest('.bs-grab, .bs-head');
+    if(!onHead && grid && grid.scrollTop > 0) { y0 = null; return; }
+    if(t && t.closest && t.closest('.bs-ts')) { y0 = null; return; } // textstorleksknapparna
+    y0 = (e.touches ? e.touches[0] : e).clientY; dy = 0; sh.classList.add('dragging');
+  }
+  function move(e){
+    if(y0 === null) return;
+    var d = (e.touches ? e.touches[0] : e).clientY - y0;
+    if(d < 0 || (grid && grid.scrollTop > 0)) { if(dy === 0) { y0 = null; sh.classList.remove('dragging'); sh.style.transform = ''; } return; }
+    dy = d; sh.style.transform = 'translateY('+dy+'px)'; if(dy > 4 && e.cancelable) e.preventDefault();
+  }
+  function end(){ sh.classList.remove('dragging'); if(y0 === null) { if(!dy) sh.style.transform = ''; return; } y0 = null; if(dy > 70) closeBottomSheet(); else sh.style.transform = ''; syncBottomNav(); }
   sh.addEventListener('touchstart', start, { passive: true });
   sh.addEventListener('touchmove', move, { passive: false });
   sh.addEventListener('touchend', end);
@@ -27554,6 +27583,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '8 december 2026 (580)',
+    items: [
+      { type: 'fixed', text: 'Mer-menyn på mobilen: när man skrollat ner gick det inte att skrolla tillbaka upp – hela menyn flyttade sig nedåt i stället och delar (som Textstorlek) försvann eller menyn stängdes. Nu ligger rubriken och Textstorlek fast överst, bara rutorna skrollar, och menyn stängs bara när man drar i greppet/rubriken eller när rutorna redan är högst upp.' },
+      { type: 'improved', text: 'Mer-menyn är mer kompakt på mobilen (ikon till vänster, text till höger) så att hela menyn oftast ryms utan att man behöver skrolla.' },
+    ]
+  },
   {
     date: '8 december 2026 (579)',
     items: [
