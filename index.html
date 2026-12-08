@@ -4519,9 +4519,8 @@ function showCourseDataPage() {
 function renderCourseDataPage() {
   var el = document.getElementById('course-data-content');
   if(!el) return;
-  el.innerHTML = '<div id="course-db-section-page"></div><div id="course-bank-section-page"></div>';
+  el.innerHTML = '<div id="course-db-section-page"></div>';
   renderCourseDbSection('course-db-section-page');
-  renderCourseBankSection('course-bank-section-page');
 }
 
 // Egen undersida (nås via Inställningar) för märkeslogotyper ("What's in the
@@ -24692,6 +24691,7 @@ function openEditCourse(id) {
       '<div id="cd-image-preview" style="margin-bottom:8px">'+(getCourseImage(c.name) ? '<img src="'+getCourseImage(c.name)+'" style="width:100%;max-height:160px;object-fit:cover;border-radius:8px">' : '<p style="font-size:12px;color:var(--text-3);margin:0">Ingen bild uppladdad än.</p>')+'</div>' +
       '<input type="file" id="cd-image-file" accept="image/*" style="display:none" onchange="handleCourseDbImageUpload(this.files[0], document.getElementById(\'cd-name\').value);this.value=\'\'">' +
       '<button type="button" class="btn btn-sm" onclick="document.getElementById(\'cd-image-file\').click()"><i class="ti ti-photo"></i> '+(getCourseImage(c.name)?'Byt bild':'Ladda upp bild')+'</button>' +
+      (getCourseImage(c.name) ? ' <a class="btn btn-sm" href="'+esc(getCourseImage(c.name))+'" target="_blank" rel="noopener" download="'+esc(courseKey(c.name).replace(/\s+/g,'-'))+'.jpg"><i class="ti ti-download"></i> Ladda ner</a>' : '') +
     '</div>' +
     '<div class="field"><label>Bannamn *</label><input id="cd-name" type="text" value="'+esc(c.name)+'"></div>' +
     '<div class="field"><label>Klubb</label><input id="cd-klubb" type="text" value="'+esc(c.klubb||'')+'"></div>' +
@@ -27080,6 +27080,10 @@ function courseBankImgErr(img) {
 function renderCourseBankSection(targetId) {
   var el = document.getElementById(targetId || 'course-bank-section');
   if(!el) return;
+  // Release 574: Bildbank för banor är borttagen ur gränssnittet – bandatabasen visar bilden på
+  // varje bana och "Ladda ner" finns i Redigera bana. OBS: bara VISNINGEN är borttagen.
+  // Själva bildbanken (golfapp/courseBank + Firebase Storage) är orörd, så inga banbilder försvinner.
+  el.innerHTML = ''; return;
   if(!isAdmin()) { el.innerHTML = ''; return; }
   // Bilden kan ligga i fältet "url" (nyare uppladdningar) eller "img" (äldre) – eller vara en
   // statisk bild i repot. getCourseImage() hanterar alla fall; tidigare lästes bara "img",
@@ -27494,6 +27498,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '8 december 2026 (574)',
+    items: [
+      { type: 'changed', text: 'Sidan "Bildbank för banor" är borttagen – den visade samma bilder som bandatabasen. Knappen "Ladda ner" för en banbild finns nu i Redigera bana, bredvid "Byt bild". Inga bilder är borttagna: alla banbilder ligger kvar och visas precis som förut.' },
+    ]
+  },
   {
     date: '8 december 2026 (573)',
     items: [
