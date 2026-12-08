@@ -27590,6 +27590,12 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '8 december 2026 (583)',
+    items: [
+      { type: 'fixed', text: 'Säkerhet: konton kan bara raderas av admin. Klubbhusadmin kan fortfarande avslå nya ansökningar som väntar på godkännande, men inte ta bort godkända konton – och ingen kan ta bort sitt eget konto.' },
+    ]
+  },
+  {
     date: '8 december 2026 (582)',
     items: [
       { type: 'improved', text: 'Trophy room: klubbhusets namn syns tydligare – större, fetare guldtext på en mörk platta så att det inte försvinner i lampornas ljus.' },
@@ -35638,6 +35644,9 @@ function rejectPendingUser(username) {
   if(!isAdmin()) return;
   var i = getUsers().findIndex(function(x){ return x.username === username; });
   if(i < 0) return;
+  // Release 583: konton raderas bara av huvudadmin. Klubbhusadmin får bara avslå VÄNTANDE ansökningar.
+  if(!isSuperAdmin() && !isPendingUser(getUsers()[i])) { alert('Endast admin kan ta bort konton.'); return; }
+  if(currentUser && username === currentUser.username) { alert('Du kan inte ta bort ditt eget konto.'); return; }
   if(!confirm('Ta bort kontot "' + username + '"? Det går inte att ångra.')) return;
   if(S.users[i]) _localDeleted.users[S.users[i].username] = true;
   S.users.splice(i, 1);
