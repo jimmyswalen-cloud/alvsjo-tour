@@ -526,7 +526,8 @@ body:has(#users-screen:not([style*="none"]) #global-player-profile.lk-open:not([
 #global-player-profile.lk-open>p.section-title,#global-player-profile.lk-open .pf-sec>p.section-title,#global-player-profile.lk-open>h3{color:#F3DE9C !important;text-shadow:0 1px 4px rgba(0,0,0,.8)}
 /* Release 586: skåpsprofilen – märkesloggan frilagd på mässingsskylten, brev i stället för grön knapp, glaskort */
 #global-player-profile.lk-open>.back-btn+.row .brand-logo-box{background:transparent !important;padding:0 !important;box-shadow:none !important}
-#global-player-profile.lk-open>.back-btn+.row .brand-logo-box img{filter:grayscale(1) contrast(12) brightness(.9);mix-blend-mode:multiply}
+#global-player-profile.lk-open>.back-btn+.row img.brand-logo{box-shadow:none !important;border:none !important;border-radius:0 !important}
+#global-player-profile.lk-open>.back-btn+.row .brand-logo-box img:not([data-ink]){filter:grayscale(1) contrast(12) brightness(.9);mix-blend-mode:multiply}
 #global-player-profile.lk-open #fr-prof-btns [onclick^="openDM"]{display:none}
 #global-player-profile.lk-open #fr-prof-btns .btn{background:rgba(255,255,255,.14) !important;color:#F4EEDC !important;border:1px solid rgba(255,255,255,.28) !important;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .lk-letter{position:absolute;right:16px;top:50%;width:54px;height:38px;margin-top:-17px;border:none;padding:0;cursor:pointer;transform:rotate(-6deg);transition:transform .15s;
@@ -22245,8 +22246,42 @@ function frSearchRow(u) {
 }
 // Knapp i spelarprofilen
 // Release 586: i skåpet är "Skicka meddelande" ett brev med lacksigill på mässingsskylten
+// Release 586: märkesloggan på skåpets mässingsskylt "trycks" i mörkt bläck – bakgrunden (vit, grå eller
+// annan enfärgad) blir helt genomskinlig och bara loggans text/tryck blir kvar.
+function lkInkLogo(img) {
+  if(!img || img.dataset.inkBound) return;
+  img.dataset.inkBound = '1';
+  var run = function(){
+    if(img._inkSrc && img.src === img._inkSrc) return;
+    if(img.dataset.ink === 'x') return;
+    try {
+      var w = img.naturalWidth, h = img.naturalHeight; if(!w || !h) return;
+      var sc = Math.min(1, 480 / w), cw = Math.max(1, Math.round(w * sc)), ch = Math.max(1, Math.round(h * sc));
+      var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+      var x = c.getContext('2d'); x.drawImage(img, 0, 0, cw, ch);
+      var d = x.getImageData(0, 0, cw, ch), p = d.data;
+      var L = function(i){ return 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; };
+      // bakgrund = snittet av hörnen (som inte redan är genomskinliga)
+      var corners = [0, (cw - 1) * 4, (ch - 1) * cw * 4, ((ch - 1) * cw + cw - 1) * 4], bs = 0, bn = 0, opaqueBg = false;
+      corners.forEach(function(i){ if(p[i + 3] > 200) { bs += L(i); bn++; opaqueBg = true; } });
+      var bg = bn ? bs / bn : 255, span = Math.max(40, bg > 128 ? bg : 255 - bg);
+      for(var i = 0; i < p.length; i += 4) {
+        var a0 = p[i + 3] / 255, ink;
+        if(opaqueBg) ink = Math.min(1, Math.max(0, (Math.abs(L(i) - bg) - 18) / (span - 18)));
+        else ink = a0 * Math.min(1, Math.max(0.35, 1 - L(i) / 255 + 0.35));
+        p[i] = 30; p[i + 1] = 20; p[i + 2] = 8; p[i + 3] = Math.round(255 * Math.min(1, ink * 1.15));
+      }
+      x.putImageData(d, 0, 0);
+      img.dataset.ink = '1'; img.style.filter = 'none'; img.style.mixBlendMode = 'normal'; img.style.background = 'transparent';
+      img._inkSrc = c.toDataURL('image/png'); img.src = img._inkSrc;
+    } catch(e) { img.dataset.ink = 'x'; }
+  };
+  img.addEventListener('load', run);
+  if(img.complete && img.naturalWidth) run();
+}
 function lkDecorateProfile(el) {
   if(!el || !el.classList.contains('lk-open')) return;
+  try { el.querySelectorAll(':scope>.back-btn+.row img.brand-logo').forEach(function(im){ if(!/^data:/.test(im.src)) { im.crossOrigin = im.crossOrigin || null; } lkInkLogo(im); }); } catch(e) {}
   var plate = el.querySelector(':scope>.back-btn+.row'), w = el.querySelector('#fr-prof-btns'); if(!plate) return;
   var old = plate.querySelector('.lk-letter'); if(old) old.remove();
   var u = w ? w.dataset.u : null;
@@ -29874,6 +29909,7 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'Rumsbilder: Scorekortshållaren, Gamebook och Gamebook-ikonen ligger inbakade igen tills de flyttats till molnet, så "Flytta alla till molnet" kan ladda upp dem. Knappen säger nu till om det inte finns något att flytta, och bilder som saknas helt märks med "Saknas – ladda upp med Byt".' },
       { type: 'new', text: 'Omklädningsrummet har fått fler vyer: när du sveper till nästa sida skåp panorerar väggen i sidled, som när man vrider på huvudet – fönstret mot banan i morgondimma, pokalhyllan med hickoryklubborna och kvällshörnet med spegeln och fåtöljen. Vyerna kan bytas under Rumsbilder (Omklädningsrummet – vy 2, 3 och 4).' },
       { type: 'changed', text: 'Märkesloggorna (Titleist, TaylorMade, PING m.fl.) har inte längre en vit ruta bakom sig i tourens spelarlista, på spelarkorten och i profilerna – loggan står frilagd direkt på pappret. På spelarskåpets mörka glaskort visas loggan ljus.' },
+      { type: 'changed', text: 'Spelarskåpet: märkesloggan på mässingsskylten visas nu som ett mörkt tryck direkt på mässingen – loggans bakgrund görs helt genomskinlig och bara texten/trycket blir kvar.' },
       { type: 'fixed', text: 'Skrivbordet och griffeltavlan: rubriken på lädret/tavlan får mer plats – mer av underlägget syns och långa rubriker som "Kontroll & reparation" krymps till en rad i stället för att flyta ut över pappret.' },
       { type: 'changed', text: 'Inloggningen: klubbens logga och namn sitter en bit längre ner över dörren, med mer luft mot skärmens överkant.' },
       { type: 'changed', text: 'Startsidan: profilkortet visar nu ditt favoritmärke (t.ex. Titleist) till höger. Klubbhusväljaren – som bara admin med flera klubbhus ser – har flyttat upp till en liten mässingsskylt i högra hörnet av receptionen, ovanför lampan.' },
