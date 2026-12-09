@@ -4130,6 +4130,15 @@ function rcpBoardItem() {
         btn: 'Fortsätt', go: "openCasualRound('" + r.id + "')" };
     }
   } catch(e) {}
+  // Release 586: tourens livescoring (bollen spelar idag) och Ryder Cup-match idag ligger först på tavlan
+  try {
+    var bs = bnavMainState();
+    if(bs && bs.kind === 'tour') { var tt = (S.tours || []).find(function(x){ return x.id === bs.tourId; }), g0 = bs.event && bs.event.teeGroups ? bs.event.teeGroups[bs.gIdx] : null;
+      return { live: true, kicker: 'Idag · livescoring', title: (bs.event && bs.event.name) || 'Dagens rond', line: (tt ? tt.name : '') + (g0 && g0.time ? ' · start ' + g0.time : '') + (bs.event && bs.event.course ? ' · ' + bs.event.course : ''),
+        plate: ((bs.event && bs.event.name) || 'Tävling') + ' spelas idag', btn: 'Livescoring', go: "goToMyLiveScoring('" + bs.tourId + "','" + bs.eventId + "'," + bs.gIdx + ")" }; }
+    if(bs && bs.kind === 'ryder') return { live: true, kicker: 'Idag · Ryder Cup', title: bs.t.name + ' · Pass ' + (bs.si + 1), line: 'Din match spelas idag', plate: bs.t.name + ' spelas idag', btn: 'Öppna matchen',
+      go: "enterTour('" + bs.tourId + "');setTimeout(function(){rcOpenLive(" + bs.si + ',' + bs.i + ")},250)" };
+  } catch(e) {}
   var nx = null, rc = null;
   try { nx = findMyNextRoundInfo(); } catch(e) {}
   try { rc = rcMyNextSession(); } catch(e) {}
@@ -4138,14 +4147,14 @@ function rcpBoardItem() {
   var useRc = rc && !(rcStale && nxDate) && (!nxDate || rcStale || (rcDate && rcDate <= nxDate) || (rc.m && rcDate === today));
   if(useRc) {
     var t = rc.t, pts = rcPoints(t), A = rcTeam(t, 'A'), B = rcTeam(t, 'B'), isToday = rcDate === today;
-    return { live: isToday, hide: 'ryder', kicker: (isToday ? 'Idag · ' : '') + 'Ryder Cup', title: t.name + ' · Pass ' + (rc.si + 1),
+    return { live: isToday, hide: '', kicker: (isToday ? 'Idag · ' : '') + 'Ryder Cup', title: t.name + ' · Pass ' + (rc.si + 1),
       line: A.name + ' ' + rcFmt(pts.A) + ' – ' + rcFmt(pts.B) + ' ' + B.name + (rcDate && !isToday ? ' · ' + formatSvDateFull(rcDate) : ''),
       plate: isToday ? t.name + ' spelas idag' : '', btn: rc.m ? 'Öppna matchen' : 'Till cupen',
       go: rc.m ? "enterTour('" + t.id + "');setTimeout(function(){rcOpenLive(" + rc.si + ',' + rc.m.i + ")},250)" : "enterTour('" + t.id + "')" };
   }
   if(nx && !nx.declined) {
     var isT = nxDate === today, e = nx.event, tr = nx.tour;
-    return { live: isT, hide: 'next', kicker: (isT ? 'Idag' : 'Nästa tävling') + ' · ' + tr.name, title: e.name,
+    return { live: isT, hide: '', kicker: (isT ? 'Idag' : 'Nästa tävling') + ' · ' + tr.name, title: e.name,
       line: (isT ? '' : formatSvDateFull(nx.date) + ' · ') + (e.course && e.course !== e.name ? e.course : '') + (nx.registered ? ' · anmäld' : ''),
       plate: isT ? e.name + ' spelas idag' : '', btn: nx.registered ? (isT ? 'Mitt resultat' : 'Till tävlingen') : 'Anmäl dig',
       go: nx.registered ? "rcpGoEvent('" + tr.id + "','" + (e.id || '') + "')" : 'goToMyRegistration(\'' + tr.id + '\',' + nx.eventIndex + ')', warn: !nx.registered };
@@ -6596,7 +6605,8 @@ function renderBoardRoom(keepScroll, scrollToMe) {
   var nr = document.getElementById('bd-rows');
   if(nr) {
     if(st) nr.scrollTop = st;
-    else if(scrollToMe && meIdx > 3) { var r = document.getElementById('bd-r-' + meIdx); if(r) nr.scrollTop = Math.max(0, r.offsetTop - nr.clientHeight / 2); }
+    // Release 586: tavlan börjar alltid uppifrån så att ledarna syns – din egen rad är markerad
+    else nr.scrollTop = 0;
   }
 }
 
@@ -29830,6 +29840,8 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'Rumsbilder: Scorekortshållaren, Gamebook och Gamebook-ikonen ligger inbakade igen tills de flyttats till molnet, så "Flytta alla till molnet" kan ladda upp dem. Knappen säger nu till om det inte finns något att flytta, och bilder som saknas helt märks med "Saknas – ladda upp med Byt".' },
       { type: 'new', text: 'Omklädningsrummet har fått fler vyer: när du sveper till nästa sida skåp panorerar väggen i sidled, som när man vrider på huvudet – fönstret mot banan i morgondimma, pokalhyllan med hickoryklubborna och kvällshörnet med spegeln och fåtöljen. Vyerna kan bytas under Rumsbilder (Omklädningsrummet – vy 2, 3 och 4).' },
       { type: 'changed', text: 'Märkesloggorna (Titleist, TaylorMade, PING m.fl.) har inte längre en vit ruta bakom sig i tourens spelarlista, på spelarkorten och i profilerna – loggan står frilagd direkt på pappret. På spelarskåpets mörka glaskort visas loggan ljus.' },
+      { type: 'fixed', text: 'Resultattavlan (OoM) börjar nu alltid överst så att ettan och tvåan syns direkt – tidigare skrollade den ner till din egen placering. Din rad är fortfarande markerad.' },
+      { type: 'fixed', text: 'Livescoring på startsidan: spelar din boll idag visar receptionens tavla "Idag · livescoring" med knappen Livescoring som går direkt in i scorekortet (Ryder Cup-match idag: Öppna matchen). Korten för kommande rond och Ryder Cup-pass under disken döljs inte längre – där finns som förut Gå med/skapa boll, Side bets, Mitt resultat och Lämna in uppställning.' },
       { type: 'fixed', text: 'Långa namn på mässingsskyltarna (receptionen, tourpärmen och scorekortshållaren) krymps nu så att hela namnet får plats – t.ex. "Jonssons Tour" – i stället för att klippas med "…". Riktigt långa namn delas på två rader.' },
       { type: 'fixed', text: 'ClubhouseTour-loggan längst ner på sidorna är nu vit på klubbhusets mörka bakgrunder (receptionen, tourpärmen, skrivbordet, griffeltavlan och scorekortshållaren) i stället för svart.' },
       { type: 'new', text: 'Scorekortet: score förs nu på ett riktigt scorekort i läderhållaren – hålen som rader (Hål · Par · Index), spelarna som kolumner och siffrorna handskrivna. Birdie ringas in, eagle får dubbel ring, bogey en fyrkant och dubbelbogey eller sämre dubbel fyrkant, precis som på ett papperskort. Puttar står som en liten siffra i rutans hörn. Hålet du spelar lyser i mässing och rutan som pennan står i blinkar. Ut 1–9 / In 10–18 och summor per nio och totalt. Fler än fyra spelare: bläddra med ‹ ›. Tryck i en ruta så öppnas samma popup som tidigare för slag och sedan puttar – likadant i sällskapsronden och i tourens livescoring. Pennan markerar nästa spelare som saknar slag på hålet.' },
