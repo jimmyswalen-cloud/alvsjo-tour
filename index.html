@@ -27990,7 +27990,7 @@ var RELEASE_NOTES = [
     items: [
       { type: 'new', text: 'Tourer på anslagstavlan: tourlistan sitter nu på klubbhusets korktavla, precis som Statistik. Varje tour är ett uppnålat papper med färgade nålar, och Pågående, Kommande och Avslutade tourer har egna lappar. Sök & anmäl till tour har samma anslagstavla. Headern är borttagen här så att tavlan får hela skärmen.' },
       { type: 'new', text: 'Tour i bottenmenyn öppnar nu en egen anslagstavla i klubbhuset (hylla med golfmotiv och korktavla), precis som Statistik och Troférummet, med lappar för Pågående, Kommande, Historiska och Sök & anmäl. Lapparna visar hur många tourer som finns i varje grupp, och varje lapp leder till en egen sida med bara de tourerna. Admin skapar nya tourer och Ryder Cup med mässingsskyltarna under tavlan.' },
-      { type: 'new', text: 'Omklädningsrummet: Spelare (i Mer och på startsidan) öppnar nu klubbhusets omklädningsrum. Varje spelare har ett eget skåp med namnet på mässingsskylten och sin bild på dörren, i bokstavsordning, fem skåp per sida. Svep i sidled eller använd pilarna för fler. Tryck på ett skåp så öppnas det – spelarens profil visas inne i skåpet, med hyllan överst och namnet på en mässingsskylt. Knappen Lista visar den vanliga spelarlistan.' },
+      { type: 'new', text: 'Omklädningsrummet: Spelare (i Mer och på startsidan) öppnar nu klubbhusets omklädningsrum. Varje spelare har ett eget skåp med namnet på mässingsskylten och sin bild på dörren, i bokstavsordning, fem skåp per sida. Svep i sidled eller använd pilarna för fler. Min profil öppnas också i ditt eget skåp. Tryck på ett skåp så öppnas det – spelarens profil visas inne i skåpet, med hyllan överst och namnet på en mässingsskylt. Knappen Lista visar den vanliga spelarlistan.' },
     ]
   },
   {
@@ -33906,7 +33906,9 @@ var _myProfileImg = null;
 // Visar den fullständiga profilsidan (statistik, bag, golfkarta) för den inloggade användaren,
 // istället för att hoppa rakt till redigeringsformuläret.
 function viewMyProfile() {
+  try { closePlayersRoom(); } catch(e) {}
   showUsersView();
+  _gpFromLockers = 'me'; // release 585: Min profil öppnas i ditt eget skåp
   showGlobalPlayerProfile(currentUser.username);
 }
 
@@ -34178,7 +34180,7 @@ function showGlobalPlayerProfile(username) {
   if(profileEl && profileEl.style.display === 'none') _gpFromList = !_uvJustOpened && !!(listEl && listEl.style.display !== 'none');
   pfUsersChrome(false);
   if(listEl) listEl.style.display = 'none'; var cfEl = document.getElementById('users-club-filter'); if(cfEl) cfEl.style.display = 'none';
-  if(profileEl) { profileEl.style.display = ''; profileEl.innerHTML = buildGlobalPlayerProfileHTML(username); profileEl.classList.toggle('lk-open', !!_gpFromLockers); }
+  if(profileEl) { profileEl.style.display = ''; profileEl.innerHTML = buildGlobalPlayerProfileHTML(username); profileEl.classList.toggle('lk-open', !!_gpFromLockers); profileEl.dataset.lkFrom = _gpFromLockers === 'me' ? 'me' : ''; }
   _gpFromLockers = false; // release 585: skåpläget gäller bara profiler öppnade från omklädningsrummet
   setPageHero(currentUser && username === currentUser.username ? 'MIN PROFIL' : 'SPELARE');
   window.scrollTo(0, 0);
@@ -34186,7 +34188,10 @@ function showGlobalPlayerProfile(username) {
 
 function goBackFromGlobalProfile() {
   var _gpe = document.getElementById('global-player-profile');
-  if(_gpe && _gpe.classList.contains('lk-open')) { openPlayersRoom(); return; } // release 585: tillbaka till omklädningsrummet
+  if(_gpe && _gpe.classList.contains('lk-open')) {
+    if(_gpe.dataset.lkFrom !== 'me') { openPlayersRoom(); return; } // release 585: tillbaka till omklädningsrummet
+    _gpe.classList.remove('lk-open'); // Min profil: tillbaka dit man kom ifrån
+  }
   var listEl = document.getElementById('users-list');
   var profileEl = document.getElementById('global-player-profile');
   if(!_gpFromList && _uvPrev) {
