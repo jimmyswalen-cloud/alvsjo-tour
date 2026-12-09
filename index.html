@@ -370,7 +370,8 @@ body.oom-landscape #app-screen.tb>.tb-head,body.oom-landscape #app-screen.tb>.tb
 #bsheet .bs-grab span{display:block;width:40px;height:5px;border-radius:3px;background:#d5dad7;margin:0 auto}
 #bsheet .bs-head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 10px}
 #bsheet .bs-head b{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
-#bsheet{max-height:calc(92vh / var(--ctz,1));overflow:hidden;display:flex;flex-direction:column}
+#bsheet{max-height:calc(92vh / var(--ctz,1));overflow:hidden;display:flex;flex-direction:column;overscroll-behavior:contain;touch-action:pan-y}
+#bsheet-bg{touch-action:none}
 #bsheet .bs-grab,#bsheet .bs-head{flex-shrink:0}
 #bsheet .bs-grid{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:4px}
 
@@ -2133,7 +2134,7 @@ function lazyScan(root) {
   var fix = function(n){
     if(n.nodeType !== 1) return;
     var list = n.tagName === 'IMG' ? [n] : n.getElementsByTagName ? n.getElementsByTagName('img') : [];
-    for(var i = 0; i < list.length; i++) { var im = list[i]; if(!im.hasAttribute('decoding')) im.decoding = 'async'; if(!im.hasAttribute('loading') && !im.closest('#login-screen,.lk-letter')) im.loading = 'lazy'; }
+    // Release 606: ingen global lazy-laddning/asynkron avkodning längre – på iPhone gav den tomma bildrutor en stund när sidan ritades om
     if(n.hasAttribute && (n.hasAttribute('data-lzbg') || (n.querySelector && n.querySelector('[data-lzbg]')))) setTimeout(function(){ lazyScan(n.parentNode || document); }, 0);
     if(n.querySelectorAll) { if(n.style && n.style.backgroundImage) lqApply(n); var bgs = n.querySelectorAll('[style*="background-image"]'); for(var b = 0; b < bgs.length; b++) lqApply(bgs[b]); }
   };
@@ -3889,7 +3890,7 @@ function roomImgWarm() {
   try { (S.tours || []).forEach(function(t){ if(t && !t.deleted && /^https?:|^[\w\/.-]+\.(jpe?g|png|webp)$/i.test(t.img || '') && urls.indexOf(t.img) < 0) urls.push(t.img); }); } catch(e) {}
   if(!urls.length) { if(!roomImgWarm._n) roomImgWarm._n = 0; if(++roomImgWarm._n < 6) setTimeout(function(){ try { roomImgWarm(); } catch(e) {} }, 3000); return; }
   _roomWarmDone = true;
-  var i = 0, inflight = 0, MAX = 4, keep = ['reception','rcpFrame','binder','desk','chalk','stats','tours','trophyLobby','trophyWall','lockers'].map(function(k){ return S.roomImages && S.roomImages[k]; });
+  var i = 0, inflight = 0, MAX = 4, keep = ['reception','rcpFrame','stats','tours','trophyLobby','binder'].map(function(k){ return S.roomImages && S.roomImages[k]; });
   var pump = function(){
     while(inflight < MAX && i < urls.length) {
       (function(u){
@@ -4977,9 +4978,11 @@ function scbCasualPick(v) {
     set('v-plain', !['v-rcp','v-srboard','v-pd','v-sc','v-tb','v-upd','v-lk'].some(function(c){ return r.classList.contains(c); }));
     // Release 586: när ett rum, ett popupfönster eller menyarket ligger över sidan låses sidan bakom,
     // så att tummen bara scrollar det man ser (tidigare följde bakgrunden med på iPhone).
-    var shown = function(e){ return !!e && e.style.display !== 'none' && getComputedStyle(e).display !== 'none'; };
+    // Release 607: ingen getComputedStyle här (tvingade fram en omräkning av hela sidans stil vid varje ändring)
+    var land = document.body && document.body.classList.contains('phone-landscape');
+    var shown = function(e){ return !!e && e.style.display !== 'none' && !(land && (e.id === 'board-room' || e.id === 'rc-room')); };
     var bs = document.getElementById('bsheet');
-    set('v-lock', !!document.querySelector('body > .modal-overlay') || (!!bs && bs.classList.contains('open')) ||
+    set('v-lock', !!document.querySelector('body > .modal-overlay') ||
       ['trophy-room','stats-room','players-room','book-room','mail-room','bar-room','board-room','rc-room'].some(function(id){ return shown(document.getElementById(id)); }));
   };
   window.syncViewClasses = sync;
@@ -5037,7 +5040,8 @@ function showHomeScreen() {
 // att dra ner det). Aktiv flik räknas fram från vilken skärm som syns, så alla
 // befintliga vägar in i en vy (knappar, länkar, notiser) markerar rätt flik.
 function bnavActiveKey() {
-  function vis(id){ var el = document.getElementById(id); return !!el && el.style.display !== 'none' && el.offsetParent !== null; }
+  // Release 607: synlighet läses från elementens egna display-värden i stället för offsetParent (som tvingade fram layout)
+  function vis(id){ var el = document.getElementById(id); if(!el) return false; for(var e = el; e && e !== document.body; e = e.parentElement) { if(e.style && e.style.display === 'none') return false; } return true; }
   var _srm = document.getElementById('stats-room'); if(_srm) return _srm.dataset.kind === 'tour' ? 'tour' : 'stat';
   if(document.getElementById('trophy-room') || document.getElementById('players-room') || document.getElementById('book-room') || document.getElementById('mail-room') || document.getElementById('bar-room')) return 'mer';
   if(document.getElementById('board-room') || document.getElementById('rc-room')) return 'tour';
@@ -5306,8 +5310,8 @@ function renderHomeChampGreeting() {
 // Topplåst header: håll --hero-h = headerns faktiska höjd (varierar med bannerbilder och skärmbredd)
 function syncHeroHeight() {
   var h = document.getElementById('hero-bg');
-  var px = (h && h.offsetParent !== null && getComputedStyle(h).display !== 'none') ? h.offsetHeight : 0;
-  document.documentElement.style.setProperty('--hero-h', px + 'px');
+  // Release 607: den gamla headern visas aldrig längre – ingen mätning (den tvingade fram en ny layout)
+  if(document.documentElement.style.getPropertyValue('--hero-h') !== '0px') document.documentElement.style.setProperty('--hero-h', '0px');
 }
 (function(){
   function init(){
@@ -15091,7 +15095,7 @@ function renderWallComposer() {
         '</div>'+
       '</div>'+
     '</div>';
-  var ta = document.getElementById('wall-input'); if(ta) autoGrowWallInput(ta);
+  var ta = document.getElementById('wall-input'); if(ta && ta.value) autoGrowWallInput(ta); // Release 607: mät bara när det finns text (mätningen tvingar fram layout)
 }
 
 function autoGrowWallInput(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(160, ta.scrollHeight) + 'px'; }
@@ -30281,6 +30285,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '9 december 2026 (607)',
+    items: [
+      { type: 'perf', text: 'Snabbare sidbyten: fyra ställen i koden tvingade webbläsaren att räkna om hela sidans layout eller stil vid varje sidbyte, bara för att kontrollera om något syntes. Bland annat mätte den den gamla headern som inte längre visas. De läser nu enklare värden i stället.' }
+    ]
+  },
+  {
+    date: '9 december 2026 (606)',
+    items: [
+      { type: 'fixed', text: 'Tourernas omslagsbilder och andra bilder blev tomma en stund på iPhone när menyn Mer öppnades eller stängdes. Orsaken var tre ändringar från idag som tillsammans fick telefonen att släppa bilderna och packa upp dem igen. Bilder visas nu direkt som tidigare, menyn låser inte längre hela sidan, och färre rum hålls färdiga i minnet (sex i stället för tio).' }
+    ]
+  },
   {
     date: '9 december 2026 (605)',
     items: [
