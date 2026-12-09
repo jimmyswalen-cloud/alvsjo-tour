@@ -204,6 +204,8 @@ label{font-size:13px;color:var(--text-2);display:block;margin-bottom:4px;font-we
 @media (prefers-reduced-motion:reduce){.rotate-hint .rh-phone{animation:none;transform:rotate(-90deg)}}
 @media (orientation:landscape){.rotate-hint{display:none}}
 html.v-lock,html.v-lock body{overflow:hidden !important;overscroll-behavior:none}
+#hero-bg{display:none !important}
+html.v-plain .wrap{padding-top:calc(env(safe-area-inset-top) + 16px)}
 html,body{overscroll-behavior-y:none}
 #trophy-room,#stats-room,#players-room,#book-room,#mail-room,#bar-room,#board-room,#rc-room,.modal,.modal-overlay{overscroll-behavior:none !important}
 .modal-overlay{overscroll-behavior:contain}.modal{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
@@ -4747,6 +4749,8 @@ function scbCasualPick(v) {
     set('v-lk', u && has('global-player-profile', 'lk-open'));
     set('v-book', !!document.getElementById('book-room'));
     set('v-land', document.body && document.body.classList.contains('phone-landscape'));
+    // Release 587: den gamla headern är borta. Sidor utan eget rum/skylt får luft upptill i stället.
+    set('v-plain', !['v-rcp','v-srboard','v-pd','v-sc','v-tb','v-upd','v-lk'].some(function(c){ return r.classList.contains(c); }));
     // Release 586: när ett rum, ett popupfönster eller menyarket ligger över sidan låses sidan bakom,
     // så att tummen bara scrollar det man ser (tidigare följde bakgrunden med på iPhone).
     var shown = function(e){ return !!e && e.style.display !== 'none' && getComputedStyle(e).display !== 'none'; };
@@ -30011,6 +30015,13 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '9 december 2026 (588)',
+    items: [
+      { type: 'changed', text: 'Alla spelarprofiler öppnas nu i spelarens skåp, oavsett varifrån du kommer: Användare, Mina vänner, Bag-topplistan, livetabellen eller Omklädningsrummet. Tillbaka tar dig dit du kom ifrån.' },
+      { type: 'removed', text: 'Den gamla gröna headern med bild högst upp är borttagen överallt. Klubbhusets rum, skyltar och scorekortshållaren har ersatt den. Sidor som saknar eget rum får i stället lite luft upptill, så att innehållet inte hamnar under telefonens statusrad.' }
+    ]
+  },
+  {
     date: '9 december 2026 (587)',
     items: [
       { type: 'changed', text: 'Alla 29 rumsbilder ligger nu i molnet och de sista inbakade kopiorna är borttagna – appfilen är omkring en fjärdedel mindre och startar snabbare. Bara klubbhusdörren på inloggningen finns kvar inbakad.' },
@@ -36286,8 +36297,8 @@ function showGlobalPlayerProfile(username) {
   if(profileEl && profileEl.style.display === 'none') _gpFromList = !_uvJustOpened && !!(listEl && listEl.style.display !== 'none');
   pfUsersChrome(false);
   if(listEl) listEl.style.display = 'none'; var cfEl = document.getElementById('users-club-filter'); if(cfEl) cfEl.style.display = 'none';
-  if(profileEl) { profileEl.style.display = ''; profileEl.innerHTML = buildGlobalPlayerProfileHTML(username); profileEl.classList.toggle('lk-open', !!_gpFromLockers); profileEl.dataset.lkFrom = _gpFromLockers === 'me' ? 'me' : ''; } try { lkDecorateProfile(profileEl); } catch(e) {}
-  _gpFromLockers = false; // release 585: skåpläget gäller bara profiler öppnade från omklädningsrummet
+  if(profileEl) { profileEl.style.display = ''; profileEl.innerHTML = buildGlobalPlayerProfileHTML(username); var _lkOn = !!(roomImg('lockerOpen') || roomImg('lockers')); profileEl.classList.toggle('lk-open', _lkOn); profileEl.dataset.lkFrom = _gpFromLockers === 'me' ? 'me' : (_gpFromLockers ? 'room' : 'other'); /* Release 588: alla profiler öppnas i spelarens skåp, oavsett varifrån man kommer */ } try { lkDecorateProfile(profileEl); } catch(e) {}
+  _gpFromLockers = false;
   setPageHero(currentUser && username === currentUser.username ? 'MIN PROFIL' : 'SPELARE');
   window.scrollTo(0, 0);
 }
@@ -36295,8 +36306,8 @@ function showGlobalPlayerProfile(username) {
 function goBackFromGlobalProfile() {
   var _gpe = document.getElementById('global-player-profile');
   if(_gpe && _gpe.classList.contains('lk-open')) {
-    if(_gpe.dataset.lkFrom !== 'me') { openPlayersRoom(); return; } // release 585: tillbaka till omklädningsrummet
-    _gpe.classList.remove('lk-open'); // Min profil: tillbaka dit man kom ifrån
+    if(_gpe.dataset.lkFrom === 'room') { openPlayersRoom(); return; } // tillbaka till omklädningsrummet
+    _gpe.classList.remove('lk-open'); // Min profil och profiler öppnade från andra sidor: tillbaka dit man kom ifrån
   }
   var listEl = document.getElementById('users-list');
   var profileEl = document.getElementById('global-player-profile');
