@@ -2058,6 +2058,74 @@ function courseFlagHTML(c, h) {
     'style="width:' + w + 'px;height:' + h + 'px;object-fit:cover;border-radius:2px;vertical-align:-1px;margin-right:6px;box-shadow:0 0 0 1px rgba(0,0,0,.18);flex-shrink:0">';
 }
 
+// ══ Release 589: SNABBA SMÅBILDER ══════════════════════════════════════════
+// 1) Listor med många bilder (t.ex. Banguiden) laddar bara bilderna som syns – tidigare startade alla
+//    100+ banbilder samtidigt och de man faktiskt tittade på fick vänta i kön.
+// 2) Varje liten bild sparas som en miniatyr (ca 160 px) i telefonen. Nästa gång visas miniatyren direkt
+//    i stället för att hela originalbilden (ofta flera MB) hämtas och krymps igen.
+// 3) Alla <img> i appen får lazy-laddning och avkodning i bakgrunden.
+var THUMB_PREFIX = 'agcc-th:', _thumbMem = {}, _thumbIdx = null;
+function thumbKey(src) { var h = 0; for(var i = 0; i < src.length; i++) { h = ((h << 5) - h + src.charCodeAt(i)) | 0; } return THUMB_PREFIX + (h >>> 0).toString(36) + src.length.toString(36); }
+function thumbGet(src) {
+  if(!src || /^data:/.test(src)) return null;
+  var k = thumbKey(src); if(_thumbMem[k]) return _thumbMem[k];
+  try { var v = localStorage.getItem(k); if(v) { _thumbMem[k] = v; return v; } } catch(e) {}
+  return null;
+}
+function thumbIndex() {
+  if(_thumbIdx) return _thumbIdx;
+  try { _thumbIdx = JSON.parse(localStorage.getItem(THUMB_PREFIX + 'idx') || '[]'); } catch(e) { _thumbIdx = []; }
+  return _thumbIdx;
+}
+function thumbPut(src, im, px) {
+  try {
+    if(!im || !im.naturalWidth || thumbGet(src)) return;
+    var w = im.naturalWidth, h = im.naturalHeight, sc = Math.min(1, (px || 240) / Math.min(w, h)); if(sc >= .9) return; // redan liten
+    var c = document.createElement('canvas'); c.width = Math.round(w * sc); c.height = Math.round(h * sc);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    var du = c.toDataURL('image/jpeg', .74), k = thumbKey(src);
+    _thumbMem[k] = du;
+    var idx = thumbIndex(); idx.push(k);
+    var store = function(){ localStorage.setItem(k, du); localStorage.setItem(THUMB_PREFIX + 'idx', JSON.stringify(idx)); };
+    try { store(); } catch(e) { // fullt: släng de äldsta miniatyrerna och försök igen
+      var drop = idx.splice(0, Math.max(20, Math.round(idx.length / 3))); drop.forEach(function(x){ try { localStorage.removeItem(x); } catch(y) {} });
+      try { store(); } catch(e2) {}
+    }
+  } catch(e) {} // bilder från andra servrar utan CORS kan inte krympas – de visas som vanligt
+}
+var _lzIO = null;
+function lazyBgShow(el) {
+  var src = el.getAttribute('data-lzbg'); if(!src) return; el.removeAttribute('data-lzbg');
+  var th = thumbGet(src);
+  if(th) { el.style.backgroundImage = 'url("' + th + '")'; return; }
+  var im = new Image(); im.decoding = 'async';
+  if(!/^(https?:)?\/\//.test(src) || src.indexOf(location.host) >= 0) {} else im.crossOrigin = 'anonymous';
+  var done = false;
+  im.onload = function(){ if(done) return; done = true; el.style.backgroundImage = 'url("' + src + '")'; setTimeout(function(){ thumbPut(src, im, +el.getAttribute('data-lzw') || 160); }, 60); };
+  im.onerror = function(){ if(done) return; done = true; el.style.backgroundImage = 'url("' + src + '")'; }; // t.ex. CORS – visa originalet ändå
+  im.src = src;
+}
+function lazyScan(root) {
+  var els = (root || document).querySelectorAll('[data-lzbg]'); if(!els.length) return;
+  if(!window.IntersectionObserver) { Array.prototype.forEach.call(els, lazyBgShow); return; }
+  if(!_lzIO) _lzIO = new IntersectionObserver(function(en){ en.forEach(function(e){ if(e.isIntersecting) { _lzIO.unobserve(e.target); lazyBgShow(e.target); } }); }, { rootMargin: '300px 0px' });
+  Array.prototype.forEach.call(els, function(el){ if(el.style.backgroundImage) { el.removeAttribute('data-lzbg'); return; } _lzIO.observe(el); });
+}
+(function(){
+  var fix = function(n){
+    if(n.nodeType !== 1) return;
+    var list = n.tagName === 'IMG' ? [n] : n.getElementsByTagName ? n.getElementsByTagName('img') : [];
+    for(var i = 0; i < list.length; i++) { var im = list[i]; if(!im.hasAttribute('decoding')) im.decoding = 'async'; if(!im.hasAttribute('loading') && !im.closest('#login-screen,.lk-letter')) im.loading = 'lazy'; }
+    if(n.hasAttribute && (n.hasAttribute('data-lzbg') || (n.querySelector && n.querySelector('[data-lzbg]')))) setTimeout(function(){ lazyScan(n.parentNode || document); }, 0);
+  };
+  var start = function(){
+    if(!window.MutationObserver) return;
+    new MutationObserver(function(ms){ for(var i = 0; i < ms.length; i++) { var a = ms[i].addedNodes; for(var j = 0; j < a.length; j++) fix(a[j]); } })
+      .observe(document.body, { childList: true, subtree: true });
+  };
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+
 function getCourseImage(name) {
   var key = courseKey(name);
   if(!key) return null;
@@ -3748,6 +3816,8 @@ function roomImgWarm() {
   var order = ['reception','rcpFrame','receptionLive','binder','scorecard','bar','board','rcboard','desk','chalk','lockers','lockers2','lockers3','lockers4','lockerOpen','trophyLobby','trophyWall','stats','tours','cork','bookCover','bookOpen','mail','gamebook','gbIcon','rcteams','rctee','rcseal'];
   ROOM_IMG_LIST.forEach(function(x){ if(order.indexOf(x.k) < 0) order.push(x.k); });
   var urls = order.map(function(k){ return S && S.roomImages && S.roomImages[k]; }).filter(function(u){ return /^https?:/.test(u || ''); });
+  // Release 589: därefter tourernas omslagsbilder (Tourer-tavlan, Sök & anmäl) – de syns ofta och är stora
+  try { (S.tours || []).forEach(function(t){ if(t && !t.deleted && /^https?:|^[\w\/.-]+\.(jpe?g|png|webp)$/i.test(t.img || '') && urls.indexOf(t.img) < 0) urls.push(t.img); }); } catch(e) {}
   if(!urls.length) { if(!roomImgWarm._n) roomImgWarm._n = 0; if(++roomImgWarm._n < 6) setTimeout(function(){ try { roomImgWarm(); } catch(e) {} }, 3000); return; }
   _roomWarmDone = true;
   var i = 0, inflight = 0, MAX = 3;
@@ -6519,7 +6589,7 @@ function bookGuideHTML() {
     var sub = [c.district || c.land || '', c.par ? 'Par ' + c.par : '', c.holes ? c.holes + ' hål' : '', n ? n + ' tävling' + (n === 1 ? '' : 'ar') : ''].filter(Boolean).join(' · ');
     var retired = false; try { retired = courseRetired(c); } catch(e) {}
     h += '<div class="bk-guide-it" data-n="' + esc((c.name || '').toLowerCase()) + '" onclick="openCourseProfile(\'' + esc(c.id) + '\')">' +
-      '<div class="bk-guide-img" style="' + (img ? 'background-image:url(&quot;' + esc(img) + '&quot;)' : '') + '"></div>' +
+      '<div class="bk-guide-img"' + (img ? ' data-lzbg="' + esc(img) + '"' : '') + (img && thumbGet(img) ? ' style="background-image:url(&quot;' + thumbGet(img) + '&quot;)"' : '') + '></div>' +
       '<div style="min-width:0"><div class="bk-guide-n">' + courseFlagHTML(c, 11) + esc(c.name) + (retired ? ' <span class="badge badge-gray" style="font-size:10px">Ej spelbar</span>' : '') + '</div><div class="bk-guide-s">' + esc(sub) + '</div></div>' +
       '<i class="ti ti-chevron-right" style="margin-left:auto;color:#B8AE98"></i></div>';
   });
@@ -30014,6 +30084,15 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '9 december 2026 (589)',
+    items: [
+      { type: 'improved', text: 'Snabbare småbilder: listor med många bilder, som Banguiden med över hundra banbilder, laddar nu bara de bilder som syns på skärmen. Tidigare startade alla samtidigt, så de du tittade på fick vänta i kön.' },
+      { type: 'improved', text: 'Banbilderna sparas som små miniatyrer i telefonen första gången de visas. Nästa gång syns de direkt, i stället för att originalbilden på flera MB hämtas och krymps igen.' },
+      { type: 'improved', text: 'Tourernas omslagsbilder hämtas i förväg i bakgrunden, direkt efter rumsbilderna, så att Tourer-tavlan och Sök & anmäl visar bilderna direkt.' },
+      { type: 'improved', text: 'Alla bilder i appen avkodas nu i bakgrunden, och bilder längre ner på sidan laddas först när du närmar dig dem. Det gör sidbyten mjukare.' }
+    ]
+  },
   {
     date: '9 december 2026 (588)',
     items: [
