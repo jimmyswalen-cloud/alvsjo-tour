@@ -985,6 +985,12 @@ body:has(#tours-screen:not([style*="none"]) #home-screen-content.rcp:not([style*
 #rcp-head .rcp-board.framed .rcp-note{background:transparent;box-shadow:none;transform:none;padding:4px 8px;border-radius:0;display:flex;flex-direction:column;justify-content:center;height:100%}
 #rcp-head .rcp-board.framed .rcp-note .t{-webkit-line-clamp:1}
 #rcp-head .rcp-board.framed .rcp-note .b{align-self:flex-start;margin-top:5px;padding:4px 10px}
+#rcp-head .rcp-club{position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px;z-index:5;display:flex;align-items:center;gap:4px;max-width:46%;padding:5px 8px 5px 9px;border-radius:16px;cursor:pointer;
+  background:linear-gradient(160deg,rgba(243,222,156,.95),rgba(176,139,69,.95));color:#2A1B08;box-shadow:0 4px 12px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.5);font:700 12px Georgia,'Times New Roman',serif}
+#rcp-head .rcp-club select{appearance:none;-webkit-appearance:none;border:none;background:transparent;color:#2A1B08;font:700 12.5px Georgia,'Times New Roman',serif;padding:0;margin:0;min-width:0;max-width:100%;text-overflow:ellipsis;cursor:pointer}
+#rcp-head .rcp-club i{font-size:14px;flex:0 0 auto}
+.ub-brand{flex-shrink:0;max-width:40%;display:flex;align-items:center;justify-content:flex-end;cursor:pointer;padding:4px 2px}
+.ub-brand img.brand-logo{height:24px !important;max-width:110px !important;margin:0 !important}
 #rcp-head .rcp-bell{position:absolute;border:none;background:transparent;cursor:pointer;padding:0;-webkit-tap-highlight-color:transparent}
 #rcp-head .rcp-bell.ring{animation:rcpRing .7s ease}
 @keyframes rcpRing{0%,100%{transform:rotate(0)}20%{transform:rotate(-12deg)}45%{transform:rotate(10deg)}70%{transform:rotate(-6deg)}}
@@ -4110,7 +4116,8 @@ function renderReception() {
     rcpBoardBox(g, X, Y, bx) +
     '<button type="button" class="rcp-bell" aria-label="Postrummet – Mina vänner" onclick="rcpBell(this)" style="' + bx(bl) + '">' +
       '<span class="rcp-badge" id="rcp-badge" style="display:' + (n ? 'flex' : 'none') + '">' + (n > 9 ? '9+' : n) + '</span></button>' +
-    '<span class="rcp-hint" style="left:' + X(bl.l) + 'px;top:' + Math.min(H - 16, Y(bl.b) + 2) + 'px">' + (n ? 'Du har post' : 'Ring på klockan') + '</span>';
+    '<span class="rcp-hint" style="left:' + X(bl.l) + 'px;top:' + Math.min(H - 16, Y(bl.b) + 2) + 'px">' + (n ? 'Du har post' : 'Ring på klockan') + '</span>' +
+    rcpClubPickerHTML();
   plateFitAll(head);
   rcpBoardUpdate();
 }
@@ -4215,6 +4222,13 @@ function plateFit(el, min) {
   if(el.scrollWidth > el.clientWidth + 1) { el.style.whiteSpace = 'normal'; el.style.lineHeight = '1.05'; el.style.textOverflow = ''; }
 }
 function plateFitAll(root) { try { (root || document).querySelectorAll('.rcp-plate b,.tb-plate b,.sch-plate b,.rc-plate b').forEach(function(b){ plateFit(b, 10); }); } catch(e) {} }
+function rcpClubPickerHTML() {
+  var acc = []; try { acc = accessibleClubs(); } catch(e) {}
+  if(acc.length < 2) return '';
+  var cur = ''; try { cur = currentClubId(); } catch(e) {}
+  return '<label class="rcp-club" title="Byt klubbhus"><i class="ti ti-building-community"></i><select onchange="switchClub(this.value)" aria-label="Byt klubbhus">' +
+    acc.map(function(c){ return '<option value="' + esc(c.id) + '"' + (c.id === cur ? ' selected' : '') + '>' + esc(clubShort(c)) + '</option>'; }).join('') + '</select><i class="ti ti-chevron-down"></i></label>';
+}
 function rcpBell(btn) {
   try { btn.classList.remove('ring'); void btn.offsetWidth; btn.classList.add('ring'); } catch(e) {}
   setTimeout(function(){ try { openMailRoom(); } catch(e) {} }, 380);
@@ -4319,12 +4333,12 @@ function tourBinderRender() {
   if(!head) { head = document.createElement('div'); head.className = 'tb-head'; scr.insertBefore(head, scr.firstChild); }
   if(!mini) { mini = document.createElement('div'); mini.className = 'tb-mini'; scr.insertBefore(mini, head.nextSibling); }
   var t = null; try { t = getTour(); } catch(e) {}
-  var g = TB_GEO, W = scr.clientWidth || window.innerWidth, IH = W / g.ar, vh = window.innerHeight || 800;
-  var H = Math.round(Math.min(g.bot * IH, Math.max(190, vh * g.maxVh))), top = g.bot * IH - H;
-  var X = function(f){ return f * W; }, Y = function(f){ return f * IH - top; };
-  var padX = Math.round(W * .047 + 12);
+  var g = TB_GEO, W0 = scr.clientWidth || window.innerWidth, padX = Math.round(W0 * .047 + 12);
   scr.style.paddingLeft = padX + 'px'; scr.style.paddingRight = padX + 'px';
   head.style.margin = '0 -' + padX + 'px 10px';
+  var W = Math.round(head.getBoundingClientRect().width) || W0, IH = W / g.ar, vh = window.innerHeight || 800;
+  var H = Math.round(Math.min(g.bot * IH, Math.max(150, vh * g.maxVh))), top = g.bot * IH - H;
+  var X = function(f){ return f * W; }, Y = function(f){ return f * IH - top; };
   var name = t ? (t.name || '') : '', season = t && t.season ? String(t.season) : '';
   var logo = t ? (t.heroLogo || (t.coverLogo && t.coverLogo.url) || '') : '';
   var p = g.plate, pw = X(p.r) - X(p.l), ph = Y(p.b) - Y(p.t);
@@ -4350,7 +4364,7 @@ function tourBinderRender() {
   head.innerHTML = '<div class="tb-img" style="top:' + (-top) + 'px;height:' + IH + 'px;background-image:url(&quot;' + img + '&quot;)"></div>' +
     '<button type="button" class="tb-back" onclick="showToursView()"><i class="ti ti-chevron-left"></i> Tourer</button>' +
     (editH ? '<span class="tb-edit">' + editH + '</span>' : '') +
-    '<div class="tb-plate" style="left:' + X(p.l) + 'px;top:' + Y(p.t) + 'px;width:' + pw + 'px;height:' + ph + 'px">' + plate + '</div>' + tabs;
+    '<div class="tb-plate" style="left:' + X(p.l) + 'px;top:' + Math.max(Y(p.t), 6) + 'px;width:' + pw + 'px;height:' + Math.max(24, Y(p.b) - Math.max(Y(p.t), 6)) + 'px">' + plate + '</div>' + tabs;
   plateFitAll(head);
   mini.style.margin = '0 -' + padX + 'px 8px';
   mini.innerHTML = btns.map(function(b){ return '<button type="button" class="' + (b.classList.contains('active') ? 'on' : '') + '" onclick="document.getElementById(\'' + b.id + '\').click()">' + esc(lbl(b)) + '</button>'; }).join('');
@@ -4362,6 +4376,15 @@ function tbScrollSync() {
   document.body.classList.toggle('tb-scrolled', on);
 }
 window.addEventListener('scroll', function(){ if(document.querySelector('#app-screen.tb')) tbScrollSync(); }, { passive: true });
+// Release 586: när telefonen vrids (stående ↔ liggande) är bredden inte färdig när första resize-händelsen
+// kommer – rummens skyltar och flikar ritades då efter den gamla bredden. Rita om igen när layouten satt sig.
+(function(){ var t1, t2, last = window.innerWidth + 'x' + window.innerHeight;
+  var again = function(){ try { window.dispatchEvent(new Event('resize')); } catch(e) {} };
+  var kick = function(){ var now = window.innerWidth + 'x' + window.innerHeight; if(now === last) return; last = now; clearTimeout(t1); clearTimeout(t2); t1 = setTimeout(again, 180); t2 = setTimeout(again, 600); };
+  window.addEventListener('orientationchange', function(){ last = ''; kick(); });
+  window.addEventListener('resize', function(){ kick(); });
+  if(window.visualViewport) window.visualViewport.addEventListener('resize', function(){ kick(); });
+})();
 window.addEventListener('resize', function(){ var s = document.getElementById('app-screen'); if(s && s.classList.contains('tb') && s.style.display !== 'none') { try { tourBinderRender(); } catch(e) {} } });
 // ══ GAMEBOOK (release 585) ═════════════════════════════════════════════════
 // Gängets bandbok: tips per hål och bana ("Se upp för out till höger vid stenen"). Skrivs under
@@ -6842,7 +6865,10 @@ function renderHomeUserBar() {
       '<i class="ti ' + icon + '" style="font-size:19px"></i><span style="white-space:nowrap">' + label + '</span></button>';
   };
   // Release 491: klubbhusväljaren ligger i en egen ruta till höger i kortet
-  var club = acc.length >= 2
+  // Release 586: i receptionen sitter klubbhusväljaren uppe i högra hörnet av scenen – här visas spelarens favoritmärke
+  var _brand = ''; try { _brand = playerBrandLogoTag(u.username, 24); } catch(x) {}
+  var _rcpOn = !!roomImg('reception');
+  var club = _rcpOn ? (_brand ? '<div class="ub-brand" title="Favoritmärke" onclick="event.stopPropagation();viewMyProfile()">' + _brand + '</div>' : '') : acc.length >= 2
     ? '<label style="flex-shrink:0;max-width:44%;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--border);cursor:pointer">' +
         // Release 492: liten ClubhouseTour-logga ovanför listan med klubbhus
         '<span style="display:block;line-height:0;margin-bottom:3px"><img class="ch-powered-dark" src="ordbild-boll-liten.png" alt="ClubhouseTour" style="height:11px;width:auto;max-width:none"><img class="ch-powered-light" src="ordbild-boll-ljus-liten.png" alt="ClubhouseTour" style="height:11px;width:auto;max-width:none"></span>' +
@@ -29846,6 +29872,8 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'Rumsbilder: Scorekortshållaren, Gamebook och Gamebook-ikonen ligger inbakade igen tills de flyttats till molnet, så "Flytta alla till molnet" kan ladda upp dem. Knappen säger nu till om det inte finns något att flytta, och bilder som saknas helt märks med "Saknas – ladda upp med Byt".' },
       { type: 'new', text: 'Omklädningsrummet har fått fler vyer: när du sveper till nästa sida skåp panorerar väggen i sidled, som när man vrider på huvudet – fönstret mot banan i morgondimma, pokalhyllan med hickoryklubborna och kvällshörnet med spegeln och fåtöljen. Vyerna kan bytas under Rumsbilder (Omklädningsrummet – vy 2, 3 och 4).' },
       { type: 'changed', text: 'Märkesloggorna (Titleist, TaylorMade, PING m.fl.) har inte längre en vit ruta bakom sig i tourens spelarlista, på spelarkorten och i profilerna – loggan står frilagd direkt på pappret. På spelarskåpets mörka glaskort visas loggan ljus.' },
+      { type: 'changed', text: 'Startsidan: profilkortet visar nu ditt favoritmärke (t.ex. Titleist) till höger. Klubbhusväljaren – som bara admin med flera klubbhus ser – har flyttat upp till en liten mässingsskylt i högra hörnet av receptionen, ovanför lampan.' },
+      { type: 'fixed', text: 'Liggande läge: när telefonen vrids ritas rummen om när bredden satt sig, så att tourpärmens flikar (Tävlingar, Spelare, Kalender, OoM, Inst.) hamnar på rätt flikar i bilden igen och tourens namn syns på mässingsskylten även när pärmen är lägre.' },
       { type: 'changed', text: 'Startsidan: Kommande runda (med Live scoring, Din boll, Side bets och Mitt resultat), pågående rond, Ryder Cup-pass och kallelser ligger nu först på disken igen, direkt under profilkortet. Receptionens tavla pekar dit – "Till rundan ↓" skrollar ner till kortet och markerar det – i stället för att hoppa in i touren och förbi stegen.' },
       { type: 'fixed', text: 'Resultattavlan (OoM) börjar nu alltid överst så att ettan och tvåan syns direkt – tidigare skrollade den ner till din egen placering. Din rad är fortfarande markerad.' },
       { type: 'fixed', text: 'Livescoring på startsidan: spelar din boll idag visar receptionens tavla "Idag · livescoring" med knappen Livescoring som går direkt in i scorekortet (Ryder Cup-match idag: Öppna matchen). Korten för kommande rond och Ryder Cup-pass under disken döljs inte längre – där finns som förut Gå med/skapa boll, Side bets, Mitt resultat och Lämna in uppställning.' },
