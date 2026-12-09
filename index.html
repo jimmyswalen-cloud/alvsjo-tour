@@ -204,6 +204,8 @@ label{font-size:13px;color:var(--text-2);display:block;margin-bottom:4px;font-we
 @media (prefers-reduced-motion:reduce){.rotate-hint .rh-phone{animation:none;transform:rotate(-90deg)}}
 @media (orientation:landscape){.rotate-hint{display:none}}
 html.v-lock,html.v-lock body{overflow:hidden !important;overscroll-behavior:none}
+html,body{overscroll-behavior-y:none}
+#trophy-room,#stats-room,#players-room,#book-room,#mail-room,#bar-room,#board-room,#rc-room,.modal,.modal-overlay{overscroll-behavior:none !important}
 .modal-overlay{overscroll-behavior:contain}.modal{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 #trophy-room,#stats-room,#players-room,#book-room,#mail-room,#board-room,#rc-room{overscroll-behavior:contain}
 .modal-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:200;padding:16px}
@@ -1456,6 +1458,8 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin>
+<link rel="dns-prefetch" href="https://firebasestorage.googleapis.com">
 </head>
 <body>
 
@@ -3704,7 +3708,7 @@ function roomImgPersist() {
 }
 function roomImgResolve() {
   if(_roomImgResolving) return; _roomImgResolving = true;
-  var done = function(changed){ _roomImgResolving = false; if(changed) roomImgRefreshViews(); };
+  var done = function(changed){ _roomImgResolving = false; if(changed) { roomImgRefreshViews(); _roomWarmDone = false; setTimeout(function(){ try { roomImgWarm(); } catch(e) {} }, 800); } };
   ROOM_IMG_REF.get().then(function(doc){
     var im = (doc && doc.exists && doc.data() && doc.data().images) || {}, changed = false;
     S.roomImages = S.roomImages || {};
@@ -3731,6 +3735,32 @@ function roomImgRefreshViews() {
   try { if(document.getElementById('casual-screen') && vis('casual-screen') && _cr && _cr.data) scDecorCasual(true); } catch(e) {}
 }
 try { setTimeout(roomImgResolve, 1500); } catch(e) {}
+// Release 586: förhämtar alla rumsbilder i bakgrunden en gång per start, i den ordning man brukar
+// gå (receptionen först). Bilderna hamnar i telefonens bildcache (sparas en vecka), så att ett rum
+// visas direkt när man öppnar det i stället för att bilden laddas in först då. Hoppar över om
+// telefonen har "Spara data" påslaget.
+var _roomWarmDone = false;
+function roomImgWarm() {
+  if(_roomWarmDone) return;
+  try { if(navigator.connection && navigator.connection.saveData) return; } catch(e) {}
+  var order = ['reception','rcpFrame','receptionLive','binder','scorecard','bar','board','rcboard','desk','chalk','lockers','lockers2','lockers3','lockers4','lockerOpen','trophyLobby','trophyWall','stats','tours','cork','bookCover','bookOpen','mail','gamebook','gbIcon','rcteams','rctee','rcseal'];
+  ROOM_IMG_LIST.forEach(function(x){ if(order.indexOf(x.k) < 0) order.push(x.k); });
+  var urls = order.map(function(k){ return S && S.roomImages && S.roomImages[k]; }).filter(function(u){ return /^https?:/.test(u || ''); });
+  if(!urls.length) { if(!roomImgWarm._n) roomImgWarm._n = 0; if(++roomImgWarm._n < 6) setTimeout(function(){ try { roomImgWarm(); } catch(e) {} }, 3000); return; }
+  _roomWarmDone = true;
+  var i = 0, inflight = 0, MAX = 3;
+  var pump = function(){
+    while(inflight < MAX && i < urls.length) {
+      var im = new Image(); inflight++;
+      im.decoding = 'async';
+      im.onload = im.onerror = function(){ inflight--; setTimeout(pump, 30); };
+      im.src = urls[i++];
+    }
+  };
+  pump();
+}
+try { setTimeout(function(){ var go = function(){ try { roomImgWarm(); } catch(e) {} };
+  if(window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else go(); }, 2500); } catch(e) {}
 function roomImg(key) { return (S && S.roomImages && S.roomImages[key]) || ROOM_EMBED[key] || ''; }
 var _roomCssSig = '';
 function applyRoomImgCss() {
@@ -29948,6 +29978,9 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'När tangentbordet är uppe (t.ex. i sökrutan i Banboken) syns inte längre sidan bakom rummet längst ner – rummet går ända ner.' },
       { type: 'fixed', text: 'Liggande läge på telefon: Resultattavlan (OoM) och Ryder Cup-tavlorna viker undan när telefonen vrids, så att den breda tabellen med alla deltävlingar syns i stället för en smal tavla. Vrider du tillbaka kommer tavlan igen. Övriga rum går ända ner i liggande läge.' },
       { type: 'changed', text: 'Alla 29 rumsbilder ligger nu i molnet och de sista inbakade kopiorna är borttagna – appfilen är omkring en fjärdedel mindre och startar snabbare. Bara klubbhusdörren på inloggningen finns kvar inbakad.' },
+      { type: 'changed', text: 'Troférummet: plaketten "Simulator" heter nu "Simulatortour".' },
+      { type: 'improved', text: 'Rumsbilderna hämtas nu i förväg i bakgrunden direkt efter att appen startat, med receptionen, tourpärmen och scorekortet först. Rummen visas därmed utan att bilden laddas in när du öppnar dem. Bilderna sparas en vecka i telefonen.' },
+      { type: 'fixed', text: 'iPhone: sidorna studsar inte längre när du drar förbi toppen eller botten, så bakgrunden ligger still.' },
       { type: 'fixed', text: 'iPhone: när du drar med tummen i Baren (vinster och betting), i ett popupfönster eller i ett annat rum scrollar nu bara det du tittar på. Sidan bakom ligger stilla i stället för att följa med.' },
       { type: 'fixed', text: 'Inställningar: skrivbordslådorna längst ner är borttagna – på telefon visades en bit av underlägget i stället för lådorna och etiketterna blev avklippta. Avdelningarna nås som förut via korten.' },
       { type: 'fixed', text: 'Snabbare navigering: rummens stilar valde tidigare vy med tunga CSS-väljare som fick telefonen att räkna om hela sidans utseende vid varje ändring. Nu sätts enkla vyklasser när man byter sida – att öppna startsidan, touren, inställningar och rummen går flera gånger snabbare.' },
@@ -36969,7 +37002,7 @@ function toggleInactiveFields(on) {
 // och sparas i S.trophyBg (alla klubbhus) eller klubbhusets c.trophyBg.
 var TROPHY_WALLS = [
   { k:'tour', label:'Tourmästare', icon:'ti-trophy' },
-  { k:'sim',  label:'Simulator',   icon:'ti-device-desktop' },
+  { k:'sim',  label:'Simulatortour', icon:'ti-device-desktop' },
   { k:'hio',  label:'Hole-in-one', icon:'ti-target-arrow' },
   { k:'rc',   label:'Ryder Cup',   icon:'ti-flag-3' }
 ];
