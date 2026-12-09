@@ -1285,8 +1285,8 @@ html:not([data-theme="dark"]) .ch-powered-light{display:inline-block}
 html:not([data-theme="dark"]) .ch-powered-dark{display:none}
 html:not([data-theme="dark"]) .ch-powered-light{display:inline}
 /* Release 586: ClubhouseTour-loggan i sidfoten är vit på klubbhusets mörka bakgrunder */
-html body:has(#tours-screen:not([style*="none"]) #home-screen-content.rcp:not([style*="none"])) .ch-powered-light,html body:has(#app-screen.tb:not([style*="none"])) .ch-powered-light,html body:has(#tours-screen:not([style*="none"]) .pd:not([style*="none"])) .ch-powered-light,html body:has(#users-screen.pd:not([style*="none"])) .ch-powered-light,html body:has(#tours-screen:not([style*="none"]) #casual-screen.sc-page:not([style*="none"])) .ch-powered-light{display:none !important}
-html body:has(#tours-screen:not([style*="none"]) #home-screen-content.rcp:not([style*="none"])) .ch-powered-dark,html body:has(#app-screen.tb:not([style*="none"])) .ch-powered-dark,html body:has(#tours-screen:not([style*="none"]) .pd:not([style*="none"])) .ch-powered-dark,html body:has(#users-screen.pd:not([style*="none"])) .ch-powered-dark,html body:has(#tours-screen:not([style*="none"]) #casual-screen.sc-page:not([style*="none"])) .ch-powered-dark{display:inline !important}
+html body:has(#tours-screen:not([style*="none"]) #home-screen-content.rcp:not([style*="none"])) .ch-powered .ch-powered-light,html body:has(#app-screen.tb:not([style*="none"])) .ch-powered .ch-powered-light,html body:has(#tours-screen:not([style*="none"]) .pd:not([style*="none"])) .ch-powered .ch-powered-light,html body:has(#users-screen.pd:not([style*="none"])) .ch-powered .ch-powered-light,html body:has(#tours-screen:not([style*="none"]) #casual-screen.sc-page:not([style*="none"])) .ch-powered .ch-powered-light{display:none !important}
+html body:has(#tours-screen:not([style*="none"]) #home-screen-content.rcp:not([style*="none"])) .ch-powered .ch-powered-dark,html body:has(#app-screen.tb:not([style*="none"])) .ch-powered .ch-powered-dark,html body:has(#tours-screen:not([style*="none"]) .pd:not([style*="none"])) .ch-powered .ch-powered-dark,html body:has(#users-screen.pd:not([style*="none"])) .ch-powered .ch-powered-dark,html body:has(#tours-screen:not([style*="none"]) #casual-screen.sc-page:not([style*="none"])) .ch-powered .ch-powered-dark{display:inline !important}
 html body:has(#tours-screen:not([style*="none"]) #home-screen-content.rcp:not([style*="none"])) .ch-powered,html body:has(#app-screen.tb:not([style*="none"])) .ch-powered,html body:has(#tours-screen:not([style*="none"]) .pd:not([style*="none"])) .ch-powered,html body:has(#users-screen.pd:not([style*="none"])) .ch-powered,html body:has(#tours-screen:not([style*="none"]) #casual-screen.sc-page:not([style*="none"])) .ch-powered{color:#D9C08A !important}
 
 /* Release 462: inloggning i affischstil (ClubhouseTour) */
@@ -4110,6 +4110,7 @@ function renderReception() {
     '<button type="button" class="rcp-bell" aria-label="Postrummet – Mina vänner" onclick="rcpBell(this)" style="' + bx(bl) + '">' +
       '<span class="rcp-badge" id="rcp-badge" style="display:' + (n ? 'flex' : 'none') + '">' + (n > 9 ? '9+' : n) + '</span></button>' +
     '<span class="rcp-hint" style="left:' + X(bl.l) + 'px;top:' + Math.min(H - 16, Y(bl.b) + 2) + 'px">' + (n ? 'Du har post' : 'Ring på klockan') + '</span>';
+  plateFitAll(head);
   rcpBoardUpdate();
 }
 // Väggtavlan: det viktigaste just nu, i ordningen pågående rond → dagens/nästa tävling eller
@@ -4190,6 +4191,15 @@ function rcpGoEvent(tourId, eventId) {
   };
   setTimeout(find, 150);
 }
+// Release 586: text på mässingsskyltar krymps tills hela namnet får plats (inga "…")
+function plateFit(el, min) {
+  if(!el) return; min = min || 10;
+  var fs = parseFloat(getComputedStyle(el).fontSize) || 16, guard = 40;
+  el.style.textOverflow = 'clip';
+  while(el.scrollWidth > el.clientWidth + 1 && fs > min && guard--) { fs -= 1; el.style.fontSize = fs + 'px'; }
+  if(el.scrollWidth > el.clientWidth + 1) { el.style.whiteSpace = 'normal'; el.style.lineHeight = '1.05'; el.style.textOverflow = ''; }
+}
+function plateFitAll(root) { try { (root || document).querySelectorAll('.rcp-plate b,.tb-plate b,.sch-plate b,.rc-plate b').forEach(function(b){ plateFit(b, 10); }); } catch(e) {} }
 function rcpBell(btn) {
   try { btn.classList.remove('ring'); void btn.offsetWidth; btn.classList.add('ring'); } catch(e) {}
   setTimeout(function(){ try { openMailRoom(); } catch(e) {} }, 380);
@@ -4326,6 +4336,7 @@ function tourBinderRender() {
     '<button type="button" class="tb-back" onclick="showToursView()"><i class="ti ti-chevron-left"></i> Tourer</button>' +
     (editH ? '<span class="tb-edit">' + editH + '</span>' : '') +
     '<div class="tb-plate" style="left:' + X(p.l) + 'px;top:' + Y(p.t) + 'px;width:' + pw + 'px;height:' + ph + 'px">' + plate + '</div>' + tabs;
+  plateFitAll(head);
   mini.style.margin = '0 -' + padX + 'px 8px';
   mini.innerHTML = btns.map(function(b){ return '<button type="button" class="' + (b.classList.contains('active') ? 'on' : '') + '" onclick="document.getElementById(\'' + b.id + '\').click()">' + esc(lbl(b)) + '</button>'; }).join('');
   tbScrollSync();
@@ -4486,7 +4497,7 @@ function scDecorLive() {
   if(old && old.dataset.sig === sig) return;
   if(old) old.remove();
   var tmp = document.createElement('div'); tmp.innerHTML = scHeadHTML(box.clientWidth, title, sub);
-  var head = tmp.firstChild; if(!head) return; head.dataset.sig = sig; box.insertBefore(head, box.firstChild);
+  var head = tmp.firstChild; if(!head) return; head.dataset.sig = sig; box.insertBefore(head, box.firstChild); plateFitAll(head);
 }
 function scDecorCasual(on) {
   var scr = document.getElementById('casual-screen'); if(!scr) return;
@@ -4499,7 +4510,7 @@ function scDecorCasual(on) {
   if(old && old.dataset.sig === sig) return;
   if(old) old.remove();
   var tmp = document.createElement('div'); tmp.innerHTML = scHeadHTML(W, title, sub, 'leaveCasualScreen()');
-  var head = tmp.firstChild; if(!head) return; head.dataset.sig = sig; scr.insertBefore(head, scr.firstChild);
+  var head = tmp.firstChild; if(!head) return; head.dataset.sig = sig; scr.insertBefore(head, scr.firstChild); plateFitAll(head);
 }
 window.addEventListener('resize', function(){ try { var b = document.querySelector('.modal.sc-hold>.sch-head'); if(b) { b.remove(); scDecorLive(); } } catch(e) {} try { var c = document.querySelector('#casual-screen.sc-page>.sch-head'); if(c) { c.remove(); scDecorCasual(_cw && !(_cr && _cr.data) ? 'wizard' : true); } } catch(e) {} });
 // Gamebook som riktig bandbok: övre uppslaget (rutat) visar bana och hål, nedre (linjerat) tipsen
@@ -29828,6 +29839,7 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'Rumsbilder: Scorekortshållaren, Gamebook och Gamebook-ikonen ligger inbakade igen tills de flyttats till molnet, så "Flytta alla till molnet" kan ladda upp dem. Knappen säger nu till om det inte finns något att flytta, och bilder som saknas helt märks med "Saknas – ladda upp med Byt".' },
       { type: 'new', text: 'Omklädningsrummet har fått fler vyer: när du sveper till nästa sida skåp panorerar väggen i sidled, som när man vrider på huvudet – fönstret mot banan i morgondimma, pokalhyllan med hickoryklubborna och kvällshörnet med spegeln och fåtöljen. Vyerna kan bytas under Rumsbilder (Omklädningsrummet – vy 2, 3 och 4).' },
       { type: 'changed', text: 'Märkesloggorna (Titleist, TaylorMade, PING m.fl.) har inte längre en vit ruta bakom sig i tourens spelarlista, på spelarkorten och i profilerna – loggan står frilagd direkt på pappret. På spelarskåpets mörka glaskort visas loggan ljus.' },
+      { type: 'fixed', text: 'Långa namn på mässingsskyltarna (receptionen, tourpärmen och scorekortshållaren) krymps nu så att hela namnet får plats – t.ex. "Jonssons Tour" – i stället för att klippas med "…". Riktigt långa namn delas på två rader.' },
       { type: 'fixed', text: 'ClubhouseTour-loggan längst ner på sidorna är nu vit på klubbhusets mörka bakgrunder (receptionen, tourpärmen, skrivbordet, griffeltavlan och scorekortshållaren) i stället för svart.' },
       { type: 'new', text: 'Scorekortet: score förs nu på ett riktigt scorekort i läderhållaren – hålen som rader (Hål · Par · Index), spelarna som kolumner och siffrorna handskrivna. Birdie ringas in, eagle får dubbel ring, bogey en fyrkant och dubbelbogey eller sämre dubbel fyrkant, precis som på ett papperskort. Puttar står som en liten siffra i rutans hörn. Hålet du spelar lyser i mässing och rutan som pennan står i blinkar. Ut 1–9 / In 10–18 och summor per nio och totalt. Fler än fyra spelare: bläddra med ‹ ›. I sällskapsronden fyller du i med sifferraden under kortet (par är markerat, birdie/bogey står under siffrorna) och pennan går vidare till nästa spelare; sifferraden följer med när du skrollar. I tourens livescoring trycker du i rutan för att föra in slagen.' },
       { type: 'changed', text: 'Baren: kvittot med Vinster & betting rullas nu ut i full längd i stället för att skrolla inne i en liten ruta – man skrollar hela rummet och bardisken står kvar bakom kvittot.' },
