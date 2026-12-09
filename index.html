@@ -22348,6 +22348,14 @@ function lkInkLogo(img) {
         p[i] = 30; p[i + 1] = 20; p[i + 2] = 8; p[i + 3] = Math.round(255 * Math.min(1, ink * 1.15));
       }
       x.putImageData(d, 0, 0);
+      // Release 586: beskär till själva trycket, så att logotyper med mycket tom kant runt
+      // (t.ex. en liten Titleist-text mitt på en stor vit bild) blir lika stora som de andra
+      var x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+      for(var yy = 0; yy < ch; yy++) for(var xx = 0; xx < cw; xx++) if(p[(yy * cw + xx) * 4 + 3] > 40) { if(xx < x0) x0 = xx; if(xx > x1) x1 = xx; if(yy < y0) y0 = yy; if(yy > y1) y1 = yy; }
+      if(x1 >= x0 && y1 >= y0 && ((x1 - x0 + 1) < cw * .9 || (y1 - y0 + 1) < ch * .9)) {
+        var pad = Math.round(Math.max(x1 - x0, y1 - y0) * .03), bx = Math.max(0, x0 - pad), by = Math.max(0, y0 - pad), bw = Math.min(cw, x1 + pad + 1) - bx, bh = Math.min(ch, y1 + pad + 1) - by;
+        var c2 = document.createElement('canvas'); c2.width = bw; c2.height = bh; c2.getContext('2d').drawImage(c, bx, by, bw, bh, 0, 0, bw, bh); c = c2;
+      }
       img.dataset.ink = '1'; img.style.filter = 'none'; img.style.mixBlendMode = 'normal'; img.style.background = 'transparent';
       img._inkSrc = c.toDataURL('image/png'); img.src = img._inkSrc;
     } catch(e) { img.dataset.ink = 'x'; }
@@ -29983,6 +29991,8 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'När tangentbordet är uppe (t.ex. i sökrutan i Banboken) syns inte längre sidan bakom rummet längst ner – rummet går ända ner.' },
       { type: 'fixed', text: 'Liggande läge på telefon: Resultattavlan (OoM) och Ryder Cup-tavlorna viker undan när telefonen vrids, så att den breda tabellen med alla deltävlingar syns i stället för en smal tavla. Vrider du tillbaka kommer tavlan igen. Övriga rum går ända ner i liggande läge.' },
       { type: 'changed', text: 'Alla 29 rumsbilder ligger nu i molnet och de sista inbakade kopiorna är borttagna – appfilen är omkring en fjärdedel mindre och startar snabbare. Bara klubbhusdörren på inloggningen finns kvar inbakad.' },
+      { type: 'fixed', text: 'Skåpet: märkesloggan på spelarens mässingsskylt visas nu lika stor för alla. Logotyper med mycket tom kant runt trycket blev tidigare pyttesmå. Nu beskärs de till själva trycket.' },
+      { type: 'fixed', text: 'Inloggningen vid klubbhusdörren: mässingsskyltarna "Välkommen" och klubbens förkortning syns nu även på mobilen. Tidigare var de tomma eftersom bilden var bredare än skärmen. Klubbhusets namn står nu i takfotens triangel ovanför dörren, och loggan sitter vid lanterninen på taket.' },
       { type: 'fixed', text: 'Användare: knapparna i menyn längst ner och "< Tourer" högst upp gick inte att trycka på i mobilen. Sidhuvudet ritades om ungefär 30 gånger i sekunden, så knappen byttes ut mitt i trycket. Det ritas nu bara om när något faktiskt ändrats.' },
       { type: 'changed', text: 'Troférummet: plaketten "Simulator" heter nu "Simulatortour".' },
       { type: 'improved', text: 'Rumsbilderna hämtas nu i förväg i bakgrunden direkt efter att appen startat, med receptionen, tourpärmen och scorekortet först. Rummen visas därmed utan att bilden laddas in när du öppnar dem. Bilderna sparas en vecka i telefonen.' },
@@ -38095,6 +38105,7 @@ function applyLoginBranding() {
   // Release 585: klubbhusets ytterdörr som bakgrund när ett klubbhus är ihågkommet
   var door = loginDoorImg();
   scr.classList.toggle('door', !neutral && !!door);
+  if(neutral || !door) ['background-size','background-position','background-color'].forEach(function(p){ scr.style.removeProperty(p); });
   if(!neutral && door) {
     scr.style.backgroundImage = "url('" + door + "')";
     var dl = document.getElementById('login-door-logo'), dn = document.getElementById('login-door-name');
@@ -38111,19 +38122,41 @@ function loginDoorImg() {
   try { if(/^https?:/.test(u)) localStorage.setItem('agcc-door-img', u); else if(!u) u = localStorage.getItem('agcc-door-img') || ''; } catch(e) {}
   return u || ROOM_EMBED.door || '';
 }
-var LOGIN_DOOR_GEO = { ar: 941 / 1672, l: { l: 0.036, r: 0.182, t: 0.402, b: 0.462 }, r: { l: 0.821, r: 0.966, t: 0.402, b: 0.462 } };
+var LOGIN_DOOR_GEO = { ar: 941 / 1672, l: { l: 0.036, r: 0.182, t: 0.402, b: 0.462 }, r: { l: 0.821, r: 0.966, t: 0.402, b: 0.462 },
+  // Release 586: logga i lanterninen på taket och klubbhusets namn i takfotens triangel ovanför dörren
+  logo: { cy: .082, h: .072 }, name: { cy: .183, w: .34 } };
+function loginSafeTop() {
+  var p = document.getElementById('login-sat-probe');
+  if(!p) { p = document.createElement('div'); p.id = 'login-sat-probe'; p.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top);visibility:hidden;pointer-events:none'; document.body.appendChild(p); }
+  return p.offsetHeight || 0;
+}
 function loginPlaceDoorPlaques() {
   var scr = document.getElementById('login-screen'); if(!scr || !scr.classList.contains('door')) return;
   var W = scr.clientWidth || window.innerWidth, H = scr.clientHeight || window.innerHeight, g = LOGIN_DOOR_GEO;
-  var s = (W / H > 9 / 14) ? H : Math.max(W / g.ar, H), IW = s * g.ar, IH = s, ox = (W - IW) / 2, oy = (H - IH) / 2;
+  // Release 586: på smala mobilskärmar skalas dörrbilden så att båda mässingsskyltarna får plats
+  // i bredd (bilden förankras upptill; en smal remsa längst ner fylls med markens färg bakom inloggningen).
+  var IH = H;
+  if(H * g.ar * (g.r.r - g.l.l + .02) > W) IH = Math.max(H * .78, W / (g.r.r - g.l.l + .02) / g.ar);
+  var IW = IH * g.ar, ox = (W - IW) / 2, oy = 0;
+  scr.style.setProperty('background-size', Math.round(IW) + 'px ' + Math.round(IH) + 'px', 'important');
+  scr.style.setProperty('background-position', Math.round(ox) + 'px 0px', 'important');
+  scr.style.setProperty('background-color', '#362726', 'important');
   var card = document.getElementById('login-card'), cardTop = card ? card.getBoundingClientRect().top : H;
   [['login-plaque-l', g.l], ['login-plaque-r', g.r]].forEach(function(x){
     var el = document.getElementById(x[0]); if(!el) return; var q = x[1];
-    var L = ox + IW * q.l, R = ox + IW * q.r, T = oy + IH * q.t, B = oy + IH * q.b;
+    var L0 = ox + IW * q.l, R0 = ox + IW * q.r, T = oy + IH * q.t, B = oy + IH * q.b;
+    var L = Math.max(3, L0), R = Math.min(W - 3, R0);
     el.style.left = Math.round(L) + 'px'; el.style.top = Math.round(T) + 'px'; el.style.width = Math.round(R - L) + 'px'; el.style.height = Math.round(B - T) + 'px';
-    el.style.fontSize = Math.max(8, Math.min(15, Math.round((R - L) / 7))) + 'px';
-    el.style.display = (L < 2 || R > W - 2 || B > cardTop - 30) ? 'none' : '';
+    el.style.fontSize = Math.max(8, Math.min(15, Math.round((R - L) / 6.6))) + 'px';
+    el.style.display = ((R - L) < (R0 - L0) * .7 || B > cardTop - 12) ? 'none' : '';
   });
+  var top = document.getElementById('login-door-top'), lg = document.getElementById('login-door-logo'), nm = document.getElementById('login-door-name');
+  if(top) { top.style.top = '0px'; top.style.height = Math.round(IH * .24) + 'px'; }
+  if(lg) { var lh = Math.round(Math.max(40, Math.min(70, IH * g.logo.h))); lg.style.height = lh + 'px'; lg.style.position = 'absolute'; lg.style.left = '50%'; lg.style.transform = 'translateX(-50%)';
+    lg.style.top = Math.round(Math.max(6 + loginSafeTop(), oy + IH * g.logo.cy - lh / 2)) + 'px'; lg.style.margin = '0'; }
+  if(nm) { var nw = IW * g.name.w, txt = nm.textContent || '', fs = Math.max(14, Math.min(28, Math.round(nw / Math.max(6, txt.length) * 1.75)));
+    nm.style.position = 'absolute'; nm.style.left = '50%'; nm.style.transform = 'translate(-50%,-50%)'; nm.style.padding = '0'; nm.style.whiteSpace = 'nowrap';
+    nm.style.top = Math.round(oy + IH * g.name.cy) + 'px'; nm.style.fontSize = fs + 'px'; }
 }
 window.addEventListener('resize', function(){ try { loginPlaceDoorPlaques(); } catch(e) {} });
 
