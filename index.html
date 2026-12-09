@@ -1305,9 +1305,9 @@ html:not([data-theme="dark"]) .ch-powered-light{display:inline-block}
 html:not([data-theme="dark"]) .ch-powered-dark{display:none}
 html:not([data-theme="dark"]) .ch-powered-light{display:inline}
 /* Release 586: ClubhouseTour-loggan i sidfoten är vit på klubbhusets mörka bakgrunder */
-html.v-rcp body .ch-powered .ch-powered-light,html.v-tb body .ch-powered .ch-powered-light,html.v-pd body .ch-powered .ch-powered-light,html.v-upd body .ch-powered .ch-powered-light,html.v-sc body .ch-powered .ch-powered-light{display:none !important}
-html.v-rcp body .ch-powered .ch-powered-dark,html.v-tb body .ch-powered .ch-powered-dark,html.v-pd body .ch-powered .ch-powered-dark,html.v-upd body .ch-powered .ch-powered-dark,html.v-sc body .ch-powered .ch-powered-dark{display:inline !important}
-html.v-rcp body .ch-powered,html.v-tb body .ch-powered,html.v-pd body .ch-powered,html.v-upd body .ch-powered,html.v-sc body .ch-powered{color:#D9C08A !important}
+html.v-rcp body .ch-powered .ch-powered-light,html.v-tb body .ch-powered .ch-powered-light,html.v-pd body .ch-powered .ch-powered-light,html.v-upd body .ch-powered .ch-powered-light,html.v-sc body .ch-powered .ch-powered-light,html.v-lk body .ch-powered .ch-powered-light,html.v-srboard body .ch-powered .ch-powered-light{display:none !important}
+html.v-rcp body .ch-powered .ch-powered-dark,html.v-tb body .ch-powered .ch-powered-dark,html.v-pd body .ch-powered .ch-powered-dark,html.v-upd body .ch-powered .ch-powered-dark,html.v-sc body .ch-powered .ch-powered-dark,html.v-lk body .ch-powered .ch-powered-dark,html.v-srboard body .ch-powered .ch-powered-dark{display:inline !important}
+html.v-rcp body .ch-powered,html.v-tb body .ch-powered,html.v-pd body .ch-powered,html.v-upd body .ch-powered,html.v-sc body .ch-powered,html.v-lk body .ch-powered,html.v-srboard body .ch-powered{color:#D9C08A !important}
 
 /* Release 462: inloggning i affischstil (ClubhouseTour) */
 #login-screen.poster{align-items:flex-start;padding-top:max(4vh,18px);overflow-y:auto}
@@ -1459,7 +1459,6 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin>
 <link rel="dns-prefetch" href="https://firebasestorage.googleapis.com">
 </head>
@@ -1853,7 +1852,6 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
 </div>
 
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script>
 // ── STATE ──────────────────────────────────────────────────────────────────
 window.onerror = function(msg, url, line, col, err) {
@@ -2726,7 +2724,7 @@ function save() {
   if (saveTimer) clearTimeout(saveTimer);
   // Spara aldrig innan molnets data laddats första gången - då finns bara tomma startvärden
   // i minnet. Sparningen görs i stället direkt efter första laddningen.
-  if (!firebaseReady) { _saveAfterReady = true; return; }
+  if (!firebaseReady || _bootCache) { _saveAfterReady = true; return; } // Release 589: aldrig spara från telefonens startkopia
   _savePending = true;
   saveTimer = setTimeout(function() {
     var payload = JSON.stringify(S);
@@ -2771,9 +2769,49 @@ function save() {
   }, 250);
 }
 
+// ══ Release 589: SNABB START ════════════════════════════════════════════════
+// Telefonen sparar en kopia av klubbhusets data efter varje hämtning. Nästa gång appen öppnas visas
+// startsidan direkt från kopian, medan den färska datan hämtas från molnet i bakgrunden (normalt inom
+// någon sekund) och ritar om sidan. Inget sparas till molnet förrän den färska datan har kommit.
+// Release 589: kartan (Leaflet) och bildexporten (html2canvas) laddas inte längre innan appen startar.
+// De hämtas i bakgrunden några sekunder efter start, eller direkt när någon öppnar en karta.
+var _lateLibs = null;
+function loadLateLibs(cb) {
+  if(!_lateLibs) _lateLibs = new Promise(function(res){
+    var n = 2, done = function(){ if(--n === 0) res(); };
+    [['https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'], ['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js']].forEach(function(x){
+      var sc = document.createElement('script'); sc.src = x[0]; sc.async = true; sc.onload = done; sc.onerror = done; document.head.appendChild(sc);
+    });
+  });
+  _lateLibs.then(function(){ if(cb) try { cb(); } catch(e) { console.error(e); } });
+}
+try { setTimeout(function(){ loadLateLibs(); }, 5000); } catch(e) {}
+var _bootCache = false, _bootSavedRaw = null;
+function bootCacheStore(raw) {
+  if(!raw || raw === _bootSavedRaw) return;
+  _bootSavedRaw = raw;
+  setTimeout(function(){ try { localStorage.setItem('agcc-boot', raw); } catch(e) { try { localStorage.removeItem('agcc-boot'); } catch(x) {} } }, 1500);
+}
+function bootFromCache(onFirstLoad) {
+  try {
+    if(!localStorage.getItem('tourapp_session')) return;
+    var raw = localStorage.getItem('agcc-boot'); if(!raw) return;
+    var incoming = JSON.parse(raw); if(!incoming || !incoming.users || !incoming.users.length) return;
+    S.tours = incoming.tours || []; S.users = incoming.users || []; S.ideas = incoming.ideas || [];
+    S.settings = incoming.settings || {}; S.clubhouses = incoming.clubhouses || null;
+    S.roomImages = Object.assign({}, incoming.roomImages || {}, _roomImgExtra || {});
+    try { applyRoomImgCss(); } catch(e) {}
+    _serverMeta = { fromCache: true };
+    _bootSavedRaw = raw; _bootCache = true; firebaseReady = true;
+    onFirstLoad();
+    setTimeout(preloadPlayerAvatars, 300);
+  } catch(e) { console.warn('startkopia', e); _bootCache = false; firebaseReady = false; }
+}
 function initFirebaseSync(onFirstLoad) {
+  bootFromCache(onFirstLoad);
   DOC_REF.onSnapshot(function(doc) {
     if (doc.exists && doc.data().data) {
+      if(!(doc.metadata && doc.metadata.fromCache)) bootCacheStore(doc.data().data);
       var incoming = JSON.parse(doc.data().data);
       S.tours = incoming.tours || [];
       S.users = incoming.users || [];
@@ -2789,7 +2827,17 @@ function initFirebaseSync(onFirstLoad) {
       S.users = [];
       S.ideas = [];
     }
-    if (!firebaseReady) {
+    if (_bootCache) {
+      // Färsk data efter start från kopian: byt till den riktiga användarposten och rita om
+      _bootCache = false;
+      try { if(currentUser) { var _nu = findUser(currentUser.username); if(_nu) currentUser = _nu; } } catch(e) {}
+      try { afterStateSnapshot(); } catch(e) { console.error('dataskydd', e); }
+      try { refreshCurrentView(); } catch(e) {}
+      try { renderHomeChampGreeting(); renderBnavMain(); applyTheme(); applyClubFilters(); renderClubSwitcher(); renderHomePendingUsers(); } catch(e) {}
+      try { roomImgRefreshViews(); } catch(e) {}
+      if (_saveAfterReady) { _saveAfterReady = false; save(); }
+      setTimeout(fixStorageCacheHeadersOnce, 8000);
+    } else if (!firebaseReady) {
       firebaseReady = true;
       if (!S.users.length) {
         // First-ever run: seed a default admin account.
@@ -19069,7 +19117,7 @@ function exportResultCard(i){
     '<div>'+rows+'</div>'+
     '<div style="padding:12px 16px;background:#f9fafb;text-align:center;font-size:11px;color:#9ca3af;border-top:1px solid #f0f0f0">⛳ '+t.name+'</div>';
   document.body.appendChild(card);
-  setTimeout(function(){
+  loadLateLibs(function(){ if(typeof html2canvas === 'undefined') { try { card.remove(); } catch(x) {} alert('Kunde inte skapa bilden just nu – försök igen.'); return; }
     html2canvas(card,{scale:2,useCORS:true,backgroundColor:'#ffffff',logging:false}).then(function(canvas){
       document.body.removeChild(card);
       var link=document.createElement('a');
@@ -20325,7 +20373,8 @@ function openPlayerGolfMap(username, name) {
 
 function initPlayerGolfMap(stats) {
   var el = document.getElementById('course-map-el');
-  if(!el || typeof L === 'undefined') return;
+  if(!el) return;
+  if(typeof L === 'undefined') { var _f = arguments.callee, _a = arguments, _t = this; loadLateLibs(function(){ if(typeof L !== 'undefined') _f.apply(_t, _a); }); return; }
   if(_courseMapInstance) { _courseMapInstance.remove(); _courseMapInstance = null; }
   _courseMapInstance = L.map(el).setView([62.0, 15.0], 5);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -29172,7 +29221,8 @@ function openTourMap() {
 
 function initTourMap(t) {
   var el = document.getElementById('course-map-el');
-  if(!el || typeof L === 'undefined') return;
+  if(!el) return;
+  if(typeof L === 'undefined') { var _f = arguments.callee, _a = arguments, _t = this; loadLateLibs(function(){ if(typeof L !== 'undefined') _f.apply(_t, _a); }); return; }
   if(_courseMapInstance) { _courseMapInstance.remove(); _courseMapInstance = null; }
   _courseMapInstance = L.map(el).setView([62.0, 15.0], 5);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -29383,7 +29433,8 @@ function closeCourseMapModal() {
 
 function initCourseMap() {
   var el = document.getElementById('course-map-el');
-  if(!el || typeof L === 'undefined') return;
+  if(!el) return;
+  if(typeof L === 'undefined') { var _f = arguments.callee, _a = arguments, _t = this; loadLateLibs(function(){ if(typeof L !== 'undefined') _f.apply(_t, _a); }); return; }
   if(_courseMapInstance) { _courseMapInstance.remove(); _courseMapInstance = null; }
   _courseMapInstance = L.map(el).setView([62.0, 15.0], 5); // Sverige som standardvy
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -30084,6 +30135,19 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '9 december 2026 (591)',
+    items: [
+      { type: 'fixed', text: 'Spelarskåpet och anslagstavlorna: "En del av ClubhouseTour" längst ner syns nu i ljus text mot den mörka bakgrunden. Tidigare försvann ordet "Clubhouse".' }
+    ]
+  },
+  {
+    date: '9 december 2026 (590)',
+    items: [
+      { type: 'improved', text: 'Snabbare start: telefonen sparar en kopia av klubbhusets data. När appen öppnas visas startsidan direkt från kopian, och den färska datan hämtas i bakgrunden och ritas in när den kommer, normalt inom någon sekund. Inget sparas till molnet förrän den färska datan har kommit, så kopian kan aldrig skriva över något.' },
+      { type: 'improved', text: 'Snabbare start: kartan (Leaflet) och bildexporten av resultat laddas inte längre innan appen kan visas. De hämtas i bakgrunden några sekunder efter start, eller direkt när du öppnar en karta.' }
+    ]
+  },
   {
     date: '9 december 2026 (589)',
     items: [
