@@ -1066,6 +1066,8 @@ html.v-rcp body .wrap>div:last-child, html.v-rcp body .wrap>div:last-child *{col
 #rc-room .rc-sess:active{background:rgba(15,77,42,.08)}
 #rc-room .rc-sess b{font-size:13px;color:#0F2A1A;text-transform:uppercase;letter-spacing:.03em}
 #rc-room .rc-sess small{font-size:11px;color:#5E6B60;grid-column:1}
+.rc-sess .rc-ed{grid-column:2;justify-self:end;border:1px solid rgba(15,42,26,.3);background:rgba(255,250,235,.7);color:#0F2A1A;border-radius:12px;padding:2px 9px;font:700 11px -apple-system,'Segoe UI',sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:3px}
+.rc-set{position:absolute;top:calc(10px + env(safe-area-inset-top));right:58px;z-index:6;height:36px;border-radius:18px;border:none;background:rgba(0,0,0,.5);color:#fff;font:700 13px -apple-system,'Segoe UI',sans-serif;padding:0 12px;display:flex;align-items:center;gap:5px;cursor:pointer}
 #rc-room .rc-sess .sc{grid-row:1 / span 2;grid-column:2;text-align:right;font-weight:800;font-size:15px}
 #rc-room .rc-sess .st{display:block;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 #rc-room .rcb-surf>div:first-child>div:nth-child(1),#rc-room .rcb-surf>div:first-child>div:nth-child(2){display:none !important}
@@ -2133,6 +2135,7 @@ function lazyScan(root) {
     var list = n.tagName === 'IMG' ? [n] : n.getElementsByTagName ? n.getElementsByTagName('img') : [];
     for(var i = 0; i < list.length; i++) { var im = list[i]; if(!im.hasAttribute('decoding')) im.decoding = 'async'; if(!im.hasAttribute('loading') && !im.closest('#login-screen,.lk-letter')) im.loading = 'lazy'; }
     if(n.hasAttribute && (n.hasAttribute('data-lzbg') || (n.querySelector && n.querySelector('[data-lzbg]')))) setTimeout(function(){ lazyScan(n.parentNode || document); }, 0);
+    if(n.querySelectorAll) { if(n.style && n.style.backgroundImage) lqApply(n); var bgs = n.querySelectorAll('[style*="background-image"]'); for(var b = 0; b < bgs.length; b++) lqApply(bgs[b]); }
   };
   var start = function(){
     if(!window.MutationObserver) return;
@@ -3879,34 +3882,75 @@ var _roomWarmDone = false;
 function roomImgWarm() {
   if(_roomWarmDone) return;
   try { if(navigator.connection && navigator.connection.saveData) return; } catch(e) {}
-  var order = ['reception','rcpFrame','receptionLive','binder','scorecard','bar','board','rcboard','desk','chalk','lockers','lockers2','lockers3','lockers4','lockerOpen','trophyLobby','trophyWall','stats','tours','cork','bookCover','bookOpen','mail','gamebook','gbIcon','rcteams','rctee','rcseal'];
+  var order = ['reception','rcpFrame','stats','tours','trophyLobby','binder','receptionLive','trophyWall','scorecard','bar','board','rcboard','desk','chalk','lockers','lockers2','lockers3','lockers4','lockerOpen','trophyLobby','trophyWall','stats','tours','cork','bookCover','bookOpen','mail','gamebook','gbIcon','rcteams','rctee','rcseal'];
   ROOM_IMG_LIST.forEach(function(x){ if(order.indexOf(x.k) < 0) order.push(x.k); });
-  var urls = order.map(function(k){ return S && S.roomImages && S.roomImages[k]; }).filter(function(u){ return /^https?:/.test(u || ''); });
+  var urls = order.map(function(k){ return S && S.roomImages && S.roomImages[k]; }).filter(function(u, ix, arr){ return /^https?:/.test(u || '') && arr.indexOf(u) === ix; });
   // Release 589: därefter tourernas omslagsbilder (Tourer-tavlan, Sök & anmäl) – de syns ofta och är stora
   try { (S.tours || []).forEach(function(t){ if(t && !t.deleted && /^https?:|^[\w\/.-]+\.(jpe?g|png|webp)$/i.test(t.img || '') && urls.indexOf(t.img) < 0) urls.push(t.img); }); } catch(e) {}
   if(!urls.length) { if(!roomImgWarm._n) roomImgWarm._n = 0; if(++roomImgWarm._n < 6) setTimeout(function(){ try { roomImgWarm(); } catch(e) {} }, 3000); return; }
   _roomWarmDone = true;
-  var i = 0, inflight = 0, MAX = 3;
+  var i = 0, inflight = 0, MAX = 4, keep = ['reception','rcpFrame','binder','desk','chalk','stats','tours','trophyLobby','trophyWall','lockers'].map(function(k){ return S.roomImages && S.roomImages[k]; });
   var pump = function(){
     while(inflight < MAX && i < urls.length) {
-      var im = new Image(); inflight++;
-      im.decoding = 'async';
-      im.onload = im.onerror = function(){ inflight--; setTimeout(pump, 30); };
-      im.src = urls[i++];
+      (function(u){
+        var im = new Image(), retried = false; inflight++;
+        im.decoding = 'async';
+        if(/^https?:/.test(u) && !lqGet(u)) im.crossOrigin = 'anonymous'; // för att kunna göra en suddig förhandsbild
+        im.onload = function(){
+          inflight--;
+          try { if(im.crossOrigin && !lqGet(u)) lqMake(u, im); } catch(e) {}
+          // Release 604: de mest använda rummen hålls avkodade i minnet, så att de visas direkt
+          if(keep.indexOf(u) >= 0) { try { (im.decode ? im.decode() : Promise.resolve()).catch(function(){}); } catch(e) {} _roomKeep.push(im); }
+          setTimeout(pump, 20);
+        };
+        im.onerror = function(){
+          if(im.crossOrigin && !retried) { retried = true; im.removeAttribute('crossorigin'); im.crossOrigin = null; im.src = u + ''; return; }
+          inflight--; setTimeout(pump, 20);
+        };
+        im.src = u;
+      })(urls[i++]);
     }
   };
   pump();
 }
+// ══ Release 604: SUDDIGA FÖRHANDSBILDER ═════════════════════════════════════
+// Varje rumsbild får en pytteliten (ca 1 kB) suddig kopia som sparas i telefonen. Den ritas direkt
+// under den riktiga bilden när ett rum öppnas, så att man ser rummet på en gång i stället för en mörk
+// yta – den skarpa bilden tonar in ovanpå så fort den är klar.
+var _roomKeep = [], _lqMem = {};
+function lqKey(u) { var h = 0; for(var i = 0; i < u.length; i++) h = ((h << 5) - h + u.charCodeAt(i)) | 0; return 'agcc-lq:' + (h >>> 0).toString(36) + u.length.toString(36); }
+function lqGet(u) {
+  if(!u || /^data:/.test(u)) return null;
+  var k = lqKey(u); if(_lqMem[k] !== undefined) return _lqMem[k];
+  var v = null; try { v = localStorage.getItem(k); } catch(e) {}
+  _lqMem[k] = v; return v;
+}
+function lqMake(u, im) {
+  var w = im.naturalWidth, h = im.naturalHeight; if(!w || !h) return;
+  var cw = 28, ch = Math.max(8, Math.round(cw * h / w)), c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  c.getContext('2d').drawImage(im, 0, 0, cw, ch);
+  var d = c.toDataURL('image/jpeg', .6); _lqMem[lqKey(u)] = d;
+  try { localStorage.setItem(lqKey(u), d); } catch(e) {}
+}
+// Lägger den suddiga kopian som ett extra lager under bakgrundsbilder som visar en rumsbild
+function lqApply(el) {
+  try {
+    var bg = el.style.backgroundImage; if(!bg) return;
+    var m = bg.match(/^url\(["']?(https?:[^"')]+)["']?\)$/); if(!m) return;
+    var lq = lqGet(m[1]); if(!lq) return;
+    el.style.backgroundImage = bg + ', url("' + lq + '")';
+  } catch(e) {}
+}
 try { setTimeout(function(){ var go = function(){ try { roomImgWarm(); } catch(e) {} };
-  if(window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else go(); }, 2500); } catch(e) {}
+  if(window.requestIdleCallback) requestIdleCallback(go, { timeout: 1200 }); else go(); }, 700); } catch(e) {}
 function roomImg(key) { return (S && S.roomImages && S.roomImages[key]) || ROOM_EMBED[key] || ''; }
 var _roomCssSig = '';
 function applyRoomImgCss() {
   var c = roomImg('cork'), l = roomImg('lockerOpen'), sig = c.length + ':' + l.length + ':' + c.slice(-24) + l.slice(-24);
   if(sig === _roomCssSig) return; _roomCssSig = sig;
   var r = document.documentElement.style;
-  r.setProperty('--img-cork', c ? 'url("' + c + '")' : 'none');
-  r.setProperty('--img-locker-open', l ? 'url("' + l + '")' : 'none');
+  r.setProperty('--img-cork', c ? 'url("' + c + '")' + (lqGet(c) ? ', url("' + lqGet(c) + '")' : '') : 'none');
+  r.setProperty('--img-locker-open', l ? 'url("' + l + '")' + (lqGet(l) ? ', url("' + lqGet(l) + '")' : '') : 'none');
 }
 try { applyRoomImgCss(); } catch(e) {}
 function roomImgsInCloud() { return ROOM_IMG_LIST.filter(function(x){ return S.roomImages && /^https?:/.test(S.roomImages[x.k] || ''); }).length; }
@@ -6991,7 +7035,8 @@ function renderRcRoom(keepScroll) {
     return '<button class="' + (_rcRoomKind === x[0] || (_rcRoomKind === 'seal' && x[0] === 'tee') ? 'on' : '') + '" onclick="rcRoomGo(\'' + x[0] + '\')"><span><i class="ti ' + x[1] + '"></i> ' + x[2] + '</span></button>'; }).join('') + '</div>';
   var h = '<div class="rc-room" style="width:' + W + 'px;height:' + H + 'px"><div class="rc-layer" style="background-image:url(&quot;' + roomImg(g.img) + '&quot;);background-size:' + Math.round(IW) + 'px ' + Math.round(IH) + 'px;background-position:' + Math.round(ox) + 'px 0"></div>' +
     '<button class="rc-back" onclick="' + (_rcRoomKind === 'seal' ? 'openRcRoom(\'tee\')' : 'rcRoomExit()') + '"><i class="ti ti-arrow-left"></i> ' + (_rcRoomKind === 'seal' ? 'Matcherna' : 'Tourer') + '</button>' +
-    '<button class="rc-x" onclick="rcRoomExit()" aria-label="Stäng"><i class="ti ti-x"></i></button>';
+    '<button class="rc-x" onclick="rcRoomExit()" aria-label="Stäng"><i class="ti ti-x"></i></button>' +
+    (isAdmin() ? '<button class="rc-set" onclick="rcRoomClassic(\'settings\')" aria-label="Inställningar för touren"><i class="ti ti-settings"></i> Inst.</button>' : '');
   if(_rcRoomKind === 'tee') {
     var fw = Math.max(30, Math.round(IW * .075));
     h += flag(g.flags[0], A, fw) + flag(g.flags[1], B, fw) + plate(g.plate, 'Ryder Cup · ' + rcFmt(p.A) + ' – ' + rcFmt(p.B), t.name || 'Matcherna');
@@ -7001,7 +7046,8 @@ function renderRcRoom(keepScroll) {
       var stCol = { lineup: '#B8860B', ready: '#5E6B60', live: '#C8102E', done: '#0F6E56' }[sm.st];
       return '<div class="rc-sess" onclick="rcRoomOpenSession(' + si + ')"><b>Pass ' + (si + 1) + ' · ' + esc(f.label) + '</b>' +
         '<span class="sc">' + (sm.both ? '<span style="color:' + esc(A.color) + '">' + rcFmt(sm.a) + '</span>–<span style="color:' + esc(B.color) + '">' + rcFmt(sm.b) + '</span>' : '<i class="ti ti-lock" style="color:#B8860B"></i>') + '<span class="st" style="color:' + stCol + '">' + stTxt + '</span></span>' +
-        '<small>' + esc([se.date ? formatSvDateFull(se.date) : '', se.course || ''].filter(Boolean).join(' · ') || (sm.n + ' matcher')) + '</small></div>';
+        '<small>' + esc([se.date ? formatSvDateFull(se.date) : '', se.course || ''].filter(Boolean).join(' · ') || (sm.n + ' matcher')) + '</small>' +
+        (isAdmin() ? '<button type="button" class="rc-ed" title="Ändra passet (datum, bana, format)" onclick="event.stopPropagation();rcEditSession(' + si + ')"><i class="ti ti-pencil"></i> Ändra</button>' : '') + '</div>';
     }).join('') + '<div style="text-align:center;padding:8px"><button class="btn btn-sm" onclick="rcRoomClassic(\'tournament\')"><i class="ti ti-list"></i> Alla detaljer</button></div></div>';
   } else if(_rcRoomKind === 'board') {
     var fw2 = Math.max(26, Math.round(IW * .06)), bx = g.boxes;
@@ -13092,7 +13138,13 @@ function rcSettingsHTML(t) {
   var inTeam = {}; t.rc.teams.forEach(function(tm){ tm.players.forEach(function(u){ inTeam[u] = tm.id; }); });
   var free = clubUsers(itemClub(t)).filter(function(u){ return !inTeam[u.username] && userActive(u) && (u.isPlayer != null ? u.isPlayer : (u.role !== 'admin')); })
     .sort(function(a, b){ return (a.name || a.username).localeCompare(b.name || b.username, 'sv'); });
-  var h = '<p style="font-size:13px;color:var(--text-2);margin-bottom:14px">Inställningar för lagtävlingen. Passens datum, bana och format ändrar du med ✏️ på passet under Tävlingar.</p>';
+  var h = '<p style="font-size:13px;color:var(--text-2);margin-bottom:10px">Inställningar för lagtävlingen.</p>';
+  // Release 602: passen går att ändra direkt här också (datum, bana, format)
+  h += '<div class="card" style="padding:10px 12px;margin-bottom:14px"><div style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin-bottom:6px">Passen</div>' +
+    (t.rc.sessions || []).map(function(se, si){ var f = RC_FORMATS[se.format] || { label: '' };
+      return '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:' + (si ? '1px solid var(--border)' : 'none') + '">' +
+        '<div style="min-width:0"><b style="font-size:13px">Pass ' + (si + 1) + ' · ' + esc(f.label) + '</b><div style="font-size:12px;color:var(--text-2)">' + esc([se.date ? formatSvDateFull(se.date) : 'Inget datum', se.course || 'Ingen bana'].join(' · ')) + '</div></div>' +
+        '<button class="btn btn-sm" onclick="rcEditSession(' + si + ')"><i class="ti ti-pencil"></i> Ändra</button></div>'; }).join('') + '</div>';
   h += t.rc.teams.map(function(tm){
     return '<div class="card" style="padding:14px 16px;margin-bottom:12px;border-top:4px solid ' + esc(tm.color) + '">' +
       '<div class="row" style="gap:8px;margin-bottom:10px"><input type="color" value="' + esc(tm.color) + '" onchange="rcSetTeam(\'' + tm.id + '\',\'color\',this.value)" style="width:44px;height:38px;padding:2px;margin:0">' +
@@ -13273,8 +13325,8 @@ function rcEditSession(si) {
   var h = '<h3><i class="ti ti-edit"></i> Pass ' + (si + 1) + '</h3>' +
     '<div class="field"><label>Format</label><select id="rc-es-f" ' + (locked ? 'disabled' : '') + '>' + Object.keys(RC_FORMATS).map(function(k){ return '<option value="' + k + '" ' + (s.format === k ? 'selected' : '') + '>' + RC_FORMATS[k].label + ' – ' + RC_FORMATS[k].desc + '</option>'; }).join('') + '</select>' +
       (locked ? '<p style="font-size:11px;color:var(--text-3);margin:4px 0 0">Formatet kan inte ändras när en uppställning är inlämnad.</p>' : '') + '</div>' +
-    '<div class="row" style="gap:10px"><div class="field" style="flex:1"><label>Datum</label><input type="date" id="rc-es-d" value="' + esc(s.date || '') + '"></div>' +
-      '<div class="field" style="flex:2"><label>Bana</label>' + courseSearchHTML('rc-es-c', s.course || '', 'courseSearchNoop') + '</div></div>' +
+    '<div class="row" style="gap:10px;align-items:flex-start"><div class="field" style="flex:1;min-width:0"><label>Datum</label><input type="date" id="rc-es-d" value="' + esc(s.date || '') + '" style="width:100%;min-width:0;box-sizing:border-box"></div>' +
+      '<div class="field" style="flex:2;min-width:0"><label>Bana</label>' + courseSearchHTML('rc-es-c', s.course || '', 'courseSearchNoop') + '</div></div>' +
     (locked && isAdmin() ? '<button class="btn btn-sm" style="margin-bottom:10px" onclick="rcResetLineups(' + si + ')"><i class="ti ti-refresh"></i> Nollställ uppställningarna</button>' : '') +
     '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:8px"><button class="btn" onclick="closeModal()">Avbryt</button><button class="btn btn-primary" onclick="rcSaveSession(' + si + ')"><i class="ti ti-check"></i> Spara</button></div>';
   showModal(h);
@@ -13285,7 +13337,7 @@ function rcSaveSession(si) {
   var f = document.getElementById('rc-es-f'); if(f && !f.disabled) s.format = f.value;
   s.date = document.getElementById('rc-es-d').value || '';
   s.course = (document.getElementById('rc-es-c').value || '').trim();
-  save(); closeModal(); renderEvents();
+  save(); closeModal(); renderEvents(); try { if(document.getElementById('rc-room')) renderRcRoom(true); } catch(e) {} try { if(_currentAppView === 'settings') renderSettings(); } catch(e) {}
 }
 function rcResetLineups(si) {
   var t = getTour(); if(!isRyderTour(t) || !isAdmin()) return;
@@ -30229,6 +30281,37 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '9 december 2026 (605)',
+    items: [
+      { type: 'improved', text: 'Fler rum hålls färdiga i minnet: Statistik, Tourer, Troférummet med väggen och Omklädningsrummet har tillkommit, så att de visas utan den korta mörka pausen när man öppnar dem. Statistik, Tourer och Troférummet hämtas nu först i bakgrunden efter receptionen.' }
+    ]
+  },
+  {
+    date: '9 december 2026 (604)',
+    items: [
+      { type: 'improved', text: 'Snabbare rum: varje rumsbild får en liten suddig förhandsbild (cirka 1 kB) som sparas i telefonen. När du öppnar ett rum syns det direkt i suddig form, och den skarpa bilden tonar in ovanpå när den är klar, i stället för en mörk tom yta.' },
+      { type: 'improved', text: 'Rumsbilderna börjar hämtas i bakgrunden redan 0,7 sekunder efter start (tidigare 2,5) och fyra åt gången. De fem mest använda rummen, receptionen, ramen, tourpärmen, skrivbordet och griffeltavlan, hålls färdiga i minnet så att de visas direkt.' }
+    ]
+  },
+  {
+    date: '9 december 2026 (603)',
+    items: [
+      { type: 'fixed', text: 'Ryder Cup → Ändra pass: datumfältet gick in över banfältet på iPhone. Nu ligger de bredvid varandra, och rubrikerna Datum och Bana står på samma höjd.' }
+    ]
+  },
+  {
+    date: '9 december 2026 (602)',
+    items: [
+      { type: 'new', text: 'Ryder Cup → Inst.: en lista med alla pass och en "Ändra"-knapp för varje, så att datum, bana och format kan ändras direkt från inställningarna.' }
+    ]
+  },
+  {
+    date: '9 december 2026 (601)',
+    items: [
+      { type: 'new', text: 'Ryder Cup-rummet (första tee): admin har nu en knapp "Ändra" på varje pass för att ändra datum, bana och format direkt på startertavlan, och en knapp "Inst." uppe till höger för tourens inställningar. Tidigare låg redigeringen gömd bakom "Alla detaljer" längst ner på tavlan.' }
+    ]
+  },
   {
     date: '9 december 2026 (600)',
     items: [
