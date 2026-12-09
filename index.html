@@ -522,6 +522,20 @@ body:has(#users-screen:not([style*="none"]) #global-player-profile.lk-open:not([
 #global-player-profile.lk-open .pf-nav{padding:6px;margin-bottom:14px}
 #global-player-profile.lk-open>p.section-title,#global-player-profile.lk-open .pf-sec>p.section-title,#global-player-profile.lk-open>h3{color:#F3DE9C !important;text-shadow:0 1px 4px rgba(0,0,0,.8)}
 [data-theme="dark"] #global-player-profile.lk-open .card,[data-theme="dark"] #global-player-profile.lk-open .pf-nav{background:rgba(22,26,22,.9) !important}
+/* Bandata – städad verktygsrad (release 585) */
+.cdb-main{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:10px}
+.cdb-main .btn{justify-content:center}
+.cdb-tools{border:1px solid var(--border);border-radius:10px;margin-bottom:12px;background:var(--surface)}
+.cdb-tools>summary{list-style:none;cursor:pointer;padding:10px 12px;font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;color:var(--text)}
+.cdb-tools>summary::-webkit-details-marker{display:none}
+.cdb-tools .cdb-sum-chev{margin-left:auto;transition:transform .2s;color:var(--text-3)}
+.cdb-tools[open] .cdb-sum-chev{transform:rotate(180deg)}
+.cdb-tool-list{padding:0 12px 10px;border-top:1px solid var(--border)}
+.cdb-tool{display:flex;align-items:center;gap:10px;width:100%;border:none;border-bottom:1px solid var(--border);background:transparent;padding:10px 2px;cursor:pointer;text-align:left;font:inherit;color:var(--text)}
+.cdb-tool>i:first-child{font-size:18px;color:var(--green-dark);width:22px;text-align:center}
+.cdb-tool span{font-size:13.5px;font-weight:600;line-height:1.25}
+.cdb-tool small{display:block;font-weight:400;font-size:11.5px;color:var(--text-3)}
+.cdb-tool .cdb-chev{margin-left:auto;color:var(--text-3)}
 /* Banboken (release 585): Banor + Banstatistik i en golfbok. Omslaget har en innehållsförteckning;
    valt avsnitt visas på den uppslagna bokens högersida och skrollar inom sidans marginaler. */
 #book-room{position:fixed;inset:0;bottom:var(--room-b,0px);z-index:170;background:#1E0F06;overflow:hidden;color:#111827}
@@ -550,9 +564,11 @@ body:has(#users-screen:not([style*="none"]) #global-player-profile.lk-open:not([
 #book-room .bk-guide-n{font-family:Georgia,'Times New Roman',serif;font-weight:700;font-size:14.5px;color:#1F2A22;line-height:1.2}
 #book-room .bk-guide-s{font-size:11.5px;color:#6B6455;margin-top:2px}
 #book-room .bk-letter{font-family:Georgia,'Times New Roman',serif;font-size:22px;color:#A8843E;margin:12px 0 2px;border-bottom:1px solid #E5DED0}
-[data-theme="dark"] #book-room .bk-page{background:rgba(18,22,19,.95);border-radius:2px}
-[data-theme="dark"] #book-room .bk-page,[data-theme="dark"] #book-room .bk-guide-n,[data-theme="dark"] #book-room .bk-page-h h2{color:#E6ECE8}
-[data-theme="dark"] #book-room .bk-guide-it,[data-theme="dark"] #book-room .bk-page-h{border-color:#2D3833}
+/* Boken är alltid ljus – även i Mörkt läge (papperet ska se ut som papper) */
+#book-room .bk-page{color-scheme:light;--green-light:#E1F5EE;--green-dark:#0F6E56;--gold:#BA7517;--gold-light:#FAEEDA;--bg:#f0f4f1;--surface:#ffffff;--surface2:#f3f4f6;
+  --border:#e5e7eb;--border-strong:#d1d5db;--text:#111827;--text-2:#4b5563;--text-3:#6f7782;--danger-bg:#fef2f2;--danger-border:#fecaca;--danger-text:#dc2626;
+  --score-red:#B42318;--score-blue:#1D4ED8;--info-text:#123A4D;color:#111827}
+html[data-theme="dark"] #book-room .bk-page .card{box-shadow:none}
 /* Trophy room (release 575, lobby + väggar release 577) */
 #trophy-room{position:fixed;inset:0;bottom:var(--room-b,0px);z-index:170;background:#0F1512;overflow:hidden;color:#F4E8C1;font-family:inherit}
 #trophy-room .tr-room{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%);overflow:hidden;box-shadow:0 0 60px rgba(0,0,0,.7)}
@@ -5047,13 +5063,17 @@ function bookOpenSection(k) {
   if(k === 'map') { try { openCourseMap(); } catch(e) {} return; }
   if(k === 'near') { try { openNearbyCourses(); } catch(e) {} return; }
   if(k === 'heat') { try { openGolfHeatmaps(); } catch(e) {} return; }
-  if(k === 'admin') { closeBookRoom(); showCourseDataPage(); return; }
   if(_bookAnim) return; _bookAnim = true;
   var layer = document.getElementById('bk-layer'), toc = document.getElementById('bk-toc');
   var fill = function(){
     _bookView = 'open'; renderCourseBook();
     var inn = document.getElementById('bk-page-in');
     if(k === 'guide') { inn.innerHTML = bookPageHead('Banguide') + bookGuideHTML(); }
+    else if(k === 'admin') {
+      inn.innerHTML = bookPageHead('Bandata');
+      var cd = document.getElementById('course-data-content');
+      if(cd) { cd.innerHTML = ''; inn.appendChild(cd); renderCourseDataPage(); }
+    }
     else if(k === 'stats') {
       inn.innerHTML = bookPageHead('Banstatistik');
       var cs = document.getElementById('course-stats-content');
@@ -5077,6 +5097,8 @@ function bookToCover() {
 }
 // Lämna tillbaka Banstatistikens innehåll till statistiksidan
 function bookReturnStats() {
+  var cd = document.getElementById('course-data-content'), cdHome = document.getElementById('course-data-screen');
+  if(cd && cdHome && cd.parentNode !== cdHome) { cd.innerHTML = ''; cdHome.appendChild(cd); }
   var cs = document.getElementById('course-stats-content'), home = document.getElementById('course-stats-screen');
   if(cs && home && cs.parentNode !== home) { cs.innerHTML = ''; home.appendChild(cs); }
   if(_bookPrevStatsView) { _statsView = _bookPrevStatsView.view; _statsCoursesOnly = _bookPrevStatsView.only; _statsBoardMode = _bookPrevStatsView.board; _bookPrevStatsView = null; }
@@ -5161,6 +5183,10 @@ function showGlobalSettings() {
 // (automatiskt sparade banbilder) - istället för att ligga utrullat direkt på
 // Inställningar-sidan, som gjorde den onödigt lång att scrolla igenom.
 function showCourseDataPage() {
+  if(!isAdmin()) { viewMyProfile(); return; }
+  openCourseBook('admin'); // release 585: Bandata bor i Banboken
+}
+function showCourseDataPageClassic() {
   if(!isAdmin()) { viewMyProfile(); return; }
   document.getElementById('tours-screen').style.display = '';
   document.getElementById('app-screen').style.display = 'none';
@@ -27626,23 +27652,28 @@ var _courseDbFilter = 'all'; // all | no-image | no-coords | no-scorecard | comp
 
 function renderCourseDbSection(targetId) {
   var el = document.getElementById(targetId || 'course-db-section');
+  if(!targetId) { var _pg = document.getElementById('course-db-section-page'); if(_pg && _pg.offsetParent !== null) { if(!el || el.offsetParent === null) el = _pg; else renderCourseDbSection('course-db-section-page'); } } // release 585: håll Bandata i boken uppdaterad
   if(!el || !isAdmin()) { if(el) el.innerHTML=''; return; }
   var withCoords = courseDb.filter(function(c){ return c.lat!=null && c.lng!=null; }).length;
   var pendingCount = countPendingCourses();
-  var html = '<div class="section-title" style="margin-top:20px"><i class="ti ti-golf"></i> Bandatabas</div>';
-  html += '<p style="font-size:12px;color:var(--text-2);margin-bottom:10px">Banor du lägger in här kan väljas direkt när du skapar nya tävlingar. Bilder laddas upp direkt via redigera-knappen på respektive bana.</p>';
-  html += '<div class="row" style="justify-content:flex-end;margin-bottom:8px;gap:8px;flex-wrap:wrap">'+
-    '<button class="btn btn-sm" onclick="openCourseMap()"><i class="ti ti-map"></i> Visa karta ('+withCoords+'/'+courseDb.length+' med koordinater)</button>'+
-    '<button class="btn btn-sm" onclick="geocodeMissingCourses()"><i class="ti ti-map-pin-search"></i> Geokoda saknade ('+(courseDb.length-withCoords)+' st)</button>'+
-    '<button class="btn btn-sm" onclick="openCourseDistanceTool()"><i class="ti ti-ruler-2"></i> Avstånd mellan banor</button>'+
-    '<button class="btn btn-sm" onclick="importBulkCourseData()"><i class="ti ti-map-plus"></i> Importera bandata ('+BULK_GOLF_COURSES.length+' st)</button>'+
-    (pendingCount ? '<button class="btn btn-sm" onclick="importPendingCourses()"><i class="ti ti-golf"></i> Importera väntande banor ('+pendingCount+' st)</button>' : '')+
-    '<button class="btn btn-sm" onclick="importCoursesFromTours()"><i class="ti ti-download"></i> Importera från tourer</button>'+
-    '<button class="btn btn-primary btn-sm" onclick="openAddCourse()"><i class="ti ti-plus"></i> Lägg till bana</button>'+
+  // Release 585: städad verktygsrad – två huvudknappar, övriga verktyg i en hopfällbar lista.
+  var tool = function(fn, icon, label, sub){ return '<button type="button" class="cdb-tool" onclick="'+fn+'"><i class="ti '+icon+'"></i><span>'+label+(sub?'<small>'+sub+'</small>':'')+'</span><i class="ti ti-chevron-right cdb-chev"></i></button>'; };
+  var html = '<p style="font-size:12px;color:var(--text-2);margin:2px 0 10px">Banor här kan väljas när du skapar tävlingar. Bild, karta och scorekort ändras med pennan på varje bana.</p>';
+  html += '<div class="cdb-main">'+
+    '<button class="btn btn-primary" onclick="openAddCourse()"><i class="ti ti-plus"></i> Lägg till bana</button>'+
+    (courseDb.length ? '<button class="btn" onclick="openBulkCourseImages()"><i class="ti ti-photo-up"></i> Ladda upp bilder</button>' : '')+
   '</div>';
+  html += '<details class="cdb-tools"><summary><i class="ti ti-tool"></i> Verktyg'+(pendingCount ? ' <span class="badge badge-gold" style="margin-left:6px">'+pendingCount+' väntande</span>' : '')+'<i class="ti ti-chevron-down cdb-sum-chev"></i></summary><div class="cdb-tool-list">'+
+    tool('openCourseMap()', 'ti-map', 'Visa karta', withCoords+' av '+courseDb.length+' banor har koordinater')+
+    (courseDb.length-withCoords ? tool('geocodeMissingCourses()', 'ti-map-pin-search', 'Geokoda saknade', (courseDb.length-withCoords)+' banor saknar koordinater') : '')+
+    tool('openCourseDistanceTool()', 'ti-ruler-2', 'Avstånd mellan banor', '')+
+    (pendingCount ? tool('importPendingCourses()', 'ti-golf', 'Importera väntande banor', pendingCount+' st i kön') : '')+
+    tool('importBulkCourseData()', 'ti-map-plus', 'Importera bandata', BULK_GOLF_COURSES.length+' banor i den inbyggda listan')+
+    tool('importCoursesFromTours()', 'ti-download', 'Importera från tourer', 'Banor som spelats men saknas här')+
+  '';
   // Diagnostik: visar exakt varför "Importera väntande banor" syns eller inte,
   // rad för rad per post i kön (BULK_PENDING_COURSES) - för felsökning.
-  html += '<details style="margin-bottom:12px;font-size:12px"><summary style="cursor:pointer;color:var(--text-2)">Kö-diagnostik ('+pendingCount+'/'+BULK_PENDING_COURSES.length+' väntande)</summary>';
+  html += '<details style="margin:8px 0 2px;font-size:12px"><summary style="cursor:pointer;color:var(--text-2)">Kö-diagnostik ('+pendingCount+'/'+BULK_PENDING_COURSES.length+' väntande)</summary>';
   html += '<div style="overflow-x:auto;margin-top:6px"><table class="hist-table" style="font-size:11px;white-space:nowrap"><thead><tr><th>Kö-post</th><th>Status</th><th>Matchande post i courseDb</th></tr></thead><tbody>';
   BULK_PENDING_COURSES.forEach(function(c){
     var status = pendingStatus(c);
@@ -27650,8 +27681,7 @@ function renderCourseDbSection(targetId) {
     var statusLabel = status==='complete' ? '<span style="color:var(--green-dark)">✓ Redan klar</span>' : (status==='fill' ? '<span style="color:var(--gold)">Fyll i scorekort</span>' : '<span style="color:var(--danger-text)">Ny bana</span>');
     html += '<tr><td>'+esc(c.name)+'</td><td>'+statusLabel+'</td><td>'+(existing ? esc(existing.name)+' (par '+existing.par+', holePars: '+(existing.holePars?existing.holePars.length+' hål':'saknas')+')' : '<span style="color:var(--text-3)">Ingen matchning</span>')+'</td></tr>';
   });
-  html += '</tbody></table></div></details>';
-  if(courseDb.length && isAdmin()) html += '<button class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:10px" onclick="openBulkCourseImages()"><i class="ti ti-photo-up"></i> Ladda upp flera banbilder</button>';
+  html += '</tbody></table></div></details></div></details>';
   if(courseDb.length) {
     html += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">';
     html += '<div style="position:relative;flex:1;min-width:180px">'+
@@ -27676,7 +27706,7 @@ function renderCourseDbSection(targetId) {
 }
 
 function renderCourseDbList() {
-  var el = document.getElementById('course-db-list');
+  var el = Array.prototype.find.call(document.querySelectorAll('#course-db-list'), function(x){ return x.offsetParent !== null; }) || document.getElementById('course-db-list'); // release 585: den synliga listan
   if(!el) return;
   if(!courseDb.length) { el.innerHTML = '<p class="empty">Inga banor inlagda ännu.</p>'; return; }
 
@@ -28179,7 +28209,8 @@ var RELEASE_NOTES = [
       { type: 'new', text: 'Tourer på anslagstavlan: tourlistan sitter nu på klubbhusets korktavla, precis som Statistik. Varje tour är ett uppnålat papper med färgade nålar, och Pågående, Kommande och Avslutade tourer har egna lappar. Sök & anmäl till tour har samma anslagstavla. Headern är borttagen här så att tavlan får hela skärmen.' },
       { type: 'new', text: 'Tour i bottenmenyn öppnar nu en egen anslagstavla i klubbhuset (hylla med golfmotiv och korktavla), precis som Statistik och Troférummet, med lappar för Pågående, Kommande, Historiska och Sök & anmäl. Lapparna visar hur många tourer som finns i varje grupp, och varje lapp leder till en egen sida med bara de tourerna. Admin skapar nya tourer och Ryder Cup med mässingsskyltarna under tavlan.' },
       { type: 'new', text: 'Omklädningsrummet: Spelare (i Mer och på startsidan) öppnar nu klubbhusets omklädningsrum. Varje spelare har ett eget skåp med namnet på mässingsskylten och sin bild på dörren, i bokstavsordning, fem skåp per sida. Svep i sidled eller använd pilarna för fler. Min profil öppnas också i ditt eget skåp. Tryck på ett skåp så öppnas det – spelarens profil visas inne i skåpet, med hyllan överst och namnet på en mässingsskylt. Knappen Lista visar den vanliga spelarlistan.' },
-      { type: 'new', text: 'Banboken: Banor och Banstatistik är ihopslagna i en golfbok. Banor i Mer (och Banstatistik på anslagstavlan) öppnar bokens omslag med en innehållsförteckning: Banguide (alla banor A–Ö med bild, flagga, distrikt och par – tryck för banprofilen), Banstatistik, Karta, Nära mig och Heatmaps. Admin har även Bandata. Avsnittet öppnas på den uppslagna bokens sida och skrollar inom sidans marginaler.' },
+      { type: 'improved', text: 'Banboken är alltid ljus som papper, även i Mörkt läge. Inställningar → Bandata öppnar också Bandata i boken.' },
+      { type: 'new', text: 'Banboken: Banor och Banstatistik är ihopslagna i en golfbok. Banor i Mer (och Banstatistik på anslagstavlan) öppnar bokens omslag med en innehållsförteckning: Banguide (alla banor A–Ö med bild, flagga, distrikt och par – tryck för banprofilen), Banstatistik, Karta, Nära mig och Heatmaps. Admin har även Bandata i boken, med en städad sida: Lägg till bana och Ladda upp bilder överst och övriga verktyg (karta, geokodning, avstånd, import, kö-diagnostik) i en hopfällbar Verktyg-lista. Avsnittet öppnas på den uppslagna bokens sida och skrollar inom sidans marginaler.' },
     ]
   },
   {
