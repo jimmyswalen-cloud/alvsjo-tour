@@ -4582,23 +4582,13 @@ function scbCardHTML(o) {
 function scbCasualHTML(r, h, edit) {
   var n = r.holePars.length, units = cfUnits(r), noPutts = !!(r.sim || cfIsTeamScore(r));
   var sc = r.scores || {}, pt = r.putts || {};
-  if(!_scbPen || !units.some(function(u){ return u.key === _scbPen; }) || _scbPenHole !== h) {
+  if(!_scbPen || !units.some(function(u){ return u.key === _scbPen; }) || _scbPenHole !== h || typeof (sc[_scbPen] || {})[h] === 'number') {
     var miss = units.find(function(u){ return typeof (sc[u.key] || {})[h] !== 'number'; });
     _scbPen = (miss || units[0] || {}).key; _scbPenHole = h;
   }
   var cols = units.map(function(u){ return { key: u.key, name: u.name || cfName(r, u.key), sc: sc[u.key], pt: pt[u.key] }; });
   var out = scbCardHTML({ n: n, pars: r.holePars, idx: r.holeHcpIndex || [], cols: cols, cur: h, pen: edit ? _scbPen : null, noPutts: noPutts,
     rerender: 'renderCasualRound()', tap: edit ? function(key, hh){ return 'scbCasualTap(\'' + key + '\',' + hh + ')'; } : null });
-  if(!edit) return out;
-  var par = r.holePars[h - 1], curV = (sc[_scbPen] || {})[h], curP = (pt[_scbPen] || {})[h], u = units.find(function(x){ return x.key === _scbPen; }) || {};
-  var recv = 0; try { recv = computeHcpStrokesForHole(u.shcp || 0, (r.holeHcpIndex && r.holeHcpIndex[h - 1]) || h, n); } catch(e) {}
-  var b = '';
-  for(var k = 1; k <= 8; k++) { var d = k - par; b += '<button type="button" class="' + (curV === k ? 'on ' : '') + (d <= -1 ? 'bird' : d >= 1 ? 'bog' : 'par') + '" onclick="scbCasualPick(' + k + ')">' + k + '<small>' + (d === 0 ? 'par' : d < 0 ? (d === -1 ? 'birdie' : 'eagle') : (d === 1 ? 'bogey' : '+' + d)) + '</small></button>'; }
-  b += '<button type="button" class="bog" onclick="casualOpenPicker(\'' + _scbPen + '\')">9+<small>fler</small></button>';
-  out += '<div class="scb-pad"><div class="scb-pad-h"><b>' + esc(cfName(r, _scbPen)) + '</b> · hål ' + h + ' · par ' + par + (recv > 0 ? ' · <span class="xs">+' + recv + ' slag</span>' : '') +
-    (typeof curV === 'number' ? '<button type="button" class="clr" onclick="casualSetScore(\'' + _scbPen + '\',\'scores\',null)">Sudda</button>' : '') + '</div>' +
-    '<div class="scb-keys">' + b + '</div>' +
-    (noPutts ? '' : '<div class="scb-putts"><span>Puttar</span>' + [0, 1, 2, 3, 4].map(function(k){ return '<button type="button" class="' + (curP === k ? 'on' : '') + '" onclick="scbCasualPutt(' + k + ')">' + k + '</button>'; }).join('') + '</div>') + '</div>';
   return out;
 }
 function scbLiveHTML(d, hole, n, submittedPis, admin) {
@@ -4606,7 +4596,7 @@ function scbLiveHTML(d, hole, n, submittedPis, admin) {
   var pen = null; var miss = d.players.find(function(p){ return typeof ((d.scores || {})[p.pi] || {})[hole] !== 'number' && !submittedPis[p.pi]; }); if(miss) pen = String(miss.pi);
   return scbCardHTML({ n: n, pars: d.holePars, idx: d.holeHcpIndex || [], cols: cols, cur: hole, pen: pen, noPutts: isLiveSim(), rerender: 'renderLiveScoringView()',
     tap: function(key, hh){ return '_liveScoring.activeHole=' + hh + ';openLivePicker(' + key + ')'; } }) +
-    '<p class="scb-hint">Tryck i en ruta för att föra in slagen.</p>';
+    '<p class="scb-hint">Tryck i en ruta för att föra in slag och puttar.</p>';
 }
 var _scbPenHole = null;
 function scbCasualPutt(k) {
@@ -4616,9 +4606,10 @@ function scbCasualPutt(k) {
   if(nx) { _scbPen = nx.key; _scbPenHole = h; renderCasualRound(); }
 }
 function scbCasualTap(key, hh) {
+  // Release 586: tryck i en ruta – samma popup för slag och puttar som tidigare (och som i tourens livescoring)
   _scbPen = key; _scbPenHole = hh;
-  if(_cr.hole !== hh) { _cr.hole = hh; }
-  renderCasualRound();
+  if(_cr.hole !== hh) { _cr.hole = hh; renderCasualRound(); }
+  casualOpenPicker(key);
 }
 function scbCasualPick(v) {
   var r = _cr.data, h = _cr.hole, key = _scbPen; if(!r || !key) return;
@@ -21124,7 +21115,7 @@ function _renderCasualRound() {
   var fmtH = casualFormat(r);
   if(fmtH.secondary === 'wolf' && (r.players||[]).length === 4) out += cfWolfCardHTML(r, h, edit, true);
   var teamScore = cfIsTeamScore(r);
-  if(roomImg('scorecard')) { out += '<div style="padding:8px 10px 4px">' + scbCasualHTML(r, h, edit) + '</div>'; } else {
+  if(roomImg('scorecard')) { out += '<div style="padding:8px 10px 4px">' + scbCasualHTML(r, h, edit) + (edit ? '<p class="scb-hint">Tryck i en ruta för att föra in slag och puttar.</p>' : '') + '</div>'; } else {
   cfUnits(r).forEach(function(p){
     var g = ((r.scores||{})[p.key]||{})[h], pt = ((r.putts||{})[p.key]||{})[h];
     var recv = computeHcpStrokesForHole(p.shcp||0, idx, n);
@@ -29841,7 +29832,7 @@ var RELEASE_NOTES = [
       { type: 'changed', text: 'Märkesloggorna (Titleist, TaylorMade, PING m.fl.) har inte längre en vit ruta bakom sig i tourens spelarlista, på spelarkorten och i profilerna – loggan står frilagd direkt på pappret. På spelarskåpets mörka glaskort visas loggan ljus.' },
       { type: 'fixed', text: 'Långa namn på mässingsskyltarna (receptionen, tourpärmen och scorekortshållaren) krymps nu så att hela namnet får plats – t.ex. "Jonssons Tour" – i stället för att klippas med "…". Riktigt långa namn delas på två rader.' },
       { type: 'fixed', text: 'ClubhouseTour-loggan längst ner på sidorna är nu vit på klubbhusets mörka bakgrunder (receptionen, tourpärmen, skrivbordet, griffeltavlan och scorekortshållaren) i stället för svart.' },
-      { type: 'new', text: 'Scorekortet: score förs nu på ett riktigt scorekort i läderhållaren – hålen som rader (Hål · Par · Index), spelarna som kolumner och siffrorna handskrivna. Birdie ringas in, eagle får dubbel ring, bogey en fyrkant och dubbelbogey eller sämre dubbel fyrkant, precis som på ett papperskort. Puttar står som en liten siffra i rutans hörn. Hålet du spelar lyser i mässing och rutan som pennan står i blinkar. Ut 1–9 / In 10–18 och summor per nio och totalt. Fler än fyra spelare: bläddra med ‹ ›. I sällskapsronden fyller du i med sifferraden under kortet (par är markerat, birdie/bogey står under siffrorna) och pennan går vidare till nästa spelare; sifferraden följer med när du skrollar. I tourens livescoring trycker du i rutan för att föra in slagen.' },
+      { type: 'new', text: 'Scorekortet: score förs nu på ett riktigt scorekort i läderhållaren – hålen som rader (Hål · Par · Index), spelarna som kolumner och siffrorna handskrivna. Birdie ringas in, eagle får dubbel ring, bogey en fyrkant och dubbelbogey eller sämre dubbel fyrkant, precis som på ett papperskort. Puttar står som en liten siffra i rutans hörn. Hålet du spelar lyser i mässing och rutan som pennan står i blinkar. Ut 1–9 / In 10–18 och summor per nio och totalt. Fler än fyra spelare: bläddra med ‹ ›. Tryck i en ruta så öppnas samma popup som tidigare för slag och sedan puttar – likadant i sällskapsronden och i tourens livescoring. Pennan markerar nästa spelare som saknar slag på hålet.' },
       { type: 'changed', text: 'Baren: kvittot med Vinster & betting rullas nu ut i full längd i stället för att skrolla inne i en liten ruta – man skrollar hela rummet och bardisken står kvar bakom kvittot.' },
       { type: 'changed', text: 'Popup-fönster är ljust papper med mässingskant och klubbhusrubrik, så de passar rummen.' },
       { type: 'changed', text: 'Live-tabellen är en liten resultattavla: träram med mässingskant och tävlingens namn på en mässingsskylt.' },
