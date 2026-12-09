@@ -4435,6 +4435,15 @@ function gbKey(course) { return String(course || '').toLowerCase().replace(/\s+/
 // Release 586: tipsen hör till klubbhuset. Byter man klubbhus (t.ex. till Labbet) töms minnet, så att
 // banlistan och hålen alltid visar samma klubbhus – tidigare kunde listan säga "1 tips" från ett annat
 // klubbhus medan hålen var tomma.
+// Release 586: banorna är gemensamma, så ett tips syns i alla klubbhus. Undantaget är tips som skrivs i
+// ett testklubbhus (Labbet) – de syns bara där. I Labbet syns både testtipsen och de riktiga.
+function gbInTest() { try { return !!isTestClub(currentClubId()); } catch(e) { return false; } }
+function gbVisible(x) {
+  var cur = currentClubId(), own = x && x.club;
+  if(!own || own === cur) return true;
+  try { if(isTestClub(own)) return false; } catch(e) {}
+  return true;
+}
 var _gbClub = null;
 function gbCheckClub() { var c = currentClubId(); if(_gbClub !== c) { _gbClub = c; _gb = {}; _gbAll = null; } }
 function gbLoad(course, cb) {
@@ -4446,7 +4455,7 @@ function gbLoad(course, cb) {
   if(c && c.state === 'ok' && Date.now() - (c.t || 0) > 45000 && !c.refreshing) {
     c.refreshing = true;
     GB_COL.where('ck', '==', ck).get().then(function(q){
-      var l = []; q.forEach(function(d){ var x = d.data() || {}; x.id = d.id; if(!x.club || x.club === currentClubId()) l.push(x); });
+      var l = []; q.forEach(function(d){ var x = d.data() || {}; x.id = d.id; if(gbVisible(x)) l.push(x); });
       l.sort(function(a, b){ return (b.at || 0) - (a.at || 0); });
       var changed = l.length !== c.list.length || l.some(function(x, i){ return !c.list[i] || c.list[i].id !== x.id; });
       _gb[ck] = { state: 'ok', list: l, t: Date.now() }; if(changed && cb) try { cb(); } catch(e) {}
@@ -4456,7 +4465,7 @@ function gbLoad(course, cb) {
   if(c && c.state === 'loading') return null;
   _gb[ck] = { state: 'loading', list: [] };
   GB_COL.where('ck', '==', ck).get().then(function(q){
-    var l = []; q.forEach(function(d){ var x = d.data() || {}; x.id = d.id; if(!x.club || x.club === currentClubId()) l.push(x); });
+    var l = []; q.forEach(function(d){ var x = d.data() || {}; x.id = d.id; if(gbVisible(x)) l.push(x); });
     l.sort(function(a, b){ return (b.at || 0) - (a.at || 0); });
     _gb[ck] = { state: 'ok', list: l, t: Date.now() }; if(cb) try { cb(); } catch(e) {}
   }).catch(function(e){ console.warn('gamebook', e); _gb[ck] = { state: 'err', list: [] }; if(cb) try { cb(); } catch(x) {} });
@@ -4488,13 +4497,13 @@ function gbOpenWrite(course, hole) {
   var par = gbParOf(course, hole), tips0 = gbTips(course, hole);
   if(gbBookSheet(esc(course), 'Hål ' + hole + (par ? ' · Par ' + par : ''),
       tips0.map(gbTipHTML).join('') + '<textarea id="gb-text" maxlength="280" rows="6" placeholder="Skriv ditt tips här…"></textarea>',
-      '<span>Syns för alla i klubbhuset.</span><span style="display:flex;gap:6px"><button type="button" class="btn btn-sm" onclick="gbClose()">Avbryt</button><button type="button" class="btn btn-primary btn-sm" onclick="gbSave()"><i class="ti ti-pencil"></i> Spara</button></span>')) {
+      '<span>' + (gbInTest() ? 'Testtips – syns bara i Labbet.' : 'Syns för alla i alla klubbhus.') + '</span><span style="display:flex;gap:6px"><button type="button" class="btn btn-sm" onclick="gbClose()">Avbryt</button><button type="button" class="btn btn-primary btn-sm" onclick="gbSave()"><i class="ti ti-pencil"></i> Spara</button></span>')) {
     setTimeout(function(){ var t = document.getElementById('gb-text'); if(t) { t.focus(); try { t.scrollIntoView({ block: 'nearest' }); } catch(e) {} } }, 80); return;
   }
   gbSheet('<div class="gb-card-h"><span><i class="ti ti-notebook"></i> Yardage book</span><button type="button" onclick="gbClose()" aria-label="Stäng"><i class="ti ti-x"></i></button></div>' +
     '<div class="gb-card-t">' + esc(course) + ' · hål ' + hole + '</div>' +
     '<textarea id="gb-text" maxlength="280" rows="4" placeholder="T.ex. Se upp för out till höger vid stenen. Håll dig på vänstersidan för bättre inspel."></textarea>' +
-    '<div class="gb-card-f"><span>Syns för alla i klubbhuset, med ditt namn.</span><button type="button" class="btn btn-primary" onclick="gbSave()"><i class="ti ti-pencil"></i> Spara tips</button></div>');
+    '<div class="gb-card-f"><span>' + (gbInTest() ? 'Testtips – syns bara i Labbet.' : 'Syns för alla i alla klubbhus, med ditt namn.') + '</span><button type="button" class="btn btn-primary" onclick="gbSave()"><i class="ti ti-pencil"></i> Spara tips</button></div>');
   setTimeout(function(){ var t = document.getElementById('gb-text'); if(t) t.focus(); }, 60);
 }
 var _gbCtx = null;
@@ -4557,7 +4566,7 @@ function gbBookRender() {
   if(!_gbAll) {
     inn.innerHTML = head + '<p class="empty">Bläddrar fram yardage booken…</p>';
     GB_COL.limit(1000).get().then(function(q){ var m = {};
-      q.forEach(function(d){ var x = d.data() || {}; if(x.club && x.club !== currentClubId()) return; var k = x.ck || gbKey(x.course); if(!m[k]) m[k] = { course: x.course, n: 0, last: 0 }; m[k].n++; m[k].last = Math.max(m[k].last, x.at || 0); });
+      q.forEach(function(d){ var x = d.data() || {}; if(!gbVisible(x)) return; var k = x.ck || gbKey(x.course); if(!m[k]) m[k] = { course: x.course, n: 0, last: 0 }; m[k].n++; m[k].last = Math.max(m[k].last, x.at || 0); });
       _gbAll = Object.keys(m).map(function(k){ return m[k]; }).sort(function(a, b){ return b.last - a.last; }); gbBookRender();
     }).catch(function(e){ console.warn(e); _gbAll = []; gbBookRender(); });
     return;
@@ -30009,8 +30018,9 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'När tangentbordet är uppe (t.ex. i sökrutan i Banboken) syns inte längre sidan bakom rummet längst ner – rummet går ända ner.' },
       { type: 'fixed', text: 'Liggande läge på telefon: Resultattavlan (OoM) och Ryder Cup-tavlorna viker undan när telefonen vrids, så att den breda tabellen med alla deltävlingar syns i stället för en smal tavla. Vrider du tillbaka kommer tavlan igen. Övriga rum går ända ner i liggande läge.' },
       { type: 'changed', text: 'Alla 29 rumsbilder ligger nu i molnet och de sista inbakade kopiorna är borttagna – appfilen är omkring en fjärdedel mindre och startar snabbare. Bara klubbhusdörren på inloggningen finns kvar inbakad.' },
+      { type: 'changed', text: 'Yardage book: banorna är gemensamma, så ett tips på ett hål syns nu för alla i alla klubbhus, oavsett vilket klubbhus det skrevs i. Undantaget är tips som skrivs i Labbet. De är testtips och syns bara i Labbet.' },
       { type: 'changed', text: 'Gamebook heter nu Yardage book, som golfarens bok med tips hål för hål. Det gäller i Banboken, på hålet under ronden och i anteckningsboken där du skriver.' },
-      { type: 'fixed', text: 'Gamebook: banlistan kunde visa "1 tips" medan alla hål var tomma när du bytt klubbhus, t.ex. till Labbet. Listan visade då tips från det förra klubbhuset. Tips som skrivits på en annan telefon syntes inte heller förrän appen startats om. Nu hämtas tipsen på nytt när du öppnar en bana, banlistan och hålen visar alltid samma klubbhus och antalet uppdateras direkt när du skriver eller tar bort ett tips.' },
+      { type: 'fixed', text: 'Gamebook: banlistan kunde visa "1 tips" medan alla hål var tomma när du bytt klubbhus, t.ex. till Labbet. Listan visade då tips från det förra klubbhuset. Tips som skrivits på en annan telefon syntes inte heller förrän appen startats om. Nu hämtas tipsen på nytt när du öppnar en bana, banlistan och hålen visar alltid samma tips och antalet uppdateras direkt när du skriver eller tar bort ett tips.' },
       { type: 'changed', text: 'Inloggningen: klubbhusets namn i takfoten skrivs nu med versaler, t.ex. ÄLVSJÖ GCC, precis som i klubbhuslistan.' },
       { type: 'removed', text: 'Inställningar → Klubbhus → Utseende: delarna "Headerbild" och "Raden ovanför namnet" är borttagna, eftersom klubbhusets rum har ersatt den gamla headern. Kvar finns ikonen/loggan, som syns ovanför klubbhusdörren på inloggningen, och väggens namn.' },
       { type: 'fixed', text: 'Skåpet: märkesloggan på spelarens mässingsskylt visas nu lika stor för alla. Logotyper med mycket tom kant runt trycket blev tidigare pyttesmå. Nu beskärs de till själva trycket.' },
