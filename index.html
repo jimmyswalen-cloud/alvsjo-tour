@@ -6359,7 +6359,8 @@ function lockerView(p) { var v = LOCKER_VIEWS.filter(function(x){ return !!roomI
 function lockerPlayers() {
   var isPlaying = function(u){ return u.isPlayer != null ? !!u.isPlayer : (u.role !== 'admin'); };
   var club = currentClubId();
-  return getUsers().filter(function(u){ return isPlaying(u) && !isPendingUser(u) && !u.isTest && userClubIds(u).indexOf(club) >= 0; })
+  var lab = false; try { lab = isTestClub(club); } catch(e) {} // Release 598: i Labbet hör testgolfarna hemma i omklädningsrummet
+  return getUsers().filter(function(u){ return isPlaying(u) && !isPendingUser(u) && (!u.isTest || lab) && userClubIds(u).indexOf(club) >= 0; })
     .sort(function(a, b){ return (a.name || a.username).localeCompare(b.name || b.username, 'sv'); });
 }
 function openPlayersRoom(page) {
@@ -10325,6 +10326,9 @@ function tourStatusGroup(t) {
     if(rcPoints(t).winner || rcAllDecided(t)) return 'finished';
     var today0 = hcpTodayISO();
     var started0 = (t.rc.sessions||[]).some(function(s){ return (s.date && s.date <= today0) || Object.keys(s.results||{}).length; });
+    // Release 597: en match som redan livescoras räknas som igång, även om passet är satt till ett senare datum
+    if(!started0) try { started0 = (t.rc.sessions||[]).some(function(s){ return rcMatches(t, s).some(function(m){
+      var d = (typeof _rcLive !== 'undefined') && _rcLive[rcLiveId(t, s, m.i)]; return !!m.r || !!(d && rcMatchStatus(t, s, m, d).played > 0); }); }); } catch(e) {}
     return started0 ? 'ongoing' : 'upcoming';
   }
   var events = t.events || [];
@@ -30202,6 +30206,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '9 december 2026 (598)',
+    items: [
+      { type: 'fixed', text: 'Labbet: testgolfarna (proffsen och kopiorna av vänner) har nu egna skåp i omklädningsrummet. Tidigare sållades alla testkonton bort, så Labbets omklädningsrum var nästan tomt. I de riktiga klubbhusen syns testgolfare fortfarande inte.' }
+    ]
+  },
+  {
+    date: '9 december 2026 (597)',
+    items: [
+      { type: 'fixed', text: 'Tourer → Pågående: en Ryder Cup räknas nu som pågående så fort en match har börjat livescoras, även om passet är satt till ett senare datum. Tidigare låg den kvar under Kommande tills passets datum hade passerat.' }
+    ]
+  },
   {
     date: '9 december 2026 (596)',
     items: [
