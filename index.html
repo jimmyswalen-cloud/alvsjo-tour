@@ -637,6 +637,13 @@ body:has(#book-room) .modal-overlay .modal{color:#111827}
   mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/12px 51% repeat-x,conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/12px 51% repeat-x;
   color-scheme:light;--green-light:#E1F5EE;--green-dark:#0F6E56;--gold:#BA7517;--gold-light:#FAEEDA;--bg:#f0f4f1;--surface:#ffffff;--surface2:#f3f4f6;--border:#e5e7eb;--border-strong:#d1d5db;--text:#111827;--text-2:#4b5563;--text-3:#6f7782;--danger-bg:#fef2f2;--danger-border:#fecaca;--danger-text:#dc2626;--score-red:#B42318;--score-blue:#1D4ED8;--info-text:#123A4D}
 #bar-room .br-paper .card{box-shadow:none !important;border:1px dashed #D8CFBE !important;background:#FFFEFA !important}
+/* Release 586: kvittot i full längd – rummet skrollar, bardisken står kvar bakom */
+#bar-room{overflow-y:auto !important;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:none}#bar-room::-webkit-scrollbar{display:none}
+#bar-room .br-bg{position:sticky;top:0;margin:0 auto;background-repeat:no-repeat;z-index:0}
+#bar-room .br-spacer{width:1px}
+#bar-room .br-room{position:absolute;top:0;left:50%;transform:translateX(-50%);overflow:visible;bottom:auto;z-index:1}
+#bar-room .br-x{position:fixed}
+#bar-room .br-paper{overflow:visible !important;height:auto !important}
 #bar-room .br-head{text-align:center;font-family:'Courier New',Courier,monospace;font-size:12px;letter-spacing:.14em;color:#5B5039;border-bottom:1px dashed #CFC5B2;padding-bottom:8px;margin-bottom:12px;text-transform:uppercase}
 /* Resultattavlan (release 585): Order of Merit på en Masters-inspirerad tavla. Raderna ritas på
    tavlans gräddvita yta och skrollar inom ramen; rubrikraden står still. */
@@ -6326,20 +6333,25 @@ function renderBarRoom(keepScroll) {
   var g = BAR_IMG, W = Math.min(vw, Math.round(vh * g.ar)), H = vh;
   var s = Math.max(W / g.ar, H), IW = s * g.ar, IH = s, ox = (W - IW) / 2;
   var X = function(f){ return Math.round(ox + IW * f); }, Y = function(f){ return Math.round(IH * f); };
-  var old = document.getElementById('br-paper'), st = keepScroll && old ? old.scrollTop : 0;
+  // Release 586: kvittot rullas ut nedåt i full längd och hela rummet skrollar (bardisken står kvar
+  // bakom) – inget skrollande inne i en liten ruta.
+  var st = keepScroll ? el.scrollTop : 0;
   var pl = Math.max(10, X(g.paper.l)), pr = Math.min(W - 10, X(g.paper.r)), pt = Y(g.paper.t), pb = Math.min(H - 10, Y(g.paper.b));
   var c = currentClub(), body = '';
   try { body = _barTab === 'top' ? buildEarningsLeaderboardTabHTML() : buildMyBettingTabHTML(); } catch(e) { body = '<p class="empty">Kunde inte läsa vinsterna.</p>'; }
   var chip = function(k, color, label){ return '<button type="button" class="br-chip' + (_barTab === k ? ' on' : '') + '" onclick="_barTab=\'' + k + '\';renderBarRoom()"><i class="c" style="--cc:' + color + '"></i>' + label + '</button>'; };
-  el.innerHTML = '<div class="br-room" style="width:' + W + 'px;height:' + H + 'px">' +
-    '<div class="br-layer" style="background-image:url(&quot;' + g.src + '&quot;);background-size:' + Math.round(IW) + 'px ' + Math.round(IH) + 'px;background-position:' + Math.round(ox) + 'px 0"></div>' +
+  el.innerHTML = '<div class="br-bg" style="width:' + W + 'px;height:' + H + 'px;background-image:url(&quot;' + g.src + '&quot;);background-size:' + Math.round(IW) + 'px ' + Math.round(IH) + 'px;background-position:' + Math.round(ox) + 'px 0"></div>' +
+    '<div class="br-spacer" id="br-spacer"></div>' +
     '<button class="br-x" onclick="closeBarRoom()" aria-label="Stäng"><i class="ti ti-x"></i></button>' +
+    '<div class="br-room" style="width:' + W + 'px;min-height:' + H + 'px">' +
     '<div class="br-sign" style="top:' + (Y(g.sign) - 26) + 'px"><small>' + esc((c && c.name) || 'Klubbhuset') + '</small><b>Vinster &amp; betting</b></div>' +
     '<div class="br-tabs" style="top:' + (Y(g.tabs) - 6) + 'px">' + chip('mine', '#C8102E', 'Mina vinster') + chip('top', '#1E7A46', 'Topplista') + '</div>' +
-    '<div class="br-paper" id="br-paper" style="left:' + pl + 'px;width:' + (pr - pl) + 'px;top:' + pt + 'px;height:' + (pb - pt) + 'px">' +
+    '<div class="br-paper" id="br-paper" style="left:' + pl + 'px;width:' + (pr - pl) + 'px;top:' + pt + 'px;min-height:' + (pb - pt) + 'px">' +
       '<div class="br-head">' + (_barTab === 'top' ? '★ Topplista ★' : '★ Mina vinster ★') + '</div>' + body + '</div>' +
   '</div>';
-  var np = document.getElementById('br-paper'); if(np && st) np.scrollTop = st;
+  var np = document.getElementById('br-paper'), sp = document.getElementById('br-spacer');
+  if(np && sp) sp.style.height = Math.max(0, pt + np.offsetHeight + 36 - H) + 'px';
+  if(st) el.scrollTop = st;
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -29642,6 +29654,7 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'Rumsbildernas molnlänkar lästes aldrig in när appen laddades om, och kunde försvinna när någon sparade. Nu läses de in, sparas också i ett eget dokument och hämtas direkt från Firebase Storage om en länk saknas – rummen hittar alltid sina bilder.' },
       { type: 'fixed', text: 'När tangentbordet är uppe (t.ex. i sökrutan i Banboken) syns inte längre sidan bakom rummet längst ner – rummet går ända ner.' },
       { type: 'changed', text: 'Spelarskåpet: märkesloggan står nu frilagd i svart direkt på mässingsskylten (utan vit ruta), "Skicka meddelande" är ett brev med lacksigill på skylten, och korten i skåpet är i genomskinligt "liquid glass" med ljus text.' },
+      { type: 'changed', text: 'Baren: kvittot med Vinster & betting rullas nu ut i full längd i stället för att skrolla inne i en liten ruta – man skrollar hela rummet och bardisken står kvar bakom kvittot.' },
       { type: 'changed', text: 'Popup-fönster är ljust papper med mässingskant och klubbhusrubrik, så de passar rummen.' },
       { type: 'changed', text: 'Live-tabellen är en liten resultattavla: träram med mässingskant och tävlingens namn på en mässingsskylt.' },
       { type: 'changed', text: '"Rond klar" efter livescoringen är ett ifyllt scorekort: en röd stämpel "Ronden klar", resultaten handskrivna på kortets linjer och rader för spelarens och markörens signatur.' },
