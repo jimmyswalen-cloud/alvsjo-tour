@@ -1578,20 +1578,21 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
 
 <div id="tours-screen">
   <div id="home-screen-content">
+    <!-- Release 586: det man gör idag (pågående/kommande rond, Ryder Cup, kallelser) först på disken -->
+    <div id="home-ongoing-widget"></div>
+    <div id="home-next-round-widget"></div>
+    <div id="home-ryder-widget"></div>
+    <div id="home-callup-widget"></div>
+    <div id="home-invite-widget"></div>
+    <div id="home-bolltodo-widget"></div>
     <div id="home-champ-greeting"></div>
     <div id="home-user-bar" style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 16px;display:flex;align-items:center;gap:12px;margin-bottom:12px"></div>
-    <div id="home-ongoing-widget"></div>
-    <div id="home-callup-widget"></div>
     <div id="home-photo-reminder"></div>
     <div id="home-friends-widget"></div>
     <div id="home-push-banner"></div>
     <div id="home-billing-widget"></div>
     <div id="home-pending-users-widget"></div>
     <div id="home-course-review-widget"></div>
-    <div id="home-invite-widget"></div>
-    <div id="home-bolltodo-widget"></div>
-    <div id="home-ryder-widget"></div>
-    <div id="home-next-round-widget"></div>
     <div id="home-weekbag-widget"></div>
     <div id="home-approvals-widget"></div>
     <div id="home-sidebet-widget"></div>
@@ -4149,15 +4150,15 @@ function rcpBoardItem() {
     var t = rc.t, pts = rcPoints(t), A = rcTeam(t, 'A'), B = rcTeam(t, 'B'), isToday = rcDate === today;
     return { live: isToday, hide: '', kicker: (isToday ? 'Idag · ' : '') + 'Ryder Cup', title: t.name + ' · Pass ' + (rc.si + 1),
       line: A.name + ' ' + rcFmt(pts.A) + ' – ' + rcFmt(pts.B) + ' ' + B.name + (rcDate && !isToday ? ' · ' + formatSvDateFull(rcDate) : ''),
-      plate: isToday ? t.name + ' spelas idag' : '', btn: rc.m ? 'Öppna matchen' : 'Till cupen',
-      go: rc.m ? "enterTour('" + t.id + "');setTimeout(function(){rcOpenLive(" + rc.si + ',' + rc.m.i + ")},250)" : "enterTour('" + t.id + "')" };
+      plate: isToday ? t.name + ' spelas idag' : '', btn: rc.m ? 'Öppna matchen' : 'Till passet ↓',
+      go: rc.m ? "enterTour('" + t.id + "');setTimeout(function(){rcOpenLive(" + rc.si + ',' + rc.m.i + ")},250)" : "rcpScrollTo('home-ryder-widget')" };
   }
   if(nx && !nx.declined) {
     var isT = nxDate === today, e = nx.event, tr = nx.tour;
     return { live: isT, hide: '', kicker: (isT ? 'Idag' : 'Nästa tävling') + ' · ' + tr.name, title: e.name,
       line: (isT ? '' : formatSvDateFull(nx.date) + ' · ') + (e.course && e.course !== e.name ? e.course : '') + (nx.registered ? ' · anmäld' : ''),
-      plate: isT ? e.name + ' spelas idag' : '', btn: nx.registered ? (isT ? 'Mitt resultat' : 'Till tävlingen') : 'Anmäl dig',
-      go: nx.registered ? "rcpGoEvent('" + tr.id + "','" + (e.id || '') + "')" : 'goToMyRegistration(\'' + tr.id + '\',' + nx.eventIndex + ')', warn: !nx.registered };
+      plate: isT ? e.name + ' spelas idag' : '', btn: nx.registered ? 'Till rundan ↓' : 'Anmäl dig',
+      go: nx.registered ? "rcpScrollTo('home-next-round-widget')" : 'goToMyRegistration(\'' + tr.id + '\',' + nx.eventIndex + ')', warn: !nx.registered };
   }
   return { calm: true, kicker: 'Receptionen', title: 'Inga tävlingar inbokade', line: 'Kolla tourerna eller starta en sällskapsrond.', btn: 'Tourerna', go: 'openToursRoom()' };
 }
@@ -4190,6 +4191,11 @@ function rcpBoardBox(g, X, Y, bx) {
     '<div class="rcp-board framed" id="rcp-board" style="left:' + (il + iw * f.inner.l) + 'px;top:' + (it + ih * f.inner.t) + 'px;width:' + (iw * (f.inner.r - f.inner.l)) + 'px;height:' + (ih * (f.inner.b - f.inner.t)) + 'px"></div>';
 }
 // Release 585: "Till tävlingen" går in i touren och scrollar fram just den deltävlingen (markerad en stund)
+function rcpScrollTo(id) {
+  var el = document.getElementById(id); if(!el || !el.firstElementChild) return;
+  var t = el.firstElementChild;
+  try { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.add('nudge-hl'); setTimeout(function(){ t.classList.remove('nudge-hl'); }, 2600); } catch(e) {}
+}
 function rcpGoEvent(tourId, eventId) {
   enterTour(tourId);
   if(!eventId) return;
@@ -29840,6 +29846,7 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'Rumsbilder: Scorekortshållaren, Gamebook och Gamebook-ikonen ligger inbakade igen tills de flyttats till molnet, så "Flytta alla till molnet" kan ladda upp dem. Knappen säger nu till om det inte finns något att flytta, och bilder som saknas helt märks med "Saknas – ladda upp med Byt".' },
       { type: 'new', text: 'Omklädningsrummet har fått fler vyer: när du sveper till nästa sida skåp panorerar väggen i sidled, som när man vrider på huvudet – fönstret mot banan i morgondimma, pokalhyllan med hickoryklubborna och kvällshörnet med spegeln och fåtöljen. Vyerna kan bytas under Rumsbilder (Omklädningsrummet – vy 2, 3 och 4).' },
       { type: 'changed', text: 'Märkesloggorna (Titleist, TaylorMade, PING m.fl.) har inte längre en vit ruta bakom sig i tourens spelarlista, på spelarkorten och i profilerna – loggan står frilagd direkt på pappret. På spelarskåpets mörka glaskort visas loggan ljus.' },
+      { type: 'changed', text: 'Startsidan: Kommande runda (med Live scoring, Din boll, Side bets och Mitt resultat), pågående rond, Ryder Cup-pass och kallelser ligger nu först på disken igen, direkt under profilkortet. Receptionens tavla pekar dit – "Till rundan ↓" skrollar ner till kortet och markerar det – i stället för att hoppa in i touren och förbi stegen.' },
       { type: 'fixed', text: 'Resultattavlan (OoM) börjar nu alltid överst så att ettan och tvåan syns direkt – tidigare skrollade den ner till din egen placering. Din rad är fortfarande markerad.' },
       { type: 'fixed', text: 'Livescoring på startsidan: spelar din boll idag visar receptionens tavla "Idag · livescoring" med knappen Livescoring som går direkt in i scorekortet (Ryder Cup-match idag: Öppna matchen). Korten för kommande rond och Ryder Cup-pass under disken döljs inte längre – där finns som förut Gå med/skapa boll, Side bets, Mitt resultat och Lämna in uppställning.' },
       { type: 'fixed', text: 'Långa namn på mässingsskyltarna (receptionen, tourpärmen och scorekortshållaren) krymps nu så att hela namnet får plats – t.ex. "Jonssons Tour" – i stället för att klippas med "…". Riktigt långa namn delas på två rader.' },
