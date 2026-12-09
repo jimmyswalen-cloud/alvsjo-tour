@@ -708,7 +708,7 @@ body:has(#book-room) .modal-overlay .modal{color:#111827}
 #login-screen.door #login-card .btn-primary{background:linear-gradient(160deg,rgba(40,140,95,.92),rgba(15,77,42,.92)) !important;border:1px solid rgba(255,255,255,.28) !important;border-radius:14px !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(0,0,0,.35) !important}
 #login-screen.door #login-error{color:#FFD2CC !important;text-shadow:0 1px 4px rgba(0,0,0,.5)}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#login-screen.door #login-card{background:rgba(30,26,20,.82) !important}}
-#login-door-top{display:none;position:absolute;left:0;right:0;top:calc(14px + env(safe-area-inset-top));z-index:2;text-align:center;pointer-events:none}
+#login-door-top{display:none;position:absolute;left:0;right:0;top:calc(max(34px, 5vh) + env(safe-area-inset-top));z-index:2;text-align:center;pointer-events:none}
 #login-screen.door #login-door-top{display:block}
 #login-door-top img{height:58px;width:auto;max-width:120px;object-fit:contain;filter:drop-shadow(0 4px 12px rgba(0,0,0,.6));margin-bottom:4px}
 #login-door-top div{font-family:Georgia,'Times New Roman',serif;font-size:24px;font-weight:700;color:#F7EBC8;text-shadow:0 2px 14px rgba(0,0,0,.85);letter-spacing:.02em;padding:0 50px}
@@ -907,6 +907,7 @@ body:has(#tours-screen:not([style*="none"]) .pd:not([style*="none"])) #hero-bg{d
 .pd-head .pd-img{position:absolute;left:0;right:0;background-repeat:no-repeat;background-size:100% auto}
 .pd-head .pd-back,.pd-head .pd-act{position:absolute;top:calc(10px + env(safe-area-inset-top));z-index:3;border:none;cursor:pointer;background:rgba(0,0,0,.5);color:#F4E8C1;border-radius:16px;padding:7px 12px;font:600 12.5px -apple-system,'Segoe UI',sans-serif;display:flex;align-items:center;gap:4px}
 .pd-head .pd-back{left:10px}.pd-head .pd-act{right:10px;background:rgba(15,110,86,.85);color:#fff}
+.pd-head .pd-title b{white-space:nowrap;max-width:100%;overflow:hidden}
 .pd-head .pd-title{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none;box-sizing:border-box;padding:0 8px}
 .pd-body{position:relative;box-sizing:border-box;flex:1 0 auto}
 .pd{display:flex;flex-direction:column}.pd>.pd-head,.pd>.pd-foot{flex:0 0 auto}
@@ -4245,8 +4246,8 @@ window.addEventListener('resize', function(){ var h = document.getElementById('h
 // resten av sidan fortsätter i samma material – griffeltavla för Utmaningar, gröna
 // skrivunderlägget för Inställningar. Undersidor läggs på ett ljust papper.
 var PAGE_DECOR = {
-  chalk: { img: 'chalk', ar: 941 / 1672, bot: .335, title: { l: .13, r: .87, t: .238, b: .335 }, maxVh: .46 },
-  desk:  { img: 'desk',  ar: 941 / 1672, bot: .405, title: { l: .07, r: .93, t: .352, b: .405 }, maxVh: .48,
+  chalk: { img: 'chalk', ar: 941 / 1672, bot: .35, title: { l: .13, r: .87, t: .238, b: .35 }, maxVh: .48 },
+  desk:  { img: 'desk',  ar: 941 / 1672, bot: .452, title: { l: .07, r: .93, t: .352, b: .452 }, maxVh: .52,
            foot: { t: .835, b: .955, drawers: [{ l: .075, r: .222, t: .882, b: .903 }, { l: .428, r: .575, t: .882, b: .903 }, { l: .785, r: .932, t: .882, b: .903 }] } }
 };
 function pageDecor(screenId, kind, o) {
@@ -4270,6 +4271,7 @@ function pageDecor(screenId, kind, o) {
     (o.act ? '<button type="button" class="pd-act" onclick="' + o.act + '"><i class="ti ti-plus"></i> ' + esc(o.actLabel || 'Ny') + '</button>' : '') +
     '<div class="pd-title" style="left:' + X(t.l) + 'px;top:' + Y(t.t) + 'px;width:' + (X(t.r) - X(t.l)) + 'px;height:' + (Y(t.b) - Y(t.t)) + 'px">' +
       (o.kicker && kind === 'desk' ? '<small>' + esc(o.kicker) + '</small>' : '') + '<b style="font-size:' + fs + 'px">' + esc(o.title || '') + '</b>' + (o.kicker && kind !== 'desk' ? '<small>' + esc(o.kicker) + '</small>' : '') + '</div>';
+  try { head.querySelectorAll('.pd-title b').forEach(function(b){ plateFit(b, 13); }); } catch(e) {}
   if(g.foot) {
     if(!foot) { foot = document.createElement('div'); foot.className = 'pd-foot'; scr.appendChild(foot); }
     var f = g.foot, FY = function(v){ return (v - f.t) * IH; };
@@ -29872,6 +29874,8 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'Rumsbilder: Scorekortshållaren, Gamebook och Gamebook-ikonen ligger inbakade igen tills de flyttats till molnet, så "Flytta alla till molnet" kan ladda upp dem. Knappen säger nu till om det inte finns något att flytta, och bilder som saknas helt märks med "Saknas – ladda upp med Byt".' },
       { type: 'new', text: 'Omklädningsrummet har fått fler vyer: när du sveper till nästa sida skåp panorerar väggen i sidled, som när man vrider på huvudet – fönstret mot banan i morgondimma, pokalhyllan med hickoryklubborna och kvällshörnet med spegeln och fåtöljen. Vyerna kan bytas under Rumsbilder (Omklädningsrummet – vy 2, 3 och 4).' },
       { type: 'changed', text: 'Märkesloggorna (Titleist, TaylorMade, PING m.fl.) har inte längre en vit ruta bakom sig i tourens spelarlista, på spelarkorten och i profilerna – loggan står frilagd direkt på pappret. På spelarskåpets mörka glaskort visas loggan ljus.' },
+      { type: 'fixed', text: 'Skrivbordet och griffeltavlan: rubriken på lädret/tavlan får mer plats – mer av underlägget syns och långa rubriker som "Kontroll & reparation" krymps till en rad i stället för att flyta ut över pappret.' },
+      { type: 'changed', text: 'Inloggningen: klubbens logga och namn sitter en bit längre ner över dörren, med mer luft mot skärmens överkant.' },
       { type: 'changed', text: 'Startsidan: profilkortet visar nu ditt favoritmärke (t.ex. Titleist) till höger. Klubbhusväljaren – som bara admin med flera klubbhus ser – har flyttat upp till en liten mässingsskylt i högra hörnet av receptionen, ovanför lampan.' },
       { type: 'fixed', text: 'Liggande läge: när telefonen vrids ritas rummen om när bredden satt sig, så att tourpärmens flikar (Tävlingar, Spelare, Kalender, OoM, Inst.) hamnar på rätt flikar i bilden igen och tourens namn syns på mässingsskylten även när pärmen är lägre.' },
       { type: 'changed', text: 'Startsidan: Kommande runda (med Live scoring, Din boll, Side bets och Mitt resultat), pågående rond, Ryder Cup-pass och kallelser ligger nu först på disken igen, direkt under profilkortet. Receptionens tavla pekar dit – "Till rundan ↓" skrollar ner till kortet och markerar det – i stället för att hoppa in i touren och förbi stegen.' },
