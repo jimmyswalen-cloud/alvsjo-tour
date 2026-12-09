@@ -4285,9 +4285,9 @@ function pageDecor(screenId, kind, o) {
   var scr = document.getElementById(screenId), g = PAGE_DECOR[kind]; if(!scr || !g) return;
   var img = roomImg(g.img);
   var head = scr.querySelector(':scope>.pd-head'), body = scr.querySelector(':scope>.pd-body'), foot = scr.querySelector(':scope>.pd-foot');
-  if(!img || o.off) { scr.classList.remove('pd', 'pd-' + kind); [head, foot].forEach(function(x){ if(x) x.remove(); });
+  if(!img || o.off) { if(scr.classList.contains('pd')) scr.classList.remove('pd'); if(scr.classList.contains('pd-' + kind)) scr.classList.remove('pd-' + kind); [head, foot].forEach(function(x){ if(x) x.remove(); });
     if(body) { while(body.firstChild) scr.appendChild(body.firstChild); body.remove(); } return; }
-  scr.classList.add('pd', 'pd-' + kind);
+  if(!scr.classList.contains('pd')) scr.classList.add('pd'); if(!scr.classList.contains('pd-' + kind)) scr.classList.add('pd-' + kind);
   if(!head) { head = document.createElement('div'); head.className = 'pd-head'; scr.insertBefore(head, scr.firstChild); }
   if(!body) { body = document.createElement('div'); body.className = 'pd-body';
     Array.prototype.slice.call(scr.children).forEach(function(c){ if(c !== head && !c.classList.contains('tours-header') && !c.classList.contains('pd-foot')) body.appendChild(c); });
@@ -4296,7 +4296,12 @@ function pageDecor(screenId, kind, o) {
   var H = Math.round(Math.min(g.bot * IH, Math.max(260, vh * g.maxVh))), top = g.bot * IH - H;
   var Y = function(f){ return f * IH - top; }, X = function(f){ return f * W; }, t = g.title;
   var fs = Math.max(18, Math.min(kind === 'chalk' ? 40 : 30, Math.round((X(t.r) - X(t.l)) / Math.max(8, (o.title || '').length) * (kind === 'chalk' ? 1.7 : 1.35))));
-  head.style.height = H + 'px';
+  // Release 586: ritas bara om när något faktiskt ändrats. Tidigare ritades huvudet om hela tiden
+  // (en bevakare reagerade på sina egna ändringar), så knapparna byttes ut mitt i ett tryck på iPhone.
+  var sig = [W, IH, H, img.length, img.slice(-32), o.title, o.kicker, o.back, o.backLabel, o.act, o.actLabel].join('|');
+  if(head.getAttribute('data-sig') === sig && head.firstChild) return;
+  head.setAttribute('data-sig', sig);
+  if(head.style.height !== H + 'px') head.style.height = H + 'px';
   head.innerHTML = '<div class="pd-img" style="top:' + (-top) + 'px;height:' + IH + 'px;background-size:' + W + 'px ' + IH + 'px;background-image:url(&quot;' + img + '&quot;)"></div>' +
     (o.back ? '<button type="button" class="pd-back" onclick="' + o.back + '"><i class="ti ti-chevron-left"></i> ' + esc(o.backLabel || 'Hem') + '</button>' : '') +
     (o.act ? '<button type="button" class="pd-act" onclick="' + o.act + '"><i class="ti ti-plus"></i> ' + esc(o.actLabel || 'Ny') + '</button>' : '') +
@@ -4329,7 +4334,7 @@ function uvDecor() {
   var scr = document.getElementById('users-screen'), prof = document.getElementById('global-player-profile'), list = document.getElementById('users-list');
   if(!scr) return;
   var listMode = scr.style.display !== 'none' && (!prof || prof.style.display === 'none') && list && list.style.display !== 'none' && isAdmin();
-  var c = document.getElementById('users-list'); if(c) c.classList.toggle('pd-sheet', !!listMode && !!roomImg('desk'));
+  var c = document.getElementById('users-list'), want = !!listMode && !!roomImg('desk'); if(c && c.classList.contains('pd-sheet') !== want) c.classList.toggle('pd-sheet', want);
   var t = document.getElementById('users-screen-title'), ub = document.getElementById('users-back');
   var fromSettings = ub && /INSTÄLLNINGAR/i.test(ub.textContent || '');
   pageDecor('users-screen', 'desk', { off: !listMode, title: (t && t.textContent) || 'Användare', kicker: 'Inställningar', back: "document.getElementById('users-back').click()", backLabel: fromSettings ? 'Inställningar' : 'Tourer', drawers: gsDrawers() });
@@ -29978,6 +29983,7 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'När tangentbordet är uppe (t.ex. i sökrutan i Banboken) syns inte längre sidan bakom rummet längst ner – rummet går ända ner.' },
       { type: 'fixed', text: 'Liggande läge på telefon: Resultattavlan (OoM) och Ryder Cup-tavlorna viker undan när telefonen vrids, så att den breda tabellen med alla deltävlingar syns i stället för en smal tavla. Vrider du tillbaka kommer tavlan igen. Övriga rum går ända ner i liggande läge.' },
       { type: 'changed', text: 'Alla 29 rumsbilder ligger nu i molnet och de sista inbakade kopiorna är borttagna – appfilen är omkring en fjärdedel mindre och startar snabbare. Bara klubbhusdörren på inloggningen finns kvar inbakad.' },
+      { type: 'fixed', text: 'Användare: knapparna i menyn längst ner och "< Tourer" högst upp gick inte att trycka på i mobilen. Sidhuvudet ritades om ungefär 30 gånger i sekunden, så knappen byttes ut mitt i trycket. Det ritas nu bara om när något faktiskt ändrats.' },
       { type: 'changed', text: 'Troférummet: plaketten "Simulator" heter nu "Simulatortour".' },
       { type: 'improved', text: 'Rumsbilderna hämtas nu i förväg i bakgrunden direkt efter att appen startat, med receptionen, tourpärmen och scorekortet först. Rummen visas därmed utan att bilden laddas in när du öppnar dem. Bilderna sparas en vecka i telefonen.' },
       { type: 'fixed', text: 'iPhone: sidorna studsar inte längre när du drar förbi toppen eller botten, så bakgrunden ligger still.' },
