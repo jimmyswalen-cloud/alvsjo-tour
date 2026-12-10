@@ -2825,11 +2825,13 @@ function bootFromCache(onFirstLoad) {
     try { applyRoomImgCss(); } catch(e) {}
     _serverMeta = { fromCache: true };
     _bootSavedRaw = raw; _bootCache = true; firebaseReady = true;
-    onFirstLoad();
-    setTimeout(preloadPlayerAvatars, 300);
+    var _go = false, go = function(){ if(_go) return; _go = true; window._bootGo = null; try { _roomCssSig = ''; applyRoomImgCss(); } catch(e) {} onFirstLoad(); setTimeout(preloadPlayerAvatars, 300); };
+    window._bootGo = go;
+    try { roomBlobLoadAll().then(go, go); } catch(e) {} setTimeout(go, 400); // rumsbilderna från telefonen först, högst 0,4 s
   } catch(e) { console.warn('startkopia', e); _bootCache = false; firebaseReady = false; }
 }
 function initFirebaseSync(onFirstLoad) {
+  try { roomBlobLoadAll(); } catch(e) {}
   bootFromCache(onFirstLoad);
   DOC_REF.onSnapshot(function(doc) {
     if (doc.exists && doc.data().data) {
@@ -2851,6 +2853,7 @@ function initFirebaseSync(onFirstLoad) {
     }
     if (_bootCache) {
       // Färsk data efter start från kopian: byt till den riktiga användarposten och rita om
+      if(window._bootGo) { try { window._bootGo(); } catch(e) {} } // startsidan från kopian har inte hunnit ritas – gör det först
       _bootCache = false;
       try { if(currentUser) { var _nu = findUser(currentUser.username); if(_nu) currentUser = _nu; } } catch(e) {}
       try { afterStateSnapshot(); } catch(e) { console.error('dataskydd', e); }
@@ -3881,11 +3884,12 @@ try { setTimeout(roomImgResolve, 1500); } catch(e) {}
 // telefonen har "Spara data" påslaget.
 var _roomWarmDone = false;
 function roomImgWarm() {
+  try { roomBlobFetchMissing(); } catch(e) {}
   if(_roomWarmDone) return;
   try { if(navigator.connection && navigator.connection.saveData) return; } catch(e) {}
   var order = ['reception','rcpFrame','stats','tours','trophyLobby','binder','receptionLive','trophyWall','scorecard','bar','board','rcboard','desk','chalk','lockers','lockers2','lockers3','lockers4','lockerOpen','trophyLobby','trophyWall','stats','tours','cork','bookCover','bookOpen','mail','gamebook','gbIcon','rcteams','rctee','rcseal'];
   ROOM_IMG_LIST.forEach(function(x){ if(order.indexOf(x.k) < 0) order.push(x.k); });
-  var urls = order.map(function(k){ return S && S.roomImages && S.roomImages[k]; }).filter(function(u, ix, arr){ return /^https?:/.test(u || '') && arr.indexOf(u) === ix; });
+  var urls = order.map(function(k){ return S && S.roomImages && S.roomImages[k]; }).filter(function(u, ix, arr){ return /^https?:/.test(u || '') && arr.indexOf(u) === ix && !_roomBlobU[u]; });
   // Release 589: därefter tourernas omslagsbilder (Tourer-tavlan, Sök & anmäl) – de syns ofta och är stora
   try { (S.tours || []).forEach(function(t){ if(t && !t.deleted && /^https?:|^[\w\/.-]+\.(jpe?g|png|webp)$/i.test(t.img || '') && urls.indexOf(t.img) < 0) urls.push(t.img); }); } catch(e) {}
   if(!urls.length) { if(!roomImgWarm._n) roomImgWarm._n = 0; if(++roomImgWarm._n < 6) setTimeout(function(){ try { roomImgWarm(); } catch(e) {} }, 3000); return; }
@@ -3944,7 +3948,71 @@ function lqApply(el) {
 }
 try { setTimeout(function(){ var go = function(){ try { roomImgWarm(); } catch(e) {} };
   if(window.requestIdleCallback) requestIdleCallback(go, { timeout: 1200 }); else go(); }, 700); } catch(e) {}
-function roomImg(key) { return (S && S.roomImages && S.roomImages[key]) || ROOM_EMBED[key] || ''; }
+// ══ Release 608: RUMSBILDERNA LIGGER I TELEFONEN ═════════════════════════════
+// Förr var rumsbilderna inbakade i appfilen och visades direkt. När de flyttades till molnet måste
+// telefonen fråga Firebase om varje bild vid varje rumsbyte, och det gav pausen innan bakgrunden kom.
+// Nu sparas varje rumsbild som en fil i telefonens egen databas (IndexedDB) första gången den hämtas.
+// Vid start läses de in därifrån och visas direkt från minnet, utan att fråga molnet. Byts en bild
+// ut (Byt i Rumsbilder) får den en ny adress och hämtas automatiskt på nytt.
+var _roomBlobU = {}, _imgDb = null, _imgDbP = null;
+function imgDbOpen() {
+  if(_imgDbP) return _imgDbP;
+  _imgDbP = new Promise(function(res){
+    try {
+      if(!window.indexedDB) return res(null);
+      var rq = indexedDB.open('agcc-img', 1);
+      rq.onupgradeneeded = function(){ try { rq.result.createObjectStore('img'); } catch(e) {} };
+      rq.onsuccess = function(){ _imgDb = rq.result; res(_imgDb); };
+      rq.onerror = rq.onblocked = function(){ res(null); };
+    } catch(e) { res(null); }
+  });
+  return _imgDbP;
+}
+function roomBlobLoadAll() {
+  return imgDbOpen().then(function(db){
+    if(!db) return 0;
+    return new Promise(function(res){
+      var n = 0;
+      try {
+        var cur = db.transaction('img', 'readonly').objectStore('img').openCursor();
+        cur.onsuccess = function(){ var c = cur.result; if(!c) return res(n);
+          try { if(c.value && !_roomBlobU[c.key]) { _roomBlobU[c.key] = URL.createObjectURL(c.value); n++; } } catch(e) {}
+          c.continue(); };
+        cur.onerror = function(){ res(n); };
+      } catch(e) { res(n); }
+    });
+  });
+}
+var _roomBlobFetching = false, _roomBlobErr = 0;
+function roomBlobFetchMissing() {
+  if(_roomBlobFetching || !window.fetch) return; _roomBlobFetching = true;
+  imgDbOpen().then(function(db){
+    if(!db) { _roomBlobFetching = false; return; }
+    var want = {}; Object.keys((S && S.roomImages) || {}).forEach(function(k){ var u = S.roomImages[k]; if(/^https?:/.test(u || '')) want[u] = 1; });
+    try { (S.tours || []).forEach(function(t){ if(t && !t.deleted && /^https?:/.test(t.img || '')) want[t.img] = 1; }); } catch(e) {}
+    var list = Object.keys(want).filter(function(u){ return !_roomBlobU[u]; }), i = 0, inflight = 0;
+    var pump = function(){
+      if(i >= list.length && !inflight) { _roomBlobFetching = false; roomBlobPrune(want); return; }
+      while(inflight < 3 && i < list.length) { (function(u){ inflight++;
+        fetch(u, { mode: 'cors', credentials: 'omit' }).then(function(r){ return r.ok ? r.blob() : null; }).then(function(b){
+          if(b && b.size > 200 && /^image\//.test(b.type || 'image/')) {
+            try { db.transaction('img', 'readwrite').objectStore('img').put(b, u); } catch(e) {}
+            if(!_roomBlobU[u]) _roomBlobU[u] = URL.createObjectURL(b);
+          }
+        }).catch(function(){ _roomBlobErr++; }).then(function(){ inflight--; setTimeout(pump, 10); });
+      })(list[i++]); }
+    };
+    pump();
+  });
+}
+// Släng sparade bilder som inte längre används (t.ex. efter Byt)
+function roomBlobPrune(want) {
+  try { var st = _imgDb.transaction('img', 'readwrite').objectStore('img'), rq = st.getAllKeys ? st.getAllKeys() : null;
+    if(rq) rq.onsuccess = function(){ (rq.result || []).forEach(function(k){ if(!want[k]) { try { st.delete(k); } catch(e) {} } }); };
+  } catch(e) {}
+}
+function fastImg(u) { return (u && _roomBlobU[u]) || u || ''; }
+function roomImg(key) { var u = (S && S.roomImages && S.roomImages[key]) || ''; return (u && _roomBlobU[u]) || u || ROOM_EMBED[key] || ''; }
 var _roomCssSig = '';
 function applyRoomImgCss() {
   var c = roomImg('cork'), l = roomImg('lockerOpen'), sig = c.length + ':' + l.length + ':' + c.slice(-24) + l.slice(-24);
@@ -3963,6 +4031,9 @@ function openRoomImagesAdmin() {
     '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><b style="font-size:14px">' + n + ' av ' + all + ' i molnet</b>' +
     (n < all ? '<button class="btn btn-primary btn-sm" id="room-mig-btn" onclick="roomImgMigrate()"><i class="ti ti-cloud-upload"></i> Flytta alla till molnet</button>' : '<span class="badge badge-green"><i class="ti ti-check"></i> Klart</span>') +
     '<span id="room-mig-status" style="font-size:12px;color:var(--text-3)"></span></div>' +
+    (function(){ var loc = ROOM_IMG_LIST.filter(function(x){ var u = S.roomImages && S.roomImages[x.k]; return u && _roomBlobU[u]; }).length;
+      return '<div style="font-size:13px;margin:-4px 0 12px"><b>' + loc + ' av ' + n + '</b> sparade i den här telefonen' + (loc >= n && n ? ' <span class="badge badge-green"><i class="ti ti-bolt"></i> Visas direkt</span>' : '') +
+        (_roomBlobErr && loc < n ? '<div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:#FFF4E0;color:#7A4A00;font-size:12px;line-height:1.4">Telefonen får inte spara bilderna från molnet. Firebase Storage behöver en CORS-inställning som tillåter appen att läsa bilderna. Det är ett engångssteg i Google Cloud – be Claude om instruktionen "CORS för rumsbilder".</div>' : '') + '</div>'; })() +
     ROOM_IMG_LIST.map(function(x){
       var cloud = S.roomImages && /^https?:/.test(S.roomImages[x.k] || ''), src = roomImg(x.k);
       return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)">' +
@@ -10341,7 +10412,7 @@ function renderToursList() {
     var totalCount = events.length;
     var closedCount = events.filter(function(e){return e.closed;}).length;
     return '<div class="tour-card" onclick="enterTour(\''+t.id+'\')">'+
-      (t.img?'<div style="position:relative"><img src="'+t.img+'" loading="lazy" decoding="async" onload="fitCoverImg(this)"'+(tourStatusGroup(t)==='finished'?' class="event-banner-closed"':'')+' style="width:100%;height:110px;object-fit:cover;display:block">'+(t.coverLogo&&t.coverLogo.url?coverLogoOverlayHTML(t.coverLogo.url, t.coverLogo.pos, 110):'')+'</div>':'')+
+      (t.img?'<div style="position:relative"><img src="'+fastImg(t.img)+'" onload="fitCoverImg(this)"'+(tourStatusGroup(t)==='finished'?' class="event-banner-closed"':'')+' style="width:100%;height:110px;object-fit:cover;display:block">'+(t.coverLogo&&t.coverLogo.url?coverLogoOverlayHTML(t.coverLogo.url, t.coverLogo.pos, 110):'')+'</div>':'')+
       '<div style="padding:14px 16px 16px">'+
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:2px">'+
           '<div style="font-weight:700;font-size:17px">'+t.name+'</div>'+
@@ -10453,7 +10524,7 @@ function renderTourSearchList() {
     var registered = isRegisteredForTour(t);
     var feeText = (t.fee > 0) ? (t.fee+' kr/spelare') : 'Ingen avgift';
     return '<div class="tour-card" style="cursor:default">'+
-      (t.img?'<img src="'+t.img+'" loading="lazy" decoding="async" onload="fitCoverImg(this)"'+(tourStatusGroup(t)==='finished'?' class="event-banner-closed"':'')+' style="width:100%;height:100px;object-fit:cover;display:block">':'')+
+      (t.img?'<img src="'+fastImg(t.img)+'" onload="fitCoverImg(this)"'+(tourStatusGroup(t)==='finished'?' class="event-banner-closed"':'')+' style="width:100%;height:100px;object-fit:cover;display:block">':'')+
       '<div style="padding:14px 16px 16px">'+
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:2px">'+
           '<div style="font-weight:700;font-size:17px">'+esc(t.name)+'</div>'+
@@ -30285,6 +30356,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '9 december 2026 (608)',
+    items: [
+      { type: 'perf', text: 'Rumsbilderna visas direkt igen. Förr var de inbakade i appfilen. När de flyttades till molnet behövde telefonen fråga Firebase om varje bild vid varje rumsbyte, och det gav pausen innan bakgrunden dök upp. Tourlistornas omslagsbilder laddades dessutom lata och avkodades i bakgrunden, så de blev tomma en stund vid varje utritning. Nu sparas varje rumsbild och tourbild som en fil i telefonens egen databas första gången den hämtas, och visas sedan direkt från telefonen utan att fråga molnet. Byts en bild ut i Rumsbilder hämtas den nya automatiskt.' }
+    ]
+  },
   {
     date: '9 december 2026 (607)',
     items: [
