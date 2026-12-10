@@ -2135,6 +2135,7 @@ function lazyScan(root) {
     if(n.nodeType !== 1) return;
     var list = n.tagName === 'IMG' ? [n] : n.getElementsByTagName ? n.getElementsByTagName('img') : [];
     // Release 606: ingen global lazy-laddning/asynkron avkodning längre – på iPhone gav den tomma bildrutor en stund när sidan ritades om
+    for(var q = 0; q < list.length; q++) imgFastSwap(list[q]);
     if(n.hasAttribute && (n.hasAttribute('data-lzbg') || (n.querySelector && n.querySelector('[data-lzbg]')))) setTimeout(function(){ lazyScan(n.parentNode || document); }, 0);
     if(n.querySelectorAll) { if(n.style && n.style.backgroundImage) lqApply(n); var bgs = n.querySelectorAll('[style*="background-image"]'); for(var b = 0; b < bgs.length; b++) lqApply(bgs[b]); }
   };
@@ -3824,6 +3825,7 @@ function preloadPlayerAvatars() {
       _avatarPreloaded[src] = new Image();
       _avatarPreloaded[src].decoding = 'async';
       _avatarPreloaded[src].src = src;
+      try { imgCacheQueue(imgAbs(src), 300); } catch(e) {} // release 609: spara avataren krympt i telefonen
     });
   } catch(x) {}
 }
@@ -3938,9 +3940,63 @@ function lqMake(u, im) {
   try { localStorage.setItem(lqKey(u), d); } catch(e) {}
 }
 // Lägger den suddiga kopian som ett extra lager under bakgrundsbilder som visar en rumsbild
+// ══ Release 609: ALLA BILDER SPARAS I TELEFONEN ══════════════════════════════
+// Spelarbilder, avatarer, banbilder, märkesloggor och annan grafik sparas nu på samma sätt som
+// rumsbilderna: första gången en bild visas hämtas den, krymps till den storlek den faktiskt visas i
+// (en 40 px avatar behöver inte ett 4000 px foto) och sparas i telefonens databas. Nästa gång visas
+// den direkt från telefonen. Gäller bilder från molnet och appens egna bildfiler.
+var _imgQ = [], _imgQSet = {}, _imgQRun = 0;
+function imgAbs(u) { try { return new URL(u, location.href).href; } catch(e) { return u; } }
+function imgCacheable(u) { return !!u && !/^(data:|blob:)/.test(u) && /\.(jpe?g|png|webp|gif)(\?|$)|firebasestorage|googleusercontent/i.test(u); }
+function imgFastSwap(im) {
+  try {
+    var raw = im.getAttribute('src'); if(!raw || !imgCacheable(raw)) return;
+    var u = imgAbs(raw), b = _roomBlobU[u] || _roomBlobU[raw];
+    if(b) { im.setAttribute('data-osrc', raw); im.src = b; return; }
+    // inte sparad ännu: spara i bakgrunden, krympt till ungefär den visade storleken (x3 för skarp skärm)
+    var w = parseInt(im.getAttribute('width') || im.style.width || '0', 10) || 0, h = parseInt(im.getAttribute('height') || im.style.height || '0', 10) || 0;
+    var cls = (im.className || '') + '';
+    var max = Math.max(w, h) ? Math.max(w, h) * 3 : (/avatar|logo|brand|lk-|ava/i.test(cls) ? 300 : 1400);
+    imgCacheQueue(u, Math.max(160, Math.min(1600, max)));
+  } catch(e) {}
+}
+function imgCacheQueue(u, max) {
+  if(_imgQSet[u] || _roomBlobU[u]) return; _imgQSet[u] = max; _imgQ.push(u); imgCachePump();
+}
+function imgCachePump() {
+  if(!window.fetch) return;
+  while(_imgQRun < 3 && _imgQ.length) { (function(u){ var max = _imgQSet[u]; _imgQRun++;
+    imgDbOpen().then(function(db){
+      return fetch(u, { mode: 'cors', credentials: 'omit' }).then(function(r){ return r.ok ? r.blob() : null; }).then(function(b){
+        if(!b || b.size < 100 || !/^image\//.test(b.type || 'image/')) return;
+        return imgShrink(b, max).then(function(sb){
+          if(db) { try { db.transaction('img', 'readwrite').objectStore('img').put(sb, u); } catch(e) {} }
+          if(!_roomBlobU[u]) _roomBlobU[u] = URL.createObjectURL(sb);
+        });
+      });
+    }).catch(function(){}).then(function(){ _imgQRun--; setTimeout(imgCachePump, 15); });
+  })(_imgQ.shift()); }
+}
+// Krymper en bild till max-storleken (behåller genomskinlighet för PNG)
+function imgShrink(b, max) {
+  return new Promise(function(res){
+    try {
+      if(!window.createImageBitmap || b.size < 60000) return res(b);
+      createImageBitmap(b).then(function(bm){
+        var sc = Math.min(1, max / Math.max(bm.width, bm.height)); if(sc > .8) { try { bm.close(); } catch(e) {} return res(b); }
+        var c = document.createElement('canvas'); c.width = Math.round(bm.width * sc); c.height = Math.round(bm.height * sc);
+        c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); try { bm.close(); } catch(e) {}
+        var png = /png|gif|webp/i.test(b.type);
+        c.toBlob(function(o){ res(o && o.size < b.size ? o : b); }, png ? 'image/png' : 'image/jpeg', .84);
+      }).catch(function(){ res(b); });
+    } catch(e) { res(b); }
+  });
+}
 function lqApply(el) {
   try {
     var bg = el.style.backgroundImage; if(!bg) return;
+    var mb = bg.match(/^url\(["']?([^"')]+)["']?\)$/);
+    if(mb && imgCacheable(mb[1])) { var ab = imgAbs(mb[1]), bb = _roomBlobU[ab] || _roomBlobU[mb[1]]; if(bb) { el.style.backgroundImage = 'url("' + bb + '")'; return; } imgCacheQueue(ab, 1400); }
     var m = bg.match(/^url\(["']?(https?:[^"')]+)["']?\)$/); if(!m) return;
     var lq = lqGet(m[1]); if(!lq) return;
     el.style.backgroundImage = bg + ', url("' + lq + '")';
@@ -4008,7 +4064,7 @@ function roomBlobFetchMissing() {
 // Släng sparade bilder som inte längre används (t.ex. efter Byt)
 function roomBlobPrune(want) {
   try { var st = _imgDb.transaction('img', 'readwrite').objectStore('img'), rq = st.getAllKeys ? st.getAllKeys() : null;
-    if(rq) rq.onsuccess = function(){ (rq.result || []).forEach(function(k){ if(!want[k]) { try { st.delete(k); } catch(e) {} } }); };
+    if(rq) rq.onsuccess = function(){ (rq.result || []).forEach(function(k){ if(!want[k] && /room-images/.test(k)) { try { st.delete(k); } catch(e) {} } }); };
   } catch(e) {}
 }
 function fastImg(u) { return (u && _roomBlobU[u]) || u || ''; }
@@ -30356,6 +30412,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '10 december 2026 (609)',
+    items: [
+      { type: 'perf', text: 'Alla bilder sparas nu i telefonen, inte bara rumsbilderna: spelarbilder, avatarer, banbilder, märkesloggor och appens egen grafik. Första gången en bild visas sparas den, krympt till ungefär den storlek den visas i. En liten avatar behöver inte ett stort mobilfoto. Nästa gång visas bilden direkt från telefonen.' }
+    ]
+  },
   {
     date: '9 december 2026 (608)',
     items: [
