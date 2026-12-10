@@ -7094,7 +7094,6 @@ function renderBoardRoom(keepScroll, scrollToMe) {
     '</div>' +
     '<div class="bd-acts" style="top:' + Math.min(H - 50, Y(g.acts)) + 'px">' +
       (live ? '<button class="live" onclick="boardClassic()"><span><i class="ti ti-broadcast"></i> Live</span></button>' : '') +
-      '<button onclick="boardClassic(\'list\')"><span><i class="ti ti-list"></i> Lista</span></button>' +
       '<button onclick="boardClassic(\'table\')"><span><i class="ti ti-table"></i> Tabell</span></button>' +
     '</div></div>';
   var nr = document.getElementById('bd-rows');
@@ -12159,7 +12158,8 @@ function renderPlayers() {
             '<div style="font-size:13px;color:var(--text-2)">HCP '+fmtHcp(p.hcp)+(p.gender?' · '+(p.gender==='kvinna'?'Kvinna':'Man'):'')+'</div>'+
             (p.golfId?'<div style="font-size:12px;color:var(--green-dark);font-weight:600;margin-top:2px"><i class="ti ti-id" style="font-size:12px"></i> '+esc(p.golfId)+'</div>':'')+
           '</div>'+
-          '<button class="btn btn-sm btn-primary" onclick="showPlayerProfile('+i+')"><i class="ti ti-user"></i> Visa profil</button>'+
+          (p.username && findUser(p.username) ? '<button class="btn btn-sm btn-primary" onclick="frOpenProfile(\''+esc(p.username)+'\')"><i class="ti ti-user"></i> Visa profil</button>' : '')+
+          '<button class="btn btn-sm" onclick="showPlayerProfile('+i+')"><i class="ti ti-chart-bar"></i> Statistik i touren</button>'+
           (isAdmin() ? '<button class="btn btn-sm" onclick="jumpToEditUserByUsername(&quot;'+p.username+'&quot;)" title="Redigera"><i class="ti ti-edit"></i></button>' : '')+
           (isAdmin() && tourStatusGroup(t) === 'upcoming' ? '<button class="btn btn-sm btn-danger" onclick="removePlayerFromTour(&quot;'+p.username+'&quot;)" title="Ta bort från touren"><i class="ti ti-user-minus"></i></button>' : '')+
         '</div>'+
@@ -26567,6 +26567,8 @@ function checkStrengthsWeaknessesConfirmation() {
 
 
 function setOomView(view) {
+  // Release 610: listan ÄR resultattavlan – Lista öppnar tavlan i stället för en andra listvariant
+  if(view === 'list') { try { if(openBoardRoom()) return; } catch(e) {} }
   document.getElementById('oom-list').style.display = view==='list' ? '' : 'none';
   document.getElementById('oom-table').style.display = view==='table' ? '' : 'none';
   document.getElementById('oom-view-list-btn').className = 'btn btn-sm' + (view==='list' ? ' btn-primary' : '');
@@ -30412,6 +30414,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '10 december 2026 (610)',
+    items: [
+      { type: 'changed', text: 'Order of Merit har nu bara en lista: resultattavlan i rummet. Knappen Lista i pärmen öppnar tavlan, och tavlan har bara knappen Tabell, för poäng per deltävling. Tidigare fanns två olika listor med samma innehåll.' },
+      { type: 'fixed', text: 'Tour → Spelare: Visa profil öppnar nu spelarens skåp, alltså den riktiga spelarprofilen. Tidigare hamnade man i OoM-fliken. Tourstatistiken nås via den nya knappen "Statistik i touren".' }
+    ]
+  },
   {
     date: '10 december 2026 (609)',
     items: [
