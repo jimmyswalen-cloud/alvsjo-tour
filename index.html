@@ -2129,7 +2129,21 @@ function lazyScan(root) {
   if(!window.IntersectionObserver) { Array.prototype.forEach.call(els, lazyBgShow); return; }
   if(!_lzIO) _lzIO = new IntersectionObserver(function(en){ en.forEach(function(e){ if(e.isIntersecting) { _lzIO.unobserve(e.target); lazyBgShow(e.target); } }); }, { rootMargin: '300px 0px' });
   Array.prototype.forEach.call(els, function(el){ if(el.style.backgroundImage) { el.removeAttribute('data-lzbg'); return; } _lzIO.observe(el); });
+  setTimeout(function(){ lazyNear(root); }, 350); // release 613: skyddsnät om observern inte startar
 }
+// Release 613: miniatyrer i Banguiden stod tomma eftersom IntersectionObserver ibland aldrig startade
+// laddningen (listan ligger i bokens egen scrollyta). Nu kontrolleras också läget direkt och vid scroll.
+function lazyNear(root) {
+  try {
+    var els = (root || document).querySelectorAll('[data-lzbg]'); if(!els.length) return;
+    var H = window.innerHeight || 800;
+    for(var i = 0; i < els.length; i++) { var r = els[i].getBoundingClientRect(); if(r.width && r.bottom > -300 && r.top < H + 300) lazyBgShow(els[i]); }
+  } catch(e) {}
+}
+(function(){
+  var t = null;
+  document.addEventListener('scroll', function(){ if(t) return; t = setTimeout(function(){ t = null; if(document.querySelector('[data-lzbg]')) lazyNear(document); }, 120); }, { capture: true, passive: true });
+})();
 (function(){
   var fix = function(n){
     if(n.nodeType !== 1) return;
@@ -2485,6 +2499,10 @@ var _bulkCoursesAutoImported = false; // säkerställer att auto-importen bara k
 // Matching is done on a normalized (lowercase, trimmed) name via courseKey().
 var STATIC_COURSE_IMAGES = {
   // release 612: 21 banbilder (Söderslätt–Trelleborg) i repots rotmapp
+  'landeryds gk': 'landeryd-classic.jpg',
+  'landeryds gk vesterby links': 'landeryd-vesterby.jpg',
+  'skepparsövs golf club': 'skepparslov-golf-club.jpg',
+  'nynäshamns golfklubb - sjö-berg': 'nynashamn-berg-sjo.jpg',
   'söderslätt golfklubb': 'soderslatt-golfklubb.jpg',
   'söderslätt gk': 'soderslatt-golfklubb.jpg',
   'söderslätt': 'soderslatt-golfklubb.jpg',
@@ -4035,9 +4053,11 @@ function imgFastSwap(im) {
     var u = imgAbs(raw), b = _roomBlobU[u] || _roomBlobU[raw];
     if(b) { im.setAttribute('data-osrc', raw); im.src = b; return; }
     // inte sparad ännu: spara i bakgrunden, krympt till ungefär den visade storleken (x3 för skarp skärm)
-    var w = parseInt(im.getAttribute('width') || im.style.width || '0', 10) || 0, h = parseInt(im.getAttribute('height') || im.style.height || '0', 10) || 0;
+    // release 614: bara pixelmått räknas. "100%" lästes förr som 100 px, så väggbilder och omslag sparades ~300 px breda och blev pixliga.
+    var pxv = function(v){ v = String(v || '').trim(); return /^\d+(\.\d+)?(px)?$/.test(v) ? parseFloat(v) : (v ? -1 : 0); };
+    var w = pxv(im.getAttribute('width') || im.style.width), h = pxv(im.getAttribute('height') || im.style.height);
     var cls = (im.className || '') + '';
-    var max = Math.max(w, h) ? Math.max(w, h) * 3 : (/avatar|logo|brand|lk-|ava/i.test(cls) ? 300 : 1400);
+    var max = (w < 0 || h < 0) ? 1600 : Math.max(w, h) ? Math.max(w, h) * 3 : (/avatar|logo|brand|lk-|ava/i.test(cls) ? 300 : 1400);
     imgCacheQueue(u, Math.max(160, Math.min(1600, max)));
   } catch(e) {}
 }
@@ -4111,8 +4131,11 @@ function roomBlobLoadAll() {
     return new Promise(function(res){
       var n = 0;
       try {
-        var cur = db.transaction('img', 'readonly').objectStore('img').openCursor();
-        cur.onsuccess = function(){ var c = cur.result; if(!c) return res(n);
+        // release 614: en gång – släng bilder som sparades för små (fel i 609). Rumsbilderna behålls.
+        var purge = false; try { purge = !localStorage.getItem('agcc-img613'); } catch(e) {}
+        var cur = db.transaction('img', purge ? 'readwrite' : 'readonly').objectStore('img').openCursor();
+        cur.onsuccess = function(){ var c = cur.result; if(!c) { if(purge) { try { localStorage.setItem('agcc-img613', '1'); } catch(e) {} } return res(n); }
+          if(purge && !/room-images/.test(String(c.key))) { try { c.delete(); } catch(e) {} c.continue(); return; }
           try { if(c.value && !_roomBlobU[c.key]) { _roomBlobU[c.key] = URL.createObjectURL(c.value); n++; } } catch(e) {}
           c.continue(); };
         cur.onerror = function(){ res(n); };
@@ -20159,6 +20182,57 @@ function brandLogoTag(brand, size) {
     'style="width:'+size+'px;height:'+size+'px;object-fit:contain;vertical-align:middle;margin-right:4px;border-radius:3px;background:#fff">';
 }
 
+// Release 615: loggan i den gröna "Team"-rubriken i What's in the Bag. Vanliga märkesloggor gör sin
+// vita bakgrund osynlig med mix-blend-mode:multiply – på grönt blev en lätt grå/beige bakgrund en
+// mörkare grön ruta. Här tas bakgrunden bort på riktigt (pixlarna görs genomskinliga) och loggan beskärs.
+var _bagLogoClean = {};
+function bagTeamLogoTag(brand) {
+  var logo = getBrandLogo(brand); if(!logo) return '';
+  var done = _bagLogoClean[logo];
+  if(done && done !== 'x') return '<img class="bag-team-logo" data-clean="1" src="' + done + '" alt="" style="height:28px;width:auto;max-width:96px;object-fit:contain;margin-right:8px;flex-shrink:0">';
+  return '<img class="bag-team-logo" data-osrc="' + esc(logo) + '" src="' + esc(logo) + '" onload="bagLogoClean(this)" onerror="this.style.display=\'none\'" alt="" style="height:28px;width:auto;max-width:96px;object-fit:contain;margin-right:8px;flex-shrink:0;opacity:0;transition:opacity .2s">';
+}
+function bagLogoClean(img) {
+  if(!img || img.getAttribute('data-clean')) return;
+  var key = img.getAttribute('data-osrc') || img.getAttribute('src') || '';
+  var show = function(){ img.style.opacity = '1'; };
+  var fallback = function(){ img.setAttribute('data-clean', '1'); img.style.background = '#fff'; img.style.padding = '2px 4px'; img.style.borderRadius = '4px'; show(); };
+  if(_bagLogoClean[key] === 'x') return fallback();
+  var run = function(src){
+    var p = new Image(); p.crossOrigin = 'anonymous';
+    p.onload = function(){
+      try {
+        var w = p.naturalWidth, h = p.naturalHeight; if(!w || !h) return fallback();
+        var k = Math.min(1, 400 / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+        var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+        var g = c.getContext('2d'); g.drawImage(p, 0, 0, cw, ch);
+        var id = g.getImageData(0, 0, cw, ch), d = id.data;
+        // bakgrundsfärg = vanligaste färgen i de fyra hörnen
+        var cs = [[0, 0], [cw - 1, 0], [0, ch - 1], [cw - 1, ch - 1]].map(function(q){ var i = (q[1] * cw + q[0]) * 4; return [d[i], d[i + 1], d[i + 2], d[i + 3]]; });
+        var bg = cs[0], best = -1;
+        cs.forEach(function(a){ var n = cs.filter(function(b){ return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 40; }).length; if(n > best) { best = n; bg = a; } });
+        var x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+        if(bg[3] > 200) {
+          for(var i = 0; i < d.length; i += 4) {
+            var dist = Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
+            if(dist <= 34) d[i + 3] = 0; else if(dist < 70) d[i + 3] = Math.round(d[i + 3] * (dist - 34) / 36);
+          }
+          g.putImageData(id, 0, 0);
+        }
+        for(var y = 0; y < ch; y++) for(var x = 0; x < cw; x++) if(d[(y * cw + x) * 4 + 3] > 24) { if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y; }
+        if(x1 < 0) return fallback();
+        var o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
+        o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+        var url = o.toDataURL('image/png'); _bagLogoClean[key] = url;
+        img.setAttribute('data-clean', '1'); img.src = url; show();
+      } catch(e) { _bagLogoClean[key] = 'x'; fallback(); } // t.ex. CORS
+    };
+    p.onerror = function(){ _bagLogoClean[key] = 'x'; fallback(); };
+    p.src = src;
+  };
+  run(img.getAttribute('src') || key);
+}
+
 function buildBagDisplayHTML(p, tourUser) {
   var bag = (tourUser&&tourUser.bag) || {};
   var clubs = bag.clubs || [];
@@ -20174,7 +20248,7 @@ function buildBagDisplayHTML(p, tourUser) {
   h += '<div style="font-size:13px;font-weight:600;'+(teamBrand?'color:#fff':'color:var(--text)')+'"><i class="ti ti-golf"></i> What\'s in the Bag?</div>';
   if(canEdit) h += '<button class="btn btn-sm" style="'+(teamBrand?'background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.5);color:#fff':'')+'" onclick="openBagEdit(\''+esc(p.username||'')+'\')"><i class="ti ti-edit"></i> Redigera</button>';
   h += '</div>';
-  if(teamBrand) h += '<div style="font-size:20px;font-weight:800;color:#fff;margin-top:6px;display:flex;align-items:center">'+brandLogoTag(teamBrand,26)+'🏌️ Team '+esc(teamBrand)+'</div>';
+  if(teamBrand) h += '<div style="font-size:20px;font-weight:800;color:#fff;margin-top:6px;display:flex;align-items:center">'+bagTeamLogoTag(teamBrand)+'🏌️ Team '+esc(teamBrand)+'</div>';
   h += '</div>';
 
   h += '<div style="padding:14px 16px">';
@@ -30505,6 +30579,25 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '10 december 2026 (615)',
+    items: [
+      { type: 'fixed', text: 'What\'s in the Bag: märkesloggan i den gröna "Team"-rubriken hade en grön ruta runt sig som avvek i färg. Nu tas loggans bakgrund bort på riktigt så att den ligger genomskinligt på det gröna, och loggan beskärs tätt. Går bilden inte att bearbeta visas den i stället på en liten vit platta.' }
+    ]
+  },
+  {
+    date: '10 december 2026 (614)',
+    items: [
+      { type: 'fixed', text: 'Bilder på väggen och tourernas omslag var pixliga. Bredden "100%" lästes som 100 pixlar, så bilderna sparades i telefonen bara ca 300 px breda. Nu sparas de i full storlek (upp till 1600 px), och de för små kopiorna rensas automatiskt en gång. Rumsbilderna påverkas inte.' }
+    ]
+  },
+  {
+    date: '10 december 2026 (613)',
+    items: [
+      { type: 'fixed', text: 'Banguiden: banbilderna (t.ex. A6, Albatross, Arninge) visades som tomma rutor. Kopplingarna fanns kvar, men laddningen av miniatyrerna startade aldrig. Nu laddas bilderna som syns direkt och resten när man scrollar.' },
+      { type: 'fixed', text: 'Bilder kopplade till Landeryds GK (Classic), Landeryds GK Vesterby Links, Skepparsövs Golf Club och Nynäshamns Golfklubb - Sjö-Berg, som stavas annorlunda i bandatan.' }
+    ]
+  },
   {
     date: '10 december 2026 (612)',
     items: [
