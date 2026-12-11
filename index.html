@@ -5786,7 +5786,12 @@ function ymeImportOsm() {
     _yme.d = d;
     var n = Object.keys(lines).length, nb = d.f.filter(function(f){ return f.t === 'bunker'; }).length;
     ymeAfterLoad(n || d.f.length ? 'Hämtade ' + n + ' hål och ' + nb + ' bunkrar från OpenStreetMap – komplettera det som saknas' : 'Banan finns inte i OpenStreetMap – rita från början');
-  }).catch(function(){ ymeAfterLoad('OpenStreetMap svarade inte – du ritar från början'); });
+  }).catch(function(){
+    // Release 639: banan har redan en karta men den kunde inte hämtas för redigering – varna innan man ritar om allt
+    var ex = _yme && _ym[_yme.ck];
+    if(ex && ex.data && ex.data.holes) alert('Banan har redan hålkartor, men OpenStreetMap svarar inte just nu så de kunde inte hämtas hit. Stäng och försök igen om en stund – annars ritar du från början.');
+    ymeAfterLoad('OpenStreetMap svarade inte – du ritar från början');
+  });
 }
 // ── spara: ritningen görs om till OSM-liknande element och byggs med ymBuild ──
 function ymeSave() {
@@ -5797,6 +5802,9 @@ function ymeSave() {
     els.push({ type: 'way', tags: { golf: 'hole', ref: String(i), par: String(ymePar(i) || '') }, geometry: g2(line) });
   }
   if(!n) { alert('Inget hål är klart ännu. Ett hål behöver minst en tee och en green.'); return; }
+  // Release 639: skriv inte över en befintlig karta med fler hål utan att fråga
+  var ex = _ym[_yme.ck], exN = ex && ex.data && ex.data.holes ? Object.keys(ex.data.holes).length : 0;
+  if(exN > n && !confirm('Den sparade hålkartan har ' + exN + ' hål, men din ritning har bara ' + n + ' klara hål. Ersätta den sparade kartan ändå?')) return;
   d.f.forEach(function(f){
     if(!f.g || f.g.length < 3) return;
     var tag = f.t === 'water' ? { golf: 'water_hazard' } : { golf: f.t };
@@ -31634,6 +31642,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (639)',
+    items: [
+      { type: 'improved', text: 'Rita hålen: om banan redan har hålkartor men de inte gick att hämta till ritverktyget får du en varning, och appen frågar innan en ritning med färre hål ersätter en sparad karta.' }
+    ]
+  },
   {
     date: '11 december 2026 (638)',
     items: [
