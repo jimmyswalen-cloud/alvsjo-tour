@@ -4268,9 +4268,13 @@ function openRoomImagesAdmin() {
     (function(){ var loc = ROOM_IMG_LIST.filter(function(x){ var u = S.roomImages && S.roomImages[x.k]; return u && _roomBlobU[u]; }).length;
       return '<div style="font-size:13px;margin:-4px 0 12px"><b>' + loc + ' av ' + n + '</b> sparade i den här telefonen' + (loc >= n && n ? ' <span class="badge badge-green"><i class="ti ti-bolt"></i> Visas direkt</span>' : '') +
         (_roomBlobErr && loc < n ? '<div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:#FFF4E0;color:#7A4A00;font-size:12px;line-height:1.4">Telefonen får inte spara bilderna från molnet. Firebase Storage behöver en CORS-inställning som tillåter appen att läsa bilderna. Det är ett engångssteg i Google Cloud – be Claude om instruktionen "CORS för rumsbilder".</div>' : '') + '</div>'; })() +
-    ROOM_IMG_LIST.map(function(x){
+    // Release 623: bokstavsordning och sökfilter
+    '<div style="position:relative;margin:0 0 6px"><i class="ti ti-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-3);font-size:15px;pointer-events:none"></i>' +
+      '<input id="room-img-q" type="search" placeholder="Sök rum eller bild…" oninput="roomImgFilter()" style="padding-left:32px;width:100%;box-sizing:border-box;margin:0"></div>' +
+    '<div id="room-img-none" style="display:none;padding:10px 0;font-size:13px;color:var(--text-3)">Ingen rumsbild matchar sökningen.</div>' +
+    ROOM_IMG_LIST.slice().sort(function(a, b){ return a.label.localeCompare(b.label, 'sv'); }).map(function(x){
       var cloud = S.roomImages && /^https?:/.test(S.roomImages[x.k] || ''), src = roomImg(x.k);
-      return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)">' +
+      return '<div class="room-img-row" data-q="' + esc((x.label + ' ' + x.k).toLowerCase()) + '" style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)">' +
         '<div style="width:44px;height:64px;border-radius:4px;flex:0 0 auto;background:#2A1A0E ' + (src ? 'url(&quot;' + src + '&quot;) center/cover' : '') + '"></div>' +
         '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13.5px">' + esc(x.label) + '</div><div style="font-size:12px;color:' + (cloud ? '#0F6E56' : 'var(--text-3)') + '">' + (cloud ? '<i class="ti ti-cloud-check"></i> I molnet' : (ROOM_EMBED[x.k] ? '<i class="ti ti-file"></i> Inbakad i appen – flyttas med knappen ovan' : '<span style="color:#B42318"><i class="ti ti-alert-triangle"></i> Saknas – ladda upp med Byt</span>')) + '</div></div>' +
         '<label class="btn btn-sm" style="cursor:pointer"><i class="ti ti-upload"></i> Byt<input type="file" accept="image/*" style="display:none" onchange="roomImgReplace(\'' + x.k + '\', this.files[0])"></label>' +
@@ -4279,6 +4283,11 @@ function openRoomImagesAdmin() {
     '<p style="font-size:11.5px;color:var(--text-3);margin:10px 0 0">Byt bara mot en bild med samma motiv och upplägg (stående 9:16) – lappar, skyltar och skåp placeras efter var tavlan och skåpen sitter i bilden.</p>' +
     '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" onclick="closeModal()">Stäng</button></div>';
   showModal(h, true);
+}
+function roomImgFilter() {
+  var q = ((document.getElementById('room-img-q') || {}).value || '').trim().toLowerCase(), n = 0;
+  document.querySelectorAll('.room-img-row').forEach(function(r){ var on = !q || r.getAttribute('data-q').indexOf(q) >= 0; r.style.display = on ? 'flex' : 'none'; if(on) n++; });
+  var e = document.getElementById('room-img-none'); if(e) e.style.display = n ? 'none' : '';
 }
 function roomImgMigrate() {
   if(!isAdmin()) return;
@@ -30997,6 +31006,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (623)',
+    items: [
+      { type: 'improved', text: 'Rumsbilder (admin): bilderna listas nu i bokstavsordning, och ett sökfält överst filtrerar listan medan du skriver – t.ex. "ryder", "banboken" eller "yardage".' }
+    ]
+  },
   {
     date: '11 december 2026 (622)',
     items: [
