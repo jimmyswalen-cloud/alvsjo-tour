@@ -5243,7 +5243,7 @@ function ymLoad(course, cb, force) {
   if(!force && c && c.state === 'err' && Date.now() - (c.t || 0) < 20000) return c;
   _ym[ck] = { state: 'loading', t: Date.now(), data: c && c.data && c.data.holes ? c.data : null };
   var done = function(st, data, msg){ _ym[ck] = { state: st, data: data || null, msg: msg || '', t: Date.now() }; if(cb) try { cb(); } catch(e) {} };
-  var fresh = function(d){ return d && d.v === YM_VER && (d.holes || (d.none && Date.now() - (d.at || 0) < 30 * 864e5)); };
+  var fresh = function(d){ return d && d.v === YM_VER && (d.holes || (d.none && d.chk === 2 && Date.now() - (d.at || 0) < 7 * 864e5)); };
   // Release 626: en sparad karta vinner alltid. Misslyckas en ny hämtning från OpenStreetMap
   // (servern är ofta upptagen) visas den sparade kartan i stället för ett fel, och en lyckad
   // hämtning som saknar hål skriver aldrig över en sparad karta med hål.
@@ -5290,10 +5290,31 @@ function ymFetchOsm(cdb) {
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var tm = setTimeout(function(){ try { ctl && ctl.abort(); } catch(e) {} }, 75000);
     return fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl ? ctl.signal : undefined })
-      .then(function(r){ clearTimeout(tm); if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }, function(e){ clearTimeout(tm); throw e; });
+      .then(function(r){ clearTimeout(tm); if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }, function(e){ clearTimeout(tm); throw e; })
+      // Release 637: en upptagen server kan svara 200 med tomt resultat och ett felmeddelande i "remark" – prova då nästa server
+      .then(function(j){ if(j && j.remark && /error|timed out|runtime|out of memory/i.test(j.remark)) throw new Error('Overpass: ' + j.remark); return j; });
   };
   var attempt = function(i){ return one(hosts[i % hosts.length]).catch(function(e){ if(i + 1 >= hosts.length * 2) throw e; return new Promise(function(res){ setTimeout(res, i + 1 >= hosts.length ? 4000 : 300); }).then(function(){ return attempt(i + 1); }); }); };
-  return attempt(0).then(function(j){ return ymBuild(j.elements || [], cdb); });
+  var run = function(qq){ q = qq; return attempt(0); };
+  return run(q).then(function(j){
+    var d = ymBuild(j.elements || [], cdb);
+    if(d.holes) return d;
+    // Release 637: inga hål nära koordinaten – leta upp golfbanan på namn inom 12 km (koordinaten kan
+    // peka på orten eller klubbhuset) och rita upp hålen runt den banan i stället
+    var words = String(cdb.name || '').toLowerCase().replace(/golf(klubb|club|bana|course)?|\bgk\b|\bgc\b|\bg&cc\b|[–\-()]/g, ' ').split(/\s+/).filter(function(w){ return w.length >= 4; });
+    if(!words.length) return d;
+    return run('[out:json][timeout:60];nwr["leisure"="golf_course"](around:12000,' + la + ',' + ln + ');out tags center;').then(function(j2){
+      var best = null, bs = 0;
+      (j2.elements || []).forEach(function(e){ var nm = String((e.tags || {}).name || '').toLowerCase(), c = e.center || (e.lat != null ? { lat: e.lat, lon: e.lon } : null); if(!c) return;
+        var sc = words.filter(function(w){ return nm.indexOf(w) >= 0; }).length; if(sc > bs) { bs = sc; best = c; } });
+      if(!best) return d;
+      var dist = Math.hypot((best.lat - la) * 111320, (best.lon - ln) * 111320 * Math.cos(la * Math.PI / 180));
+      if(dist < 600) return d;
+      var c2 = Object.assign({}, cdb, { lat: best.lat, lng: best.lon }), ar2 = '(around:' + R + ',' + best.lat + ',' + best.lon + ')';
+      return run('[out:json][timeout:60];(way["golf"]' + ar2 + ';way["natural"="water"]' + ar2 + ';way["natural"="wood"]' + ar2 + ';way["landuse"="forest"]' + ar2 + ';way["leisure"="golf_course"]' + ar2 + ';relation["leisure"="golf_course"]' + ar2 + ';);out tags geom;')
+        .then(function(j3){ var d3 = ymBuild(j3.elements || [], c2); if(d3.holes) { d3.at0 = [best.lat, best.lon]; return d3; } return d; });
+    }).catch(function(){ return d; });
+  });
 }
 // Bygger hålkartorna ur OpenStreetMap-svaret
 function ymBuild(els, cdb) {
@@ -5317,7 +5338,7 @@ function ymBuild(els, cdb) {
     else if(t.natural === 'wood' || t.landuse === 'forest') k = 'wood';
     if(k) feats.push({ t: k, g: g });
   });
-  var base = { v: YM_VER, at: Date.now(), src: 'osm' };
+  var base = { v: YM_VER, at: Date.now(), src: 'osm', chk: 2 };
   if(!holes.length) { base.none = true; return base; }
   // Välj rätt slinga när klubben har flera banor: hålen grupperas efter vilken golfbana de ligger i,
   // och den grupp vars par bäst stämmer med bandatabasen (och som ligger närmast) vinner
@@ -31295,6 +31316,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (637)',
+    items: [
+      { type: 'fixed', text: 'Hålkartor: banor kunde felaktigt få beskedet "Inte inritad i OpenStreetMap" när kartservern var överbelastad och svarade med ett tomt resultat. Nu provas nästa server i stället, och tidigare sparade "saknas"-besked hämtas om.' },
+      { type: 'improved', text: 'Hålkartor: hittas inga hål vid banans koordinat (som ibland pekar på orten eller klubbhuset) letar appen upp golfbanan på namn inom 12 km och ritar hålen därifrån.' }
+    ]
+  },
   {
     date: '11 december 2026 (636)',
     items: [
