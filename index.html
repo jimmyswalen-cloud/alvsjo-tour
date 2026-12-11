@@ -806,6 +806,15 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 .gb-by{font:600 11px -apple-system,'Segoe UI',sans-serif;color:#7A6A4A;text-align:right;display:flex;justify-content:flex-end;align-items:center;gap:6px}
 .gb-del{border:none;background:none;color:#B42318;cursor:pointer;padding:2px}
 .gb-more{border:none;background:none;color:#8A6420;font:700 12px -apple-system,'Segoe UI',sans-serif;cursor:pointer;padding:2px 0}
+/* Release 627: teeval och greenavstånd */
+.ym-tees{display:flex;justify-content:center;gap:6px;margin:6px 0 4px}
+.ym-tees button{display:inline-flex;align-items:center;gap:5px;border:1px solid #CDBB8E;background:rgba(255,253,244,.8);color:#5A4520;border-radius:14px;padding:4px 11px;font:700 12px -apple-system,'Segoe UI',sans-serif;cursor:pointer}
+.ym-tees button i{width:11px;height:11px;border-radius:50%;border:1.5px solid #1E1E1E;display:inline-block}
+.ym-tees button.on{background:#1E2A1C;color:#FFF6D8;border-color:#1E2A1C}
+.ym-gr{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:4px 12px;font:12px -apple-system,'Segoe UI',sans-serif;color:#5A4520;margin-bottom:4px}
+.ym-gr b{font-size:15px;color:#1E2A1C}
+.ym-leg{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:#7A6A4A}.ym-leg i{width:9px;height:9px;border-radius:50%;border:1.2px solid #1E1E1E;display:inline-block;margin-left:4px}
+.ymb-h .ym-tees{margin:4px 0 2px}.ymb-h .ym-tees button{padding:3px 9px;font-size:11px}.ymb-h .ym-gr{margin:0}
 /* Release 622: Yardage book-blocket med hålkarta */
 #gb-sheet.ymbook{display:block;padding:0;background:#16291A;overflow:auto;overscroll-behavior:contain}
 .ymb{position:relative;margin:0 auto}
@@ -5020,6 +5029,7 @@ function gbHoleStripHTML(course, hole, rerender) {
   var l = gbLoad(course, cb), tips = l ? gbTips(course, hole) : [];
   var cE = esc(String(course)).replace(/'/g, '&#39;');
   var write = '<button type="button" class="gb-write" onclick="gbOpenWrite(\'' + cE.replace(/\\/g, '') + '\',' + hole + ')">' + (roomImg('gbIcon') ? '<img class="gb-ico" src="' + roomImg('gbIcon') + '" alt="">' : '<i class="ti ti-notebook"></i>') + ' ' + (tips.length ? 'Skriv tips' : 'Skriv ett tips för hålet') + '</button>';
+  if(ymHasCoords(course)) { try { ymLoad(course); } catch(e) {} } // release 627: hämtas i bakgrunden så kartan är klar direkt
   var mapBtn = ymHasCoords(course) ? '<button type="button" class="gb-map" onclick="ymOpen(\'' + cE + '\',' + hole + ')">' + YM_ICON + ' Hålkarta</button>' : '';
   if(!tips.length) return '<div class="gb-strip empty">' + mapBtn + write + '</div>';
   return '<div class="gb-strip"><div class="gb-h"><span><i class="ti ti-notebook"></i> Yardage book · hål ' + hole + '</span><span>' + mapBtn + write + '</span></div>' +
@@ -5096,7 +5106,7 @@ function gbBookRender() {
     var n = (cdb && cdb.holePars && cdb.holePars.length) || 18;
     var h = head + '<button type="button" class="gb-backlink" onclick="_gbBook={};_gbAll=null;gbBookRender()"><i class="ti ti-chevron-left"></i> Alla banor</button><div class="gb-course">' + esc(course) + '</div>';
     if(!l) { inn.innerHTML = h + '<p class="empty">Bläddrar fram tipsen…</p>'; return; }
-    var hasMap = ymHasCoords(course);
+    var hasMap = ymHasCoords(course); if(hasMap) { try { ymLoad(course); } catch(e) {} }
     if(hasMap) h += '<button type="button" class="btn btn-sm" style="margin:2px 0 8px" onclick="ymOpen(\'' + cE + '\',1)" style="display:inline-flex;align-items:center;gap:6px">' + YM_ICON + ' Bläddra bland hålkartorna</button>';
     for(var i = 1; i <= n; i++) {
       var tips = gbTips(course, i), par = cdb && cdb.holePars ? cdb.holePars[i - 1] : null;
@@ -5213,19 +5223,37 @@ function ymLoad(course, cb, force) {
   var c = _ym[ck];
   if(!force && c && (c.state === 'ok' || c.state === 'none' || c.state === 'loading')) return c;
   if(!force && c && c.state === 'err' && Date.now() - (c.t || 0) < 20000) return c;
-  _ym[ck] = { state: 'loading', t: Date.now() };
+  _ym[ck] = { state: 'loading', t: Date.now(), data: c && c.data && c.data.holes ? c.data : null };
   var done = function(st, data, msg){ _ym[ck] = { state: st, data: data || null, msg: msg || '', t: Date.now() }; if(cb) try { cb(); } catch(e) {} };
   var fresh = function(d){ return d && d.v === YM_VER && (d.holes || (d.none && Date.now() - (d.at || 0) < 30 * 864e5)); };
+  // Release 626: en sparad karta vinner alltid. Misslyckas en ny hämtning från OpenStreetMap
+  // (servern är ofta upptagen) visas den sparade kartan i stället för ett fel, och en lyckad
+  // hämtning som saknar hål skriver aldrig över en sparad karta med hål.
+  var prev = c && c.data && c.data.holes ? c.data : null;
+  var keepOld = function(msg){
+    if(prev) { done('ok', prev); try { showPushToast('Kunde inte hämta om', msg || 'Kartservern är upptagen – den sparade kartan visas.'); } catch(e) {} return true; }
+    return false;
+  };
   var fetchOsm = function(){
     var cdb = ymCourse(course);
-    if(!cdb || cdb.lat == null || cdb.lng == null) { done('none', null, 'Banan saknar koordinater i bandatabasen.'); return; }
+    if(!cdb || cdb.lat == null || cdb.lng == null) { if(!keepOld('Banan saknar koordinater.')) done('none', null, 'Banan saknar koordinater i bandatabasen.'); return; }
     ymFetchOsm(cdb).then(function(d){
+      if(!d.holes && prev) { keepOld('OpenStreetMap gav inga hål – den sparade kartan behålls.'); return; }
       ymLocalSet(ck, d);
       YM_COL.doc(ymDocId(ck)).set(Object.assign({ ck: ck, course: String(course) }, d)).catch(function(e){ console.warn('holemaps save', e); });
       done(d.holes ? 'ok' : 'none', d, d.holes ? '' : 'Banan finns inte inritad hål för hål i OpenStreetMap ännu.');
-    }).catch(function(e){ console.warn('holemaps osm', e); done('err', null, 'Kartservern svarar inte just nu. Försök igen om en stund.'); });
+      if(force && d.holes) { try { showPushToast('Hålkartorna uppdaterade', String(course)); } catch(e) {} }
+    }).catch(function(e){
+      console.warn('holemaps osm', e);
+      if(keepOld()) return;
+      // Ingen karta i minnet – prova den sparade i databasen och telefonen innan felet visas
+      YM_COL.doc(ymDocId(ck)).get().then(function(s){ var d = s.exists ? s.data() : null; if(d && d.holes) { prev = d; keepOld(); } else { var l = ymLocalGet(ck); if(l && l.holes) { prev = l; keepOld(); } else done('err', null, 'Kartservern svarar inte just nu. Försök igen om en stund.'); } })
+        .catch(function(){ var l = ymLocalGet(ck); if(l && l.holes) { prev = l; keepOld(); } else done('err', null, 'Kartservern svarar inte just nu. Försök igen om en stund.'); });
+    });
   };
-  if(force) { fetchOsm(); return _ym[ck]; }
+  if(force) {
+    fetchOsm(); return _ym[ck];
+  }
   YM_COL.doc(ymDocId(ck)).get().then(function(s){
     var d = s.exists ? s.data() : null;
     if(fresh(d)) { done(d.holes ? 'ok' : 'none', d, d.holes ? '' : 'Banan finns inte inritad hål för hål i OpenStreetMap ännu.'); return; }
@@ -5345,6 +5373,38 @@ function ymClip(poly, x0, x1, y0, y1) {
   return out;
 }
 // Ritar ett hål som SVG i yardage book-stil
+// Release 627: teer och greenavstånd. OpenStreetMap anger sällan teefärg, så teerna längs hålets linje
+// sorteras bakifrån: bakersta = vit, mittersta = gul, främsta = röd (en enda tee gäller alla tre).
+var YM_TEES = { vit: { n: 'Vit', c: '#FFFFFF' }, gul: { n: 'Gul', c: '#F2C230' }, rod: { n: 'Röd', c: '#D7262E' } };
+function ymTee() { try { var t = localStorage.getItem('ymTee'); return YM_TEES[t] ? t : 'gul'; } catch(e) { return 'gul'; } }
+function ymSetTee(t) { try { localStorage.setItem('ymTee', t); } catch(e) {} ymRender(); }
+function ymGeo(h, tee) {
+  var pts = function(s){ return String(s || '').split(' ').filter(Boolean).map(function(x){ var a = x.split(','); return [+a[0], +a[1]]; }); };
+  var L = pts(h.l); if(L.length < 2) return null;
+  var cum = [0], tot = 0; for(var i = 1; i < L.length; i++) { tot += Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]); cum.push(tot); }
+  var proj = function(p){ var best = { d: 1e9, a: 0 }; for(var i = 1; i < L.length; i++) { var A = L[i - 1], B = L[i], dx = B[0] - A[0], dy = B[1] - A[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / l2)), q = [A[0] + t * dx, A[1] + t * dy], d = Math.hypot(q[0] - p[0], q[1] - p[1]); if(d < best.d) best = { d: d, a: cum[i - 1] + t * Math.sqrt(l2) }; } return best; };
+  var F = h.f || [], ts = [];
+  F.forEach(function(f){ if(f.t !== 'tee') return; var g = pts(f.g); if(!g.length) return; var c = [0, 0]; g.forEach(function(p){ c[0] += p[0]; c[1] += p[1]; }); c = [c[0] / g.length, c[1] / g.length]; var pr = proj(c); if(pr.d < 60 && pr.a < tot * .6) ts.push({ c: c, a: pr.a }); });
+  ts.sort(function(x, y){ return x.a - y.a; });
+  var tees = []; ts.forEach(function(t){ if(!tees.length || t.a - tees[tees.length - 1].a > 6) tees.push(t); });
+  if(!tees.length) tees = [{ c: L[0], a: 0 }];
+  var n = tees.length, idx = { vit: 0, gul: n >= 3 ? Math.round((n - 1) / 2) : 0, rod: n - 1 }, sel = tees[idx[tee || 'gul']];
+  var end = L[L.length - 1], mid = tot - sel.a;
+  // Greenens fram- och bakkant längs sista delen av linjen
+  var A = L[L.length - 2], dl = Math.hypot(end[0] - A[0], end[1] - A[1]) || 1, ux = (end[0] - A[0]) / dl, uy = (end[1] - A[1]) / dl, front = null, back = null;
+  F.forEach(function(f){ if(f.t !== 'green' || !f.o) return; pts(f.g).forEach(function(p){ var o = (p[0] - end[0]) * ux + (p[1] - end[1]) * uy; front = front == null ? o : Math.min(front, o); back = back == null ? o : Math.max(back, o); }); });
+  if(front == null) { front = -12; back = 12; }
+  return { L: L, cum: cum, tot: tot, tees: tees, idx: idx, sel: sel, len: Math.round(mid), front: Math.round(mid + front), mid: Math.round(mid), back: Math.round(mid + back), n: n };
+}
+function ymTeeBar() {
+  var t = ymTee();
+  return '<div class="ym-tees">' + ['vit', 'gul', 'rod'].map(function(k){ return '<button type="button" class="' + (k === t ? 'on' : '') + '" onclick="ymSetTee(\'' + k + '\')"><i style="background:' + YM_TEES[k].c + '"></i>' + YM_TEES[k].n + '</button>'; }).join('') + '</div>';
+}
+function ymGreenLine(G) {
+  if(!G) return '';
+  return '<div class="ym-gr"><span><b>' + G.front + '</b> fram</span><span><b>' + G.mid + '</b> mitt</span><span><b>' + G.back + '</b> bak</span>' +
+    '<span class="ym-leg"><i style="background:#fff"></i>200 <i style="background:#F2C230"></i>150 <i style="background:#D7262E"></i>100</span></div>';
+}
 function ymSVG(h, w, par, opt) {
   opt = opt || {}; var HZ = !!opt.horiz;
   var pts = function(s){ return String(s || '').split(' ').filter(Boolean).map(function(x){ var a = x.split(','); return [+a[0], +a[1]]; }); };
@@ -5393,24 +5453,36 @@ function ymSVG(h, w, par, opt) {
     var nWW = F.filter(function(f){ return (f.t === 'wood' || f.t === 'water') && pts(f.g).length >= 2; }).length;
     if(left.length > 2) o.splice(nWW, 0, '<path d="' + sm(left.concat(right.reverse()), true) + '" fill="url(#ymfw)" opacity=".8" stroke="#3E7A36" stroke-width="' + px(1.4) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>');
   }
-  // Spellinjen
-  o.push('<path d="' + sm(L, false) + '" fill="none" stroke="#FFFDF4" stroke-width="' + px(3.2) + '" opacity=".75"/><path d="' + sm(L, false) + '" fill="none" stroke="#1E1E1E" stroke-width="' + px(1.6) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>');
-  var g0 = T(L[L.length - 1]), t0 = T(L[0]);
+  var G = ymGeo(h, opt.tee || ymTee()), sel = G.sel;
+  // Halvcirklar från vald tee var 50:e meter – visar avståndet till bunkrar, vatten och fairway
+  var gEnd = L[L.length - 1], dvx = gEnd[0] - sel.c[0], dvy = gEnd[1] - sel.c[1], dl0 = Math.hypot(dvx, dvy) || 1, ang0 = Math.atan2(dvy / dl0, dvx / dl0);
+  for(var R = 100; R <= G.mid - 35; R += 50) {
+    var ap = []; for(var dg = -62; dg <= 62; dg += 4) { var an = ang0 + dg * Math.PI / 180; ap.push(T([sel.c[0] + R * Math.cos(an), sel.c[1] + R * Math.sin(an)])); }
+    o.push('<path d="M' + ap.map(function(q){ return f1(q[0]) + ',' + f1(q[1]); }).join(' L') + '" fill="none" stroke="#7A5A22" stroke-width="' + px(1.1) + '" stroke-dasharray="' + px(2) + ' ' + px(3) + '" opacity=".75"/>');
+    // siffran sitter på bågen strax till höger om spellinjen (eller vänster om det inte får plats)
+    var pick = function(dg){ var an = ang0 + dg * Math.PI / 180; return T([sel.c[0] + R * Math.cos(an), sel.c[1] + R * Math.sin(an)]); };
+    var inside = function(q){ return q[0] > 20 * k && q[0] < VW - 20 * k && q[1] > 10 * k && q[1] < VH - 10 * k; }, lp = null;
+    for(var dd = 14; dd <= 62 && !lp; dd += 4) { var c1 = pick(-dd), c2 = pick(dd); if(inside(c1)) lp = c1; else if(inside(c2)) lp = c2; }
+    if(!lp) continue;
+    o.push('<rect x="' + f1(lp[0] - 15 * k) + '" y="' + f1(lp[1] - 8 * k) + '" width="' + px(30) + '" height="' + px(16) + '" rx="' + px(8) + '" fill="#FFF8E6" stroke="#B89A5E" stroke-width="' + px(.8) + '" opacity=".95"/>' +
+      '<text x="' + f1(lp[0]) + '" y="' + f1(lp[1] + 4 * k) + '" text-anchor="middle" font-size="' + px(11) + '" font-weight="800" font-family="-apple-system,Segoe UI,Arial,sans-serif" fill="#6B4A12">' + R + '</text>');
+  }
+  // Spellinjen från vald tee
+  var LP = [sel.c]; for(var li = 1; li < L.length; li++) if(G.cum[li] > sel.a + 2) LP.push(L[li]);
+  o.push('<path d="' + sm(LP, false) + '" fill="none" stroke="#FFFDF4" stroke-width="' + px(3.2) + '" opacity=".75"/><path d="' + sm(LP, false) + '" fill="none" stroke="#1E1E1E" stroke-width="' + px(1.6) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>');
+  var g0 = T(L[L.length - 1]);
   if(!hasGr) o.push('<ellipse cx="' + f1(g0[0]) + '" cy="' + f1(g0[1]) + '" rx="15" ry="13" fill="#6DB35A" opacity=".85" stroke="#2F6A28" stroke-width="' + px(1.6) + '" stroke-dasharray="' + px(4) + ' ' + px(3) + '"/>');
-  // Avstånd kvar till green – stora etiketter som syns i telefonen
-  var lab = function(p, txt, sideHint){
-    var q = T(p), fs = 15 * k, bw = (txt.length * 9.4 + 14) * k, bh = 22 * k, side = q[0] + bw + 14 * k > VW ? -1 : (sideHint || 1);
-    var bx = side > 0 ? q[0] + 10 * k : q[0] - 10 * k - bw, by = q[1] - bh / 2;
-    if(HZ) { bx = Math.max(2 * k, Math.min(VW - bw - 2 * k, q[0] - bw / 2)); by = q[1] - bh - 10 * k; if(by < 2 * k) by = q[1] + 10 * k; }
-    return '<circle cx="' + f1(q[0]) + '" cy="' + f1(q[1]) + '" r="' + px(6) + '" fill="#FFFDF4" stroke="#1E1E1E" stroke-width="' + px(2) + '"/>' +
-      '<rect x="' + f1(bx) + '" y="' + f1(by) + '" width="' + f1(bw) + '" height="' + f1(bh) + '" rx="' + px(11) + '" fill="#1E2A1C" opacity=".88"/>' +
-      '<text x="' + f1(bx + bw / 2) + '" y="' + f1(by + bh / 2 + fs * .36) + '" text-anchor="middle" font-size="' + f1(fs) + '" font-weight="800" font-family="-apple-system,Segoe UI,Arial,sans-serif" fill="#FFF6D8">' + txt + '</text>';
-  };
-  [200, 150, 100].forEach(function(m){ if(tot > m + 45) o.push(lab(at(tot - m), m + ' m')); });
-  // Tee och flagga
-  o.push('<circle cx="' + f1(t0[0]) + '" cy="' + f1(t0[1]) + '" r="' + px(7) + '" fill="#FFFDF4" stroke="#1E1E1E" stroke-width="' + px(2.2) + '"/><circle cx="' + f1(t0[0]) + '" cy="' + f1(t0[1]) + '" r="' + px(3) + '" fill="#1E1E1E"/>');
+  // Avståndsmarkeringar till mitten av green, som på banan: vit 200, gul 150, röd 100
+  [[200, '#FFFFFF'], [150, '#F2C230'], [100, '#D7262E']].forEach(function(m){
+    if(G.mid > m[0] + 20) { var q = T(at(tot - m[0])); o.push('<circle cx="' + f1(q[0]) + '" cy="' + f1(q[1]) + '" r="' + px(7.5) + '" fill="' + m[1] + '" stroke="#1E1E1E" stroke-width="' + px(2) + '"/>'); }
+  });
+  // Teerna: färgade prickar, vald tee störst med ring
+  var tcol = function(i){ var c = []; ['vit', 'gul', 'rod'].forEach(function(k){ if(G.idx[k] === i) c.push(YM_TEES[k].c); }); return c; };
+  G.tees.forEach(function(t, i){ var q = T(t.c), cs = tcol(i), isSel = t === sel; if(!cs.length) cs = ['#9A9A9A'];
+    o.push('<circle cx="' + f1(q[0]) + '" cy="' + f1(q[1]) + '" r="' + px(isSel ? 9 : 5.5) + '" fill="' + cs[0] + '" stroke="#1E1E1E" stroke-width="' + px(isSel ? 2.4 : 1.4) + '"/>' + (isSel ? '<circle cx="' + f1(q[0]) + '" cy="' + f1(q[1]) + '" r="' + px(13) + '" fill="none" stroke="#1E1E1E" stroke-width="' + px(1.2) + '" opacity=".6"/>' : ''));
+  });
+  // Flagga
   o.push('<line x1="' + f1(g0[0]) + '" y1="' + f1(g0[1]) + '" x2="' + f1(g0[0]) + '" y2="' + f1(g0[1] - 30 * k) + '" stroke="#1E1E1E" stroke-width="' + px(2.2) + '"/><path d="M' + f1(g0[0]) + ',' + f1(g0[1] - 30 * k) + ' l' + px(16) + ',' + px(5.5) + ' l-' + px(16) + ',' + px(5.5) + 'z" fill="#C8102E"/>');
-  o.push(lab(L[0], HZ ? 'Tee' : 'Tee · ' + Math.round(tot) + ' m', 1));
   // Skalstock
   var sx = 10 * k, sy = VH - 12 * k, sl = 50;
   o.push('<g stroke="#4A3B22" stroke-width="' + px(1.6) + '"><line x1="' + f1(sx) + '" y1="' + f1(sy) + '" x2="' + f1(sx + sl) + '" y2="' + f1(sy) + '"/><line x1="' + f1(sx) + '" y1="' + f1(sy - 5 * k) + '" x2="' + f1(sx) + '" y2="' + f1(sy + 5 * k) + '"/><line x1="' + f1(sx + sl) + '" y1="' + f1(sy - 5 * k) + '" x2="' + f1(sx + sl) + '" y2="' + f1(sy + 5 * k) + '"/></g><text x="' + f1(sx + sl / 2) + '" y="' + f1(sy - 8 * k) + '" text-anchor="middle" font-size="' + px(12) + '" font-weight="700" font-family="Georgia,serif" fill="#4A3B22">50 m</text>');
@@ -5435,13 +5507,13 @@ function ymBookHTML(course, hole, n, st, hd, par, len, cE) {
   var g = YMB_GEO, vw = window.innerWidth || 390, vh = window.innerHeight || 800;
   var IW = Math.min(vw, vh * g.ar), IH = IW / g.ar, ox = (vw - IW) / 2, oy = Math.max(0, (vh - IH) / 2);
   var X = function(f){ return ox + f * IW; }, Y = function(f){ return oy + f * IH; };
-  var tp = g.top, bp = g.bot, pw = X(tp.r) - X(tp.l), ph = Y(tp.b) - Y(tp.t), hdH = Math.max(34, ph * .13);
+  var tp = g.top, bp = g.bot, pw = X(tp.r) - X(tp.l), ph = Y(tp.b) - Y(tp.t), G = hd ? ymGeo(hd, ymTee()) : null, hdH = Math.max(34, ph * .13) + (G ? 56 : 0);
   var mapW = pw - 16, mapH = ph - 12 - hdH, map;
   // Stående karta i sidans fulla bredd (läsbar skala) – skrollas inom sidan och börjar vid green
   if(hd) map = '<div class="ymb-map" id="ymb-map">' + ymSVG(hd, mapW, par) + '</div><span class="ymb-hint"><i class="ti ti-arrow-down"></i> Mot tee</span><button type="button" class="ymb-zoom" onclick="_ymBig=true;ymRender()"><i class="ti ti-arrows-maximize"></i> Förstora</button>';
   else if(st.state === 'loading') map = '<div class="ym-msg"><i class="ti ti-map-2"></i> Ritar upp banan från OpenStreetMap…<small>Första gången tar det en stund – sedan går det fort för alla.</small></div>';
   else if(st.state === 'ok') map = '<div class="ym-msg"><i class="ti ti-map-off"></i> Hål ' + hole + ' finns inte inritat i OpenStreetMap.</div>';
-  else map = '<div class="ym-msg"><i class="ti ti-map-off"></i> ' + esc(st.msg || 'Ingen hålkarta för banan.') + (st.state === 'err' ? '<button type="button" class="btn btn-sm" onclick="ymLoad(\'' + cE + '\',ymRender,true);ymRender()">Försök igen</button>' : '') + '</div>';
+  else map = '<div class="ym-msg"><i class="ti ti-map-off"></i> ' + esc(st.msg || 'Ingen hålkarta för banan.') + (st.state === 'err' ? '<button type="button" class="btn btn-sm" onclick="delete _ym[gbKey(\'' + cE + '\')];ymLoad(\'' + cE + '\',ymRender);ymRender()">Försök igen</button>' : '') + '</div>';
   var L = g.step * IH, fs = Math.max(13, Math.min(18, Math.round(L * .6))), first = Y(g.first), btop = first - L + 1;
   var tips = gbTips(course, hole), padL = X(g.margin) - X(bp.l) + 8;
   var nav = function(d){ var h2 = ((hole - 1 + d + n) % n) + 1; return '<button type="button" class="ym-nav" onclick="_ymCtx.hole=' + h2 + ';ymRender()"><i class="ti ti-chevron-' + (d < 0 ? 'left' : 'right') + '"></i> Hål ' + h2 + '</button>'; };
@@ -5449,7 +5521,7 @@ function ymBookHTML(course, hole, n, st, hd, par, len, cE) {
     '<div class="ymb-img" style="left:' + ox + 'px;top:' + oy + 'px;width:' + IW + 'px;height:' + IH + 'px;background-image:url(&quot;' + roomImg('ymBook') + '&quot;)"></div>' +
     '<button type="button" class="ymb-x" onclick="gbClose()" aria-label="Stäng" style="top:' + Math.max(8, Y(.02)) + 'px;right:' + Math.max(8, vw - X(.97)) + 'px"><i class="ti ti-x"></i></button>' +
     '<div class="ymb-top" style="left:' + (X(tp.l) + 8) + 'px;top:' + (Y(tp.t) + 6) + 'px;width:' + (pw - 16) + 'px;height:' + (ph - 12) + 'px">' +
-      '<div class="ymb-h" style="height:' + hdH + 'px"><b style="font-size:' + Math.max(15, Math.min(21, Math.round(pw / 17))) + 'px">Hål ' + hole + (par ? ' · Par ' + par : '') + ' · ' + (len || (hd ? hd.len : '–')) + ' m</b><small>' + esc(course) + ' · kartdata © OpenStreetMap' + (isAdmin() && st.state !== 'loading' ? ' · <a href="#" onclick="ymLoad(\'' + cE + '\',ymRender,true);ymRender();return false">Hämta om</a>' : '') + '</small></div>' +
+      '<div class="ymb-h" style="height:' + hdH + 'px"><b style="font-size:' + Math.max(15, Math.min(21, Math.round(pw / 17))) + 'px">Hål ' + hole + (par ? ' · Par ' + par : '') + ' · ' + (G ? G.len : (len || '–')) + ' m</b><small>' + esc(course) + ' · kartdata © OpenStreetMap' + (isAdmin() && st.state !== 'loading' ? ' · <a href="#" onclick="if(confirm(\'Hämta om hålkartorna för banan från OpenStreetMap? Den sparade kartan finns kvar om det inte går.\')){ymLoad(\'' + cE + '\',ymRender,true);ymRender();}return false">Hämta om</a>' : '') + '</small>' + (G ? ymTeeBar() + ymGreenLine(G) : '') + '</div>' +
       '<div class="ymb-mapbox" style="height:' + mapH + 'px">' + map + '</div>' +
       '</div>' +
     '<div class="ymb-bot" style="left:' + X(bp.l) + 'px;top:' + btop + 'px;width:' + (X(bp.r) - X(bp.l)) + 'px;height:' + (Y(bp.b) - btop) + 'px;padding-left:' + padL + 'px;--L:' + L.toFixed(2) + 'px;--fs:' + fs + 'px">' +
@@ -5468,22 +5540,23 @@ function ymRender() {
     if(!ob) { ob = document.createElement('div'); ob.id = 'gb-sheet'; document.body.appendChild(ob); ob.addEventListener('click', function(e){ if(e.target === ob) gbClose(); }); }
     ob.className = 'open ymbook'; ob.innerHTML = ymBookHTML(course, hole, n, st, hd, par, len, cE); return;
   }
-  var W = Math.min((window.innerWidth || 390) - 24, 480) - 32;
+  var W = Math.min((window.innerWidth || 390) - 24, 480) - 32, G = hd ? ymGeo(hd, ymTee()) : null;
   var map;
   if(hd) map = ymSVG(hd, W, par);
   else if(st.state === 'loading') map = '<div class="ym-msg"><i class="ti ti-map-2"></i> Ritar upp banan från OpenStreetMap…<small>Första gången tar det en stund – sedan går det fort för alla.</small></div>';
   else if(st.state === 'ok') map = '<div class="ym-msg"><i class="ti ti-map-off"></i> Hål ' + hole + ' finns inte inritat i OpenStreetMap.</div>';
-  else map = '<div class="ym-msg"><i class="ti ti-map-off"></i> ' + esc(st.msg || 'Ingen hålkarta för banan.') + (st.state === 'err' ? '<button type="button" class="btn btn-sm" onclick="ymLoad(\'' + cE + '\',ymRender,true);ymRender()">Försök igen</button>' : '') + '</div>';
+  else map = '<div class="ym-msg"><i class="ti ti-map-off"></i> ' + esc(st.msg || 'Ingen hålkarta för banan.') + (st.state === 'err' ? '<button type="button" class="btn btn-sm" onclick="delete _ym[gbKey(\'' + cE + '\')];ymLoad(\'' + cE + '\',ymRender);ymRender()">Försök igen</button>' : '') + '</div>';
   var tips = gbTips(course, hole);
   var nav = function(d){ var h2 = ((hole - 1 + d + n) % n) + 1; return '<button type="button" class="ym-nav" onclick="_ymCtx.hole=' + h2 + ';ymRender();var c=document.querySelector(\'#gb-sheet .gb-card\');if(c)c.scrollTop=0"><i class="ti ti-chevron-' + (d < 0 ? 'left' : 'right') + '"></i> ' + (d < 0 ? '' : '') + 'Hål ' + h2 + '</button>'; };
   var html = '<div class="ym-page">' +
     '<div class="gb-card-h">' + (roomImg('ymBook') ? '<button type="button" class="ym-back" onclick="_ymBig=false;ymRender()"><i class="ti ti-chevron-left"></i> Blocket</button>' : '<span><i class="ti ti-notebook"></i> Yardage book</span>') + '<button type="button" onclick="gbClose()" aria-label="Stäng"><i class="ti ti-x"></i></button></div>' +
-    '<h3 class="ym-t">Hål ' + hole + (par ? ' · Par ' + par : '') + ' · ' + (len || (hd ? hd.len : '–')) + ' m</h3><div class="ym-s">' + esc(course) + '</div>' +
+    '<h3 class="ym-t">Hål ' + hole + (par ? ' · Par ' + par : '') + ' · ' + (G ? G.len : (len || '–')) + ' m</h3><div class="ym-s">' + esc(course) + '</div>' +
+    ymTeeBar() + ymGreenLine(G) +
     '<div class="ym-map">' + map + '</div>' +
     '<div class="ym-tips"><b>Gängets tips</b>' + (tips.length ? tips.map(gbTipHTML).join('') : '<p class="empty">Inga tips för hålet ännu.</p>') + '</div>' +
     '<div class="ym-foot">' + nav(-1) + '<button type="button" class="btn btn-primary btn-sm" onclick="gbOpenWrite(\'' + cE + '\',' + hole + ')"><i class="ti ti-pencil"></i> Skriv tips</button>' + nav(1) + '</div>' +
     '<div class="ym-att">' + (len && hd ? 'Längd från scorekortet · ' : '') + 'Kartdata © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragsgivare' +
-      (isAdmin() && st.state !== 'loading' ? ' · <a href="#" onclick="ymLoad(\'' + cE + '\',ymRender,true);ymRender();return false">Hämta om</a>' : '') + '</div></div>';
+      (isAdmin() && st.state !== 'loading' ? ' · <a href="#" onclick="if(confirm(\'Hämta om hålkartorna för banan från OpenStreetMap? Den sparade kartan finns kvar om det inte går.\')){ymLoad(\'' + cE + '\',ymRender,true);ymRender();}return false">Hämta om</a>' : '') + '</div></div>';
   var o = document.getElementById('gb-sheet');
   if(!o) { o = document.createElement('div'); o.id = 'gb-sheet'; document.body.appendChild(o); o.addEventListener('click', function(e){ if(e.target === o) gbClose(); }); }
   o.className = 'open ym'; o.innerHTML = '<div class="gb-card">' + html + '</div>';
@@ -31019,6 +31092,19 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (627)',
+    items: [
+      { type: 'new', text: 'Hålkartor: välj tee med knapparna Vit, Gul och Röd – längden, spellinjen och avstånden räknas från den teen, och greenens avstånd fram, mitt och bak visas överst. Halvcirklar från teen var 50:e meter visar hur långt det är till bunkrar, vatten och fairway. Teefärgen saknas oftast i OpenStreetMap, så den bakersta teen räknas som vit, den mittersta som gul och den främsta som röd.' },
+      { type: 'improved', text: 'Hålkartor: avståndsmarkeringarna till mitten av green visas som på banan – vit prick 200 m, gul 150 m och röd 100 m – i stället för etiketter. Banans kartor hämtas i bakgrunden så snart hålet visas under ronden, så kartan är klar när du trycker.' }
+    ]
+  },
+  {
+    date: '11 december 2026 (626)',
+    items: [
+      { type: 'fixed', text: 'Hålkartor: "Försök igen" och "Hämta om" gick direkt till OpenStreetMap och visade "Kartservern svarar inte" när servern var upptagen – trots att banans karta redan fanns sparad. Nu visas alltid den sparade kartan om en ny hämtning misslyckas (med ett meddelande om det), och en ny hämtning utan hål skriver aldrig över en sparad karta. Hämta om frågar först.' }
+    ]
+  },
   {
     date: '11 december 2026 (625)',
     items: [
