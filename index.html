@@ -796,11 +796,11 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 .gb-more{border:none;background:none;color:#8A6420;font:700 12px -apple-system,'Segoe UI',sans-serif;cursor:pointer;padding:2px 0}
 /* Release 620: hålkartor i Yardage book */
 #gb-sheet.ym{align-items:center}
-#gb-sheet.ym .gb-card{max-width:480px;max-height:92vh;padding:14px 16px 12px;border-radius:6px;background:repeating-linear-gradient(0deg,transparent 0 23px,rgba(120,150,190,.14) 23px 24px),radial-gradient(ellipse at 30% 15%,#FBF4E0,#F1E3C2);box-shadow:0 0 0 5px #6B3F22,0 0 0 7px #3E220F,0 14px 34px rgba(0,0,0,.6)}
+#gb-sheet.ym .gb-card{max-width:480px;max-height:92vh;overscroll-behavior:contain;padding:14px 16px 12px;border-radius:6px;background:repeating-linear-gradient(0deg,transparent 0 23px,rgba(120,150,190,.14) 23px 24px),radial-gradient(ellipse at 30% 15%,#FBF4E0,#F1E3C2);box-shadow:0 0 0 5px #6B3F22,0 0 0 7px #3E220F,0 14px 34px rgba(0,0,0,.6)}
 .ym-t{margin:6px 0 0;font:700 19px Georgia,'Times New Roman',serif;color:#2A1B08;text-align:center;letter-spacing:.02em}
 .ym-s{font:italic 12px Georgia,serif;color:#6B5A3E;text-align:center;margin-bottom:6px}
 .ym-map{display:flex;justify-content:center}
-.ym-svg{width:100%;height:auto;max-height:62vh;display:block}
+.ym-map{flex-direction:column;align-items:stretch}.ym-svg{width:100%;height:auto;display:block}.ym-est{font:italic 11px Georgia,serif;color:#7A6A4A;text-align:center;margin-top:4px}
 .ym-msg{padding:26px 12px;text-align:center;font:600 13px -apple-system,'Segoe UI',sans-serif;color:#6B5A3E;display:flex;flex-direction:column;align-items:center;gap:8px}
 .ym-msg i{font-size:26px;color:#8A6420}.ym-msg small{font-weight:400;font-size:11.5px;color:#8A7A5E}
 .ym-tips{margin-top:8px;padding-top:6px;border-top:1px dashed #B9A887}
@@ -5296,42 +5296,74 @@ function ymClip(poly, x0, x1, y0, y1) {
   return out;
 }
 // Ritar ett hål som SVG i yardage book-stil
-function ymSVG(h, w) {
+function ymSVG(h, w, par) {
   var pts = function(s){ return String(s || '').split(' ').filter(Boolean).map(function(x){ var a = x.split(','); return [+a[0], +a[1]]; }); };
-  var xr = h.xr || 100, y0 = h.y0 != null ? h.y0 : -40, y1 = h.y1 || (h.len + 70), VW = 2 * xr, VH = y1 - y0;
+  var L = pts(h.l); if(L.length < 2) return '';
+  var tot = 0, seg = []; for(var i = 1; i < L.length; i++) { var d = Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]); seg.push(d); tot += d; }
+  // Release 621: tätt utsnitt runt spellinjen (inte den sparade bredden), max 3:1 på höjden – kartan fyller kortets bredd
+  var mx = L.reduce(function(m, p){ return Math.max(m, Math.abs(p[0])); }, 0);
+  var xr = Math.max(62, mx + 48), y0 = -28, y1 = L[L.length - 1][1] + 42;
+  if((y1 - y0) / (2 * xr) > 3) xr = (y1 - y0) / 6;
+  var VW = 2 * xr, VH = y1 - y0;
   var T = function(p){ return [(p[0] + xr), (y1 - p[1])]; };
-  var sm = function(g, close){
-    var P = g.map(T); if(!close || P.length < 4) return 'M' + P.map(function(p){ return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' L');
+  var f1 = function(v){ return v.toFixed(1); };
+  var sm = function(P, close){
+    P = P.map(T); if(!close || P.length < 4) return 'M' + P.map(function(p){ return f1(p[0]) + ',' + f1(p[1]); }).join(' L');
     var n = P.length, M = P.map(function(p, i){ var q = P[(i + 1) % n]; return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; });
-    var s = 'M' + M[n - 1][0].toFixed(1) + ',' + M[n - 1][1].toFixed(1);
-    for(var i = 0; i < n; i++) s += ' Q' + P[i][0].toFixed(1) + ',' + P[i][1].toFixed(1) + ' ' + M[i][0].toFixed(1) + ',' + M[i][1].toFixed(1);
+    var s = 'M' + f1(M[n - 1][0]) + ',' + f1(M[n - 1][1]);
+    for(var i = 0; i < n; i++) s += ' Q' + f1(P[i][0]) + ',' + f1(P[i][1]) + ' ' + f1(M[i][0]) + ',' + f1(M[i][1]);
     return s + 'Z';
   };
-  var k = VW / (w || 300), sw = function(v){ return (v * k).toFixed(2); };
-  var o = [];
-  (h.f || []).forEach(function(f){
-    var g = pts(f.g); if(g.length < 2) return; var op = f.o ? 1 : .4;
-    if(f.t === 'wood') o.push('<path d="' + sm(g, true) + '" fill="#6F8A5A" opacity=".45"/>');
-    else if(f.t === 'water') o.push('<path d="' + sm(g, true) + '" fill="#A9CBE0" stroke="#6E9CB8" stroke-width="' + sw(.9) + '"/>');
-    else if(f.t === 'fairway') o.push('<path d="' + sm(g, true) + '" fill="url(#ymfw)" stroke="#5E8A52" stroke-width="' + sw(.8) + '" opacity="' + op + '"/>');
-    else if(f.t === 'green') o.push('<path d="' + sm(g, true) + '" fill="#8DC27A" stroke="#4F7F44" stroke-width="' + sw(1) + '" opacity="' + op + '"/>');
-    else if(f.t === 'bunker') o.push('<path d="' + sm(g, true) + '" fill="#EADBB4" stroke="#B89F68" stroke-width="' + sw(.8) + '" opacity="' + op + '"/>');
-    else if(f.t === 'tee') o.push('<path d="' + sm(g, g.length > 3) + '" fill="#9CC98A" stroke="#4F7F44" stroke-width="' + sw(.8) + '" opacity="' + op + '"/>');
-    else if(f.t === 'path') o.push('<path d="' + sm(g, false) + '" fill="none" stroke="#B9A887" stroke-width="' + sw(1.2) + '" stroke-dasharray="' + sw(2) + ' ' + sw(2) + '" opacity=".7"/>');
-  });
-  var L = pts(h.l);
-  o.push('<path d="' + sm(L, false) + '" fill="none" stroke="#2B2B2B" stroke-width="' + sw(1.1) + '" stroke-dasharray="' + sw(3) + ' ' + sw(3) + '" opacity=".75"/>');
-  var tot = 0, seg = []; for(var i = 1; i < L.length; i++) { var d = Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]); seg.push(d); tot += d; }
+  var k = VW / (w || 330), px = function(v){ return (v * k).toFixed(2); }; // px → meter i kartan
   var at = function(dist){ var acc = 0; for(var i = 0; i < seg.length; i++) { if(acc + seg[i] >= dist) { var t = (dist - acc) / seg[i]; return [L[i][0] + t * (L[i + 1][0] - L[i][0]), L[i][1] + t * (L[i + 1][1] - L[i][1])]; } acc += seg[i]; } return L[L.length - 1]; };
-  [100, 150, 200].forEach(function(m){ if(tot > m + 40) { var p = T(at(tot - m)); o.push('<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="' + sw(2.6) + '" fill="#FFF8E6" stroke="#2B2B2B" stroke-width="' + sw(.9) + '"/><text x="' + (p[0] + 6 * k).toFixed(1) + '" y="' + (p[1] + 3.5 * k).toFixed(1) + '" font-size="' + sw(10) + '" font-weight="700" font-family="Georgia,serif" fill="#2B2B2B">' + m + '</text>'); } });
-  var t0 = T(L[0]), g0 = T(L[L.length - 1]);
-  // Saknas green i OpenStreetMap ritas en ungefärlig green vid flaggan (streckad kant = uppskattad)
-  if(!(h.f || []).some(function(f){ return f.t === 'green' && f.o; })) o.push('<ellipse cx="' + g0[0].toFixed(1) + '" cy="' + g0[1].toFixed(1) + '" rx="14" ry="12" fill="#8DC27A" opacity=".75" stroke="#4F7F44" stroke-width="' + sw(.9) + '" stroke-dasharray="' + sw(2.5) + ' ' + sw(2) + '"/>');
-  o.push('<circle cx="' + t0[0].toFixed(1) + '" cy="' + t0[1].toFixed(1) + '" r="' + sw(3) + '" fill="#1d1d1d"/>');
-  o.push('<line x1="' + g0[0].toFixed(1) + '" y1="' + g0[1].toFixed(1) + '" x2="' + g0[0].toFixed(1) + '" y2="' + (g0[1] - 20 * k).toFixed(1) + '" stroke="#2B2B2B" stroke-width="' + sw(1.2) + '"/><path d="M' + g0[0].toFixed(1) + ',' + (g0[1] - 20 * k).toFixed(1) + ' l' + sw(11) + ',' + sw(3.5) + ' l-' + sw(11) + ',' + sw(3.5) + 'z" fill="#C8102E"/>');
-  var sx = 12 * k, sy = VH - 12 * k;
-  o.push('<g stroke="#5a4a32" stroke-width="' + sw(1) + '"><line x1="' + sx + '" y1="' + sy + '" x2="' + (sx + 50) + '" y2="' + sy + '"/><line x1="' + sx + '" y1="' + (sy - 3 * k) + '" x2="' + sx + '" y2="' + (sy + 3 * k) + '"/><line x1="' + (sx + 50) + '" y1="' + (sy - 3 * k) + '" x2="' + (sx + 50) + '" y2="' + (sy + 3 * k) + '"/></g><text x="' + (sx + 25) + '" y="' + (sy - 5 * k) + '" text-anchor="middle" font-size="' + sw(9) + '" font-family="Georgia,serif" fill="#5a4a32">50 m</text>');
-  return '<svg class="ym-svg" viewBox="0 0 ' + VW.toFixed(0) + ' ' + VH.toFixed(0) + '" preserveAspectRatio="xMidYMid meet"><defs><pattern id="ymfw" width="' + sw(10) + '" height="' + sw(10) + '" patternUnits="userSpaceOnUse" patternTransform="rotate(-8)"><rect width="' + sw(10) + '" height="' + sw(10) + '" fill="#B6D59F"/><rect width="' + sw(5) + '" height="' + sw(10) + '" fill="#A9CC90"/></pattern></defs>' + o.join('') + '</svg>';
+  var dirAt = function(dist){ var a = at(Math.max(0, dist - 4)), b = at(Math.min(tot, dist + 4)), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
+  var P = par || h.p || (tot > 430 ? 5 : (tot > 250 ? 4 : 3));
+  var o = [];
+  var F = h.f || [];
+  F.forEach(function(f){
+    var g = pts(f.g); if(g.length < 2) return; var op = f.o ? 1 : .35;
+    if(f.t === 'wood') o.push('<path d="' + sm(g, true) + '" fill="#5F7D4C" opacity=".42"/>');
+    else if(f.t === 'water') o.push('<path d="' + sm(g, true) + '" fill="#8FC0DE" stroke="#4F88AD" stroke-width="' + px(1.2) + '"/>');
+    else if(f.t === 'fairway') o.push('<path d="' + sm(g, true) + '" fill="url(#ymfw)" stroke="#3E7A36" stroke-width="' + px(1.6) + '" opacity="' + op + '"/>');
+    else if(f.t === 'green') o.push('<path d="' + sm(g, true) + '" fill="#6DB35A" stroke="#2F6A28" stroke-width="' + px(1.6) + '" opacity="' + op + '"/>');
+    else if(f.t === 'bunker') o.push('<path d="' + sm(g, true) + '" fill="#F1E2B6" stroke="#B0915A" stroke-width="' + px(1.2) + '" opacity="' + op + '"/>');
+    else if(f.t === 'tee') o.push('<path d="' + sm(g, g.length > 3) + '" fill="#86C273" stroke="#2F6A28" stroke-width="' + px(1.2) + '" opacity="' + op + '"/>');
+    else if(f.t === 'path') o.push('<path d="' + sm(g, false) + '" fill="none" stroke="#B9A887" stroke-width="' + px(1.4) + '" stroke-dasharray="' + px(3) + ' ' + px(3) + '" opacity=".6"/>');
+  });
+  // Saknas fairway i OpenStreetMap ritas en ungefärlig fairway längs spellinjen (streckad kant = uppskattad)
+  var hasFw = F.some(function(f){ return f.t === 'fairway' && f.o; }), hasGr = F.some(function(f){ return f.t === 'green' && f.o; });
+  if(!hasFw && P >= 4 && tot > 200) {
+    var d0 = P === 5 ? 150 : 140, d1 = tot - 22, left = [], right = [];
+    for(var dd = d0; dd <= d1; dd += 8) {
+      var c = at(dd), dv = dirAt(dd), wv = 15 + 2 * Math.sin((dd - d0) / 37) + (dd - d0 < 25 ? -(25 - (dd - d0)) * .35 : 0);
+      left.push([c[0] - dv[1] * wv, c[1] + dv[0] * wv]); right.push([c[0] + dv[1] * wv, c[1] - dv[0] * wv]);
+    }
+    var nWW = F.filter(function(f){ return (f.t === 'wood' || f.t === 'water') && pts(f.g).length >= 2; }).length;
+    if(left.length > 2) o.splice(nWW, 0, '<path d="' + sm(left.concat(right.reverse()), true) + '" fill="url(#ymfw)" opacity=".8" stroke="#3E7A36" stroke-width="' + px(1.4) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>');
+  }
+  // Spellinjen
+  o.push('<path d="' + sm(L, false) + '" fill="none" stroke="#FFFDF4" stroke-width="' + px(3.2) + '" opacity=".75"/><path d="' + sm(L, false) + '" fill="none" stroke="#1E1E1E" stroke-width="' + px(1.6) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>');
+  var g0 = T(L[L.length - 1]), t0 = T(L[0]);
+  if(!hasGr) o.push('<ellipse cx="' + f1(g0[0]) + '" cy="' + f1(g0[1]) + '" rx="15" ry="13" fill="#6DB35A" opacity=".85" stroke="#2F6A28" stroke-width="' + px(1.6) + '" stroke-dasharray="' + px(4) + ' ' + px(3) + '"/>');
+  // Avstånd kvar till green – stora etiketter som syns i telefonen
+  var lab = function(p, txt, sideHint){
+    var q = T(p), fs = 15 * k, bw = (txt.length * 9.4 + 14) * k, bh = 22 * k, side = q[0] + bw + 14 * k > VW ? -1 : (sideHint || 1);
+    var bx = side > 0 ? q[0] + 10 * k : q[0] - 10 * k - bw;
+    return '<circle cx="' + f1(q[0]) + '" cy="' + f1(q[1]) + '" r="' + px(6) + '" fill="#FFFDF4" stroke="#1E1E1E" stroke-width="' + px(2) + '"/>' +
+      '<rect x="' + f1(bx) + '" y="' + f1(q[1] - bh / 2) + '" width="' + f1(bw) + '" height="' + f1(bh) + '" rx="' + px(11) + '" fill="#1E2A1C" opacity=".88"/>' +
+      '<text x="' + f1(bx + bw / 2) + '" y="' + f1(q[1] + fs * .36) + '" text-anchor="middle" font-size="' + f1(fs) + '" font-weight="800" font-family="-apple-system,Segoe UI,Arial,sans-serif" fill="#FFF6D8">' + txt + '</text>';
+  };
+  [200, 150, 100].forEach(function(m){ if(tot > m + 45) o.push(lab(at(tot - m), m + ' m')); });
+  // Tee och flagga
+  o.push('<circle cx="' + f1(t0[0]) + '" cy="' + f1(t0[1]) + '" r="' + px(7) + '" fill="#FFFDF4" stroke="#1E1E1E" stroke-width="' + px(2.2) + '"/><circle cx="' + f1(t0[0]) + '" cy="' + f1(t0[1]) + '" r="' + px(3) + '" fill="#1E1E1E"/>');
+  o.push('<line x1="' + f1(g0[0]) + '" y1="' + f1(g0[1]) + '" x2="' + f1(g0[0]) + '" y2="' + f1(g0[1] - 30 * k) + '" stroke="#1E1E1E" stroke-width="' + px(2.2) + '"/><path d="M' + f1(g0[0]) + ',' + f1(g0[1] - 30 * k) + ' l' + px(16) + ',' + px(5.5) + ' l-' + px(16) + ',' + px(5.5) + 'z" fill="#C8102E"/>');
+  o.push(lab(L[0], 'Tee · ' + Math.round(tot) + ' m', 1));
+  // Skalstock
+  var sx = 10 * k, sy = VH - 12 * k, sl = 50;
+  o.push('<g stroke="#4A3B22" stroke-width="' + px(1.6) + '"><line x1="' + f1(sx) + '" y1="' + f1(sy) + '" x2="' + f1(sx + sl) + '" y2="' + f1(sy) + '"/><line x1="' + f1(sx) + '" y1="' + f1(sy - 5 * k) + '" x2="' + f1(sx) + '" y2="' + f1(sy + 5 * k) + '"/><line x1="' + f1(sx + sl) + '" y1="' + f1(sy - 5 * k) + '" x2="' + f1(sx + sl) + '" y2="' + f1(sy + 5 * k) + '"/></g><text x="' + f1(sx + sl / 2) + '" y="' + f1(sy - 8 * k) + '" text-anchor="middle" font-size="' + px(12) + '" font-weight="700" font-family="Georgia,serif" fill="#4A3B22">50 m</text>');
+  var est = (!hasFw && P >= 4 && tot > 200) || !hasGr;
+  return '<svg class="ym-svg" viewBox="0 0 ' + VW.toFixed(0) + ' ' + VH.toFixed(0) + '" preserveAspectRatio="xMidYMid meet" style="overflow:hidden"><defs><pattern id="ymfw" width="' + px(12) + '" height="' + px(12) + '" patternUnits="userSpaceOnUse" patternTransform="rotate(-8)"><rect width="' + px(12) + '" height="' + px(12) + '" fill="#9FCC82"/><rect width="' + px(6) + '" height="' + px(12) + '" fill="#8EC171"/></pattern></defs>' + o.join('') + '</svg>' +
+    (est ? '<div class="ym-est">Streckad kant = ungefärlig, finns inte inritad i OpenStreetMap</div>' : '');
 }
 // Hålets uppslag: kartan, lagets tips och bläddring mellan hålen
 function ymOpen(course, hole) {
@@ -5347,9 +5379,9 @@ function ymRender() {
   var hd = st.data && st.data.holes ? st.data.holes[hole] : null;
   var par = (cdb && cdb.holePars ? cdb.holePars[hole - 1] : null) || (hd && hd.p), len = cdb && cdb.holeLengths ? cdb.holeLengths[hole - 1] : null;
   var cE = esc(String(course)).replace(/'/g, '&#39;');
-  var W = Math.min((window.innerWidth || 390) - 56, 460);
+  var W = Math.min((window.innerWidth || 390) - 24, 480) - 32;
   var map;
-  if(hd) map = ymSVG(hd, W);
+  if(hd) map = ymSVG(hd, W, par);
   else if(st.state === 'loading') map = '<div class="ym-msg"><i class="ti ti-map-2"></i> Ritar upp banan från OpenStreetMap…<small>Första gången tar det en stund – sedan går det fort för alla.</small></div>';
   else if(st.state === 'ok') map = '<div class="ym-msg"><i class="ti ti-map-off"></i> Hål ' + hole + ' finns inte inritat i OpenStreetMap.</div>';
   else map = '<div class="ym-msg"><i class="ti ti-map-off"></i> ' + esc(st.msg || 'Ingen hålkarta för banan.') + (st.state === 'err' ? '<button type="button" class="btn btn-sm" onclick="ymLoad(\'' + cE + '\',ymRender,true);ymRender()">Försök igen</button>' : '') + '</div>';
@@ -30851,6 +30883,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (621)',
+    items: [
+      { type: 'improved', text: 'Hålkartor: kartan fyller nu hela kortets bredd och går att skrolla, med ett tätare utsnitt runt hålet så att fairway, green och bunkrar blir större. Avstånden kvar till green (100, 150 och 200 m) och teens totallängd visas som stora, tydliga etiketter som syns bra i telefonen. Fairways och greener har starkare färg och kant.' },
+      { type: 'improved', text: 'Hålkartor: saknas fairway eller green i OpenStreetMap ritas en ungefärlig fairway längs spellinjen och en green vid flaggan, med streckad kant och en rad under kartan som talar om att den är uppskattad.' }
+    ]
+  },
   {
     date: '11 december 2026 (620)',
     items: [
