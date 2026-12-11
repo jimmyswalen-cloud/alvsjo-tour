@@ -837,6 +837,7 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 .ymb-empty{color:#7A6A4A}
 .ymb-bar{position:absolute;z-index:3;left:0;right:0;display:flex;justify-content:center;gap:10px;padding:0 10px}
 .ymb-bar .ym-nav{background:rgba(255,253,244,.92)}
+.ymb-bar.paper button{box-shadow:0 3px 10px rgba(60,40,10,.35)}.ymb-bar.paper .ym-nav{background:#FFFDF4}
 .ym-back{border:none;background:none;color:#8A6420;font:800 11px -apple-system,'Segoe UI',sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;display:inline-flex;align-items:center;gap:2px;padding:0}
 /* Release 620: hålkartor i Yardage book */
 #gb-sheet.ym{align-items:center}
@@ -5529,11 +5530,13 @@ function ymOpen(course, hole) {
 window.addEventListener('resize', function(){ if(_ymCtx && document.querySelector('#gb-sheet.ymbook')) { try { ymRender(); } catch(e) {} } });
 // Release 622: hålet i det uppslagna Yardage book-blocket (rumsbild ymBook). Övre rutade sidan:
 // rubrik och hålet liggande (tryck för stor karta). Undre linjerade sidan: gängets tips på linjerna.
-var YMB_GEO = { ar: 941 / 1672, top: { l: .1455, r: .863, t: .144, b: .610 }, bot: { l: .1455, r: .863, t: .639, b: .816 }, margin: .2126, first: 1098.5 / 1672, step: 34 / 1672, bar: .868 }; // release 629: blocket i handen ute på banan
+var YMB_GEO = { ar: 941 / 1672, cover: true, top: { l: .1212, r: .915, t: .1035, b: .610 }, bot: { l: .1212, r: .915, t: .641, b: .915 }, margin: .1971, first: 1101.5 / 1672, step: 39.04 / 1672, bar: .93 }; // release 632: blocket fortsätter ut genom nederkanten
 var _ymBig = false;
 function ymBookHTML(course, hole, n, st, hd, par, len, cE) {
   var g = YMB_GEO, vw = window.innerWidth || 390, vh = window.innerHeight || 800;
   var IW = Math.min(vw, vh * g.ar), IH = IW / g.ar, ox = (vw - IW) / 2, oy = Math.max(0, (vh - IH) / 2);
+  // Release 632: bilden fyller hela skärmhöjden (beskärs lite i sidorna) så att blocket går ut genom nederkanten
+  if(g.cover) { IH = Math.max(vh, vw / g.ar); IW = IH * g.ar; ox = (vw - IW) / 2; oy = 0; }
   var X = function(f){ return ox + f * IW; }, Y = function(f){ return oy + f * IH; };
   var tp = g.top, bp = g.bot, pw = X(tp.r) - X(tp.l), ph = Y(tp.b) - Y(tp.t), G = hd ? ymGeo(hd, ymTee()) : null, hdH = Math.max(34, ph * .1) + (G ? 26 : 0);
   var mapW = pw - 16, mapH = ph - 12 - hdH, map;
@@ -5546,7 +5549,7 @@ function ymBookHTML(course, hole, n, st, hd, par, len, cE) {
   var L = g.step * IH, fs = Math.max(13, Math.min(18, Math.round(L * .6))), first = Y(g.first), btop = first - L + 1;
   var tips = gbTips(course, hole), padL = X(g.margin) - X(bp.l) + 8;
   var nav = function(d){ var h2 = ((hole - 1 + d + n) % n) + 1; return '<button type="button" class="ym-nav" onclick="_ymCtx.hole=' + h2 + ';ymRender()"><i class="ti ti-chevron-' + (d < 0 ? 'left' : 'right') + '"></i> Hål ' + h2 + '</button>'; };
-  return '<div class="ymb" style="width:' + vw + 'px;height:' + Math.max(vh, IH) + 'px">' +
+  return '<div class="ymb" style="width:' + vw + 'px;height:' + (g.cover ? vh : Math.max(vh, IH)) + 'px;overflow:hidden">' +
     '<div class="ymb-img" style="left:' + ox + 'px;top:' + oy + 'px;width:' + IW + 'px;height:' + IH + 'px;background-image:url(&quot;' + roomImg('ymBook') + '&quot;)"></div>' +
     '<button type="button" class="ymb-x" onclick="gbClose()" aria-label="Stäng" style="top:' + Math.max(8, Y(.02)) + 'px;right:' + Math.max(8, vw - X(.97)) + 'px"><i class="ti ti-x"></i></button>' +
     '<div class="ymb-top" style="left:' + (X(tp.l) + 8) + 'px;top:' + (Y(tp.t) + 6) + 'px;width:' + (pw - 16) + 'px;height:' + (ph - 12) + 'px">' +
@@ -5555,7 +5558,7 @@ function ymBookHTML(course, hole, n, st, hd, par, len, cE) {
       '</div>' +
     '<div class="ymb-bot" style="left:' + X(bp.l) + 'px;top:' + btop + 'px;width:' + (X(bp.r) - X(bp.l)) + 'px;height:' + (Y(bp.b) - btop) + 'px;padding-left:' + padL + 'px;--L:' + L.toFixed(2) + 'px;--fs:' + fs + 'px">' +
       (tips.length ? tips.map(gbTipHTML).join('') : '<div class="gb-tx ymb-empty">Inga tips för hålet ännu – bli först!</div>') + '</div>' +
-    '<div class="ymb-bar" style="top:' + Math.min(Y(g.bar), Math.max(vh, IH) - 52) + 'px">' + nav(-1) + '<button type="button" class="btn btn-primary btn-sm" onclick="gbOpenWrite(\'' + cE + '\',' + hole + ')"><i class="ti ti-pencil"></i> Skriv tips</button>' + nav(1) + '</div></div>';
+    '<div class="ymb-bar' + (g.cover ? ' paper' : '') + '" style="top:' + Math.min(Y(g.bar), Math.max(vh, IH) - 52) + 'px">' + nav(-1) + '<button type="button" class="btn btn-primary btn-sm" onclick="gbOpenWrite(\'' + cE + '\',' + hole + ')"><i class="ti ti-pencil"></i> Skriv tips</button>' + nav(1) + '</div></div>';
 }
 function ymRender() {
   if(!_ymCtx) return;
@@ -31121,6 +31124,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (632)',
+    items: [
+      { type: 'improved', text: 'Yardage book-blocket har fått riktiga proportioner: det hålls nära i handen och den linjerade sidan fortsätter ut genom skärmens nederkant, som ett högt vikbart yardage book. Bilden fyller hela skärmhöjden och knapparna (Hål, Skriv tips, Hål) ligger på papperet nederst.' }
+    ]
+  },
   {
     date: '11 december 2026 (631)',
     items: [
