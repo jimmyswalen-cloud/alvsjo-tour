@@ -815,9 +815,9 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 .ym-gr b{font-size:15px;color:#1E2A1C}
 .ym-leg{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:#7A6A4A}.ym-leg i{width:9px;height:9px;border-radius:50%;border:1.2px solid #1E1E1E;display:inline-block;margin-left:4px}
 .ymb-h .ym-tees{margin:4px 0 2px}.ymb-h .ym-tees button{padding:3px 9px;font-size:11px}.ymb-h .ym-gr{margin:0}
-.ymb-row{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:3px}
-.ymb-row .ym-tees{margin:0;gap:4px}.ymb-row .ym-tees button{padding:2px 7px;font-size:10.5px;gap:3px}.ymb-row .ym-tees button i{width:9px;height:9px}
-.ym-gr.c{gap:7px;margin:0}.ym-gr.c span{display:inline-flex;align-items:baseline;gap:2px}.ym-gr.c small{font-size:9.5px;color:#8A7A5E;font-weight:700}.ym-gr.c b{font-size:14px}
+.ymb-row{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:3px;flex-wrap:nowrap;white-space:nowrap}
+.ymb-row .ym-tees{margin:0;gap:4px}.ymb-row .ym-tees button{padding:2px 6px;font-size:10px;gap:3px}.ymb-row .ym-tees button i{width:9px;height:9px}
+.ym-gr.c{gap:5px;margin:0;flex-wrap:nowrap}.ym-gr.c span{display:inline-flex;align-items:baseline;gap:2px}.ym-gr.c small{font-size:9px;color:#8A7A5E;font-weight:700}.ym-gr.c b{font-size:13px}
 /* Release 622: Yardage book-blocket med hålkarta */
 #gb-sheet.ymbook{display:block;padding:0;background:#16291A;overflow:auto;overscroll-behavior:contain}
 .ymb{position:relative;margin:0 auto}
@@ -5482,35 +5482,35 @@ function ymSVG(h, w, par, opt) {
     if(left.length > 2) o.splice(nWW, 0, '<path d="' + sm(left.concat(right.reverse()), true) + '" fill="url(#ymfw)" opacity=".8" stroke="#3E7A36" stroke-width="' + px(1.4) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>');
   }
   var G = ymGeo(h, opt.tee || ymTee()), sel = G.sel;
-  // Halvcirklar från vald tee var 50:e meter – visar avståndet till bunkrar, vatten och fairway
+  // Release 631: avståndsbågar från vald tee – bara tvärs över banan (±35 m), siffran i liten text vid
+  // bågens högra ände. Blir bågarna för täta visas var 100:e meter. Prickarna skalas med kartan.
   var gEnd = L[L.length - 1], dvx = gEnd[0] - sel.c[0], dvy = gEnd[1] - sel.c[1], dl0 = Math.hypot(dvx, dvy) || 1, ang0 = Math.atan2(dvy / dl0, dvx / dl0);
-  for(var R = 100; R <= G.mid - 35; R += 50) {
-    var ap = []; for(var dg = -62; dg <= 62; dg += 4) { var an = ang0 + dg * Math.PI / 180; ap.push(T([sel.c[0] + R * Math.cos(an), sel.c[1] + R * Math.sin(an)])); }
-    o.push('<path d="M' + ap.map(function(q){ return f1(q[0]) + ',' + f1(q[1]); }).join(' L') + '" fill="none" stroke="#7A5A22" stroke-width="' + px(1.1) + '" stroke-dasharray="' + px(2) + ' ' + px(3) + '" opacity=".75"/>');
-    // siffran sitter på bågen strax till höger om spellinjen (eller vänster om det inte får plats)
-    var pick = function(dg){ var an = ang0 + dg * Math.PI / 180; return T([sel.c[0] + R * Math.cos(an), sel.c[1] + R * Math.sin(an)]); };
-    var inside = function(q){ return q[0] > 20 * k && q[0] < VW - 20 * k && q[1] > 10 * k && q[1] < VH - 10 * k; }, lp = null;
-    for(var dd = 14; dd <= 62 && !lp; dd += 4) { var c1 = pick(-dd), c2 = pick(dd); if(inside(c1)) lp = c1; else if(inside(c2)) lp = c2; }
-    if(!lp) continue;
-    o.push('<rect x="' + f1(lp[0] - 15 * k) + '" y="' + f1(lp[1] - 8 * k) + '" width="' + px(30) + '" height="' + px(16) + '" rx="' + px(8) + '" fill="#FFF8E6" stroke="#B89A5E" stroke-width="' + px(.8) + '" opacity=".95"/>' +
-      '<text x="' + f1(lp[0]) + '" y="' + f1(lp[1] + 4 * k) + '" text-anchor="middle" font-size="' + px(11) + '" font-weight="800" font-family="-apple-system,Segoe UI,Arial,sans-serif" fill="#6B4A12">' + R + '</text>');
+  var mpp = k, stepA = 50 / mpp < 22 ? 100 : 50, dotR = function(base){ return Math.max(3.2, Math.min(base, 4.5 / mpp)); };
+  for(var R = 100; R <= G.mid - 35; R += stepA) {
+    var half = Math.min(.6, 35 / R), ap = []; for(var q = -1; q <= 1.0001; q += .125) { var an = ang0 + q * half; ap.push(T([sel.c[0] + R * Math.cos(an), sel.c[1] + R * Math.sin(an)])); }
+    o.push('<path d="M' + ap.map(function(z){ return f1(z[0]) + ',' + f1(z[1]); }).join(' L') + '" fill="none" stroke="#7A5A22" stroke-width="' + px(1.1) + '" stroke-dasharray="' + px(2.5) + ' ' + px(2.5) + '" opacity=".8"/>');
+    var e1 = ap[0], e2 = ap[ap.length - 1], re = e1[0] > e2[0] ? e1 : e2, le = re === e1 ? e2 : e1, lp = re, anc = 'start', dx = 3;
+    if(re[0] > VW - 22 * k) { lp = le; anc = 'end'; dx = -3; }
+    o.push('<text x="' + f1(lp[0] + dx * k) + '" y="' + f1(lp[1] + 3.5 * k) + '" text-anchor="' + anc + '" font-size="' + px(10) + '" font-weight="700" font-family="-apple-system,Segoe UI,Arial,sans-serif" fill="#6B4A12" paint-order="stroke" stroke="#FBF3DD" stroke-width="' + px(2.5) + '">' + R + '</text>');
   }
   // Spellinjen från vald tee
   var LP = [sel.c]; for(var li = 1; li < L.length; li++) if(G.cum[li] > sel.a + 2) LP.push(L[li]);
-  o.push('<path d="' + sm(LP, false) + '" fill="none" stroke="#FFFDF4" stroke-width="' + px(3.2) + '" opacity=".75"/><path d="' + sm(LP, false) + '" fill="none" stroke="#1E1E1E" stroke-width="' + px(1.6) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>');
+  o.push('<path d="' + sm(LP, false) + '" fill="none" stroke="#FFFDF4" stroke-width="' + px(2.6) + '" opacity=".75"/><path d="' + sm(LP, false) + '" fill="none" stroke="#1E1E1E" stroke-width="' + px(1.3) + '" stroke-dasharray="' + px(4) + ' ' + px(3) + '"/>');
   var g0 = T(L[L.length - 1]);
-  if(!hasGr) o.push('<ellipse cx="' + f1(g0[0]) + '" cy="' + f1(g0[1]) + '" rx="15" ry="13" fill="#6DB35A" opacity=".85" stroke="#2F6A28" stroke-width="' + px(1.6) + '" stroke-dasharray="' + px(4) + ' ' + px(3) + '"/>');
+  if(!hasGr) o.push('<ellipse cx="' + f1(g0[0]) + '" cy="' + f1(g0[1]) + '" rx="15" ry="13" fill="#6DB35A" opacity=".85" stroke="#2F6A28" stroke-width="' + px(1.4) + '" stroke-dasharray="' + px(3) + ' ' + px(2.5) + '"/>');
   // Avståndsmarkeringar till mitten av green, som på banan: vit 200, gul 150, röd 100
   [[200, '#FFFFFF'], [150, '#F2C230'], [100, '#D7262E']].forEach(function(m){
-    if(G.mid > m[0] + 20) { var q = T(at(tot - m[0])); o.push('<circle cx="' + f1(q[0]) + '" cy="' + f1(q[1]) + '" r="' + px(7.5) + '" fill="' + m[1] + '" stroke="#1E1E1E" stroke-width="' + px(2) + '"/>'); }
+    if(G.mid > m[0] + 20) { var z = T(at(tot - m[0])); o.push('<circle cx="' + f1(z[0]) + '" cy="' + f1(z[1]) + '" r="' + px(dotR(6.5)) + '" fill="' + m[1] + '" stroke="#1E1E1E" stroke-width="' + px(1.5) + '"/>'); }
   });
   // Teerna: färgade prickar, vald tee störst med ring
-  var tcol = function(i){ var c = []; ['vit', 'gul', 'rod'].forEach(function(k){ if(G.idx[k] === i) c.push(YM_TEES[k].c); }); return c; };
-  G.tees.forEach(function(t, i){ var q = T(t.c), cs = tcol(i), isSel = t === sel; if(!cs.length) cs = ['#9A9A9A'];
-    o.push('<circle cx="' + f1(q[0]) + '" cy="' + f1(q[1]) + '" r="' + px(isSel ? 9 : 5.5) + '" fill="' + cs[0] + '" stroke="#1E1E1E" stroke-width="' + px(isSel ? 2.4 : 1.4) + '"/>' + (isSel ? '<circle cx="' + f1(q[0]) + '" cy="' + f1(q[1]) + '" r="' + px(13) + '" fill="none" stroke="#1E1E1E" stroke-width="' + px(1.2) + '" opacity=".6"/>' : ''));
+  var tcol = function(i){ var c = []; ['vit', 'gul', 'rod'].forEach(function(kk){ if(G.idx[kk] === i) c.push(YM_TEES[kk].c); }); return c; };
+  G.tees.forEach(function(t, i){ var z = T(t.c), cs = tcol(i), isSel = t === sel; if(!cs.length) cs = ['#9A9A9A'];
+    var r0 = dotR(isSel ? 7.5 : 4.5);
+    o.push('<circle cx="' + f1(z[0]) + '" cy="' + f1(z[1]) + '" r="' + px(r0) + '" fill="' + cs[0] + '" stroke="#1E1E1E" stroke-width="' + px(isSel ? 1.8 : 1.1) + '"/>' + (isSel ? '<circle cx="' + f1(z[0]) + '" cy="' + f1(z[1]) + '" r="' + px(r0 + 3.5) + '" fill="none" stroke="#1E1E1E" stroke-width="' + px(1) + '" opacity=".6"/>' : ''));
   });
   // Flagga
-  o.push('<line x1="' + f1(g0[0]) + '" y1="' + f1(g0[1]) + '" x2="' + f1(g0[0]) + '" y2="' + f1(g0[1] - 30 * k) + '" stroke="#1E1E1E" stroke-width="' + px(2.2) + '"/><path d="M' + f1(g0[0]) + ',' + f1(g0[1] - 30 * k) + ' l' + px(16) + ',' + px(5.5) + ' l-' + px(16) + ',' + px(5.5) + 'z" fill="#C8102E"/>');
+  var fh = Math.max(14, Math.min(30, 20 / k));
+  o.push('<line x1="' + f1(g0[0]) + '" y1="' + f1(g0[1]) + '" x2="' + f1(g0[0]) + '" y2="' + f1(g0[1] - fh * k) + '" stroke="#1E1E1E" stroke-width="' + px(1.8) + '"/><path d="M' + f1(g0[0]) + ',' + f1(g0[1] - fh * k) + ' l' + px(fh * .5) + ',' + px(fh * .18) + ' l-' + px(fh * .5) + ',' + px(fh * .18) + 'z" fill="#C8102E"/>');
   // Skalstock
   var sx = 10 * k, sy = VH - 12 * k, sl = 50;
   o.push('<g stroke="#4A3B22" stroke-width="' + px(1.6) + '"><line x1="' + f1(sx) + '" y1="' + f1(sy) + '" x2="' + f1(sx + sl) + '" y2="' + f1(sy) + '"/><line x1="' + f1(sx) + '" y1="' + f1(sy - 5 * k) + '" x2="' + f1(sx) + '" y2="' + f1(sy + 5 * k) + '"/><line x1="' + f1(sx + sl) + '" y1="' + f1(sy - 5 * k) + '" x2="' + f1(sx + sl) + '" y2="' + f1(sy + 5 * k) + '"/></g><text x="' + f1(sx + sl / 2) + '" y="' + f1(sy - 8 * k) + '" text-anchor="middle" font-size="' + px(12) + '" font-weight="700" font-family="Georgia,serif" fill="#4A3B22">50 m</text>');
@@ -31121,6 +31121,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (631)',
+    items: [
+      { type: 'improved', text: 'Hålkartor: avståndsbågarna från tee går nu bara tvärs över banan, med siffran i liten text vid bågens ände i stället för i stora bubblor mitt i kartan. Blir bågarna för täta visas var 100:e meter. Avståndsprickarna, teerna och flaggan skalas med kartan, så banan syns när hela hålet visas – och allt växer när du zoomar in. Teeval och fram/mitt/bak ryms på en rad.' }
+    ]
+  },
   {
     date: '11 december 2026 (630)',
     items: [
