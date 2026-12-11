@@ -841,7 +841,8 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 .ym-foot{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:10px}
 .ym-nav{border:1px solid #CDBB8E;background:rgba(255,253,244,.7);color:#5A4520;border-radius:14px;padding:5px 10px;font:700 12px -apple-system,'Segoe UI',sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:2px}
 .ym-att{margin-top:8px;font:10px -apple-system,'Segoe UI',sans-serif;color:#8A7A5E;text-align:right}.ym-att a{color:#8A6420}
-.gb-map{border:none;background:none;color:#8A6420;font:700 12px -apple-system,'Segoe UI',sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:4px 2px}
+.gb-map{border:none;background:none;color:#0F6E56;font:700 12px -apple-system,'Segoe UI',sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:5px;padding:4px 2px}
+.ym-ico{width:24px;height:30px;flex:0 0 auto;vertical-align:middle;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.35))}
 .gb-strip.empty .gb-map{margin-right:10px}
 #gb-sheet{position:fixed;inset:0;z-index:1200;background:rgba(10,8,4,.55);display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
 #gb-sheet .gb-card{width:100%;max-width:520px;max-height:80vh;overflow:auto;background:linear-gradient(180deg,#FFFDF6,#F8EFD9);border-radius:10px;padding:12px 14px 14px;box-shadow:0 -10px 40px rgba(0,0,0,.45),inset 0 0 0 1px #D8C08A;color:#111827}
@@ -5019,7 +5020,7 @@ function gbHoleStripHTML(course, hole, rerender) {
   var l = gbLoad(course, cb), tips = l ? gbTips(course, hole) : [];
   var cE = esc(String(course)).replace(/'/g, '&#39;');
   var write = '<button type="button" class="gb-write" onclick="gbOpenWrite(\'' + cE.replace(/\\/g, '') + '\',' + hole + ')">' + (roomImg('gbIcon') ? '<img class="gb-ico" src="' + roomImg('gbIcon') + '" alt="">' : '<i class="ti ti-notebook"></i>') + ' ' + (tips.length ? 'Skriv tips' : 'Skriv ett tips för hålet') + '</button>';
-  var mapBtn = ymHasCoords(course) ? '<button type="button" class="gb-map" onclick="ymOpen(\'' + cE + '\',' + hole + ')"><i class="ti ti-map-2"></i> Hålkarta</button>' : '';
+  var mapBtn = ymHasCoords(course) ? '<button type="button" class="gb-map" onclick="ymOpen(\'' + cE + '\',' + hole + ')">' + YM_ICON + ' Hålkarta</button>' : '';
   if(!tips.length) return '<div class="gb-strip empty">' + mapBtn + write + '</div>';
   return '<div class="gb-strip"><div class="gb-h"><span><i class="ti ti-notebook"></i> Yardage book · hål ' + hole + '</span><span>' + mapBtn + write + '</span></div>' +
     tips.slice(0, 2).map(function(x){ return '<div class="gb-tip"><div class="gb-tx">' + esc(x.text) + '</div><div class="gb-by">– ' + esc(x.byName || x.by || '') + ', ' + gbWhen(x.at) + '</div></div>'; }).join('') +
@@ -5096,11 +5097,11 @@ function gbBookRender() {
     var h = head + '<button type="button" class="gb-backlink" onclick="_gbBook={};_gbAll=null;gbBookRender()"><i class="ti ti-chevron-left"></i> Alla banor</button><div class="gb-course">' + esc(course) + '</div>';
     if(!l) { inn.innerHTML = h + '<p class="empty">Bläddrar fram tipsen…</p>'; return; }
     var hasMap = ymHasCoords(course);
-    if(hasMap) h += '<button type="button" class="btn btn-sm" style="margin:2px 0 8px" onclick="ymOpen(\'' + cE + '\',1)"><i class="ti ti-map-2"></i> Bläddra bland hålkartorna</button>';
+    if(hasMap) h += '<button type="button" class="btn btn-sm" style="margin:2px 0 8px" onclick="ymOpen(\'' + cE + '\',1)" style="display:inline-flex;align-items:center;gap:6px">' + YM_ICON + ' Bläddra bland hålkartorna</button>';
     for(var i = 1; i <= n; i++) {
       var tips = gbTips(course, i), par = cdb && cdb.holePars ? cdb.holePars[i - 1] : null;
       h += '<div class="gb-hole"><div class="gb-hole-h"><b>Hål ' + i + '</b>' + (par ? '<span>Par ' + par + '</span>' : '') +
-        (hasMap ? '<button type="button" onclick="ymOpen(\'' + cE + '\',' + i + ')"><i class="ti ti-map-2"></i> Karta</button>' : '') +
+        (hasMap ? '<button type="button" class="gb-map" onclick="ymOpen(\'' + cE + '\',' + i + ')">' + YM_ICON + ' Karta</button>' : '') +
         '<button type="button" onclick="gbOpenWrite(\'' + cE + '\',' + i + ')"><i class="ti ti-pencil"></i> Skriv</button></div>' +
         (tips.length ? '<div class="gb-lines">' + tips.map(gbTipHTML).join('') + '</div>' : '') + '</div>';
     }
@@ -5191,6 +5192,13 @@ function gbParOf(course, hole) { try { var c = (courseDb || []).find(function(x)
 // får kartan direkt. Saknas banan i OpenStreetMap visas bara tipsen, som förut.
 // Kartdata © OpenStreetMap-bidragsgivare (ODbL) – källan anges under varje karta.
 var YM_COL = db.collection('holemaps');
+// Release 625: ikon för Hålkarta – ett litet rutat yardage-kort med fairway, bunker, green och flagga
+var YM_ICON = '<svg class="ym-ico" viewBox="0 0 26 32" aria-hidden="true"><defs><pattern id="ymig" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M4 0H0V4" fill="none" stroke="#D9C79B" stroke-width=".5"/></pattern></defs>' +
+  '<g transform="rotate(-6 13 16)"><rect x="2" y="2" width="22" height="28" rx="2" fill="#FBF3DD"/><rect x="2" y="2" width="22" height="28" rx="2" fill="url(#ymig)" stroke="#8A6420" stroke-width="1.1"/>' +
+  '<path d="M9.5 27 C8 22 10.5 18.5 12.5 15 C14.5 11.5 13 9.5 14.5 7.5 L18 8.5 C17 11 18.5 13 16.5 16.5 C14.5 20 13 23 13.5 27 Z" fill="#8EC171" stroke="#3E7A36" stroke-width=".7"/>' +
+  '<ellipse cx="16.3" cy="7.3" rx="3.4" ry="2.6" fill="#5DA84A" stroke="#2F6A28" stroke-width=".7"/><ellipse cx="11" cy="13.5" rx="1.5" ry="1" fill="#F1E2B6" stroke="#B0915A" stroke-width=".5"/>' +
+  '<path d="M11.3 26.3 L13 19.5 L15 13 L16.3 7.6" fill="none" stroke="#1E1E1E" stroke-width=".6" stroke-dasharray="1.2 1"/><circle cx="11.3" cy="26.3" r="1.1" fill="#fff" stroke="#1E1E1E" stroke-width=".6"/>' +
+  '<path d="M16.3 7.6 V2.8" stroke="#1E1E1E" stroke-width=".8"/><path d="M16.3 2.8 L20 3.9 L16.3 5Z" fill="#C8102E"/></g></svg>';
 var YM_VER = 1;
 var _ym = {}; // ck -> { state: 'loading'|'ok'|'none'|'err', data, msg }
 var _ymCtx = null; // { course, hole }
@@ -31011,6 +31019,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (625)',
+    items: [
+      { type: 'improved', text: 'Hålkarta har fått en egen ikon – ett litet rutat yardage-kort med fairway, green och flagga – och samma gröna färg som Skriv tips, så knappen syns tydligare på hålet under ronden och i Yardage book.' }
+    ]
+  },
   {
     date: '11 december 2026 (624)',
     items: [
