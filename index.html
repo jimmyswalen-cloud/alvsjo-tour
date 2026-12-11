@@ -822,7 +822,7 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 .ymb-row{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:3px;flex-wrap:nowrap;white-space:nowrap}
 .ymb-row .ym-tees{margin:0;gap:4px}.ymb-row .ym-tees button{padding:2px 6px;font-size:10px;gap:3px}.ymb-row .ym-tees button i{width:9px;height:9px}
 .btn .ym-ico{width:14px;height:17px;vertical-align:middle}
-.card.home-done{background:linear-gradient(180deg,#F4F7F2,#fff)}
+.card.home-done{background:linear-gradient(180deg,#EEF6EF,#fff);border:2px solid #7FBF95!important}
 #yme{position:fixed;inset:0;z-index:9000;background:#0E1A12;display:flex;flex-direction:column;color:#fff;font-family:-apple-system,'Segoe UI',sans-serif}
 #yme .yme-top{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 10px 6px}
 #yme .yme-tt{flex:1;min-width:0;display:flex;flex-direction:column}#yme .yme-tt b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#yme .yme-tt small{font-size:11px;color:#A9C2AE}
@@ -4747,12 +4747,12 @@ function rcpBoardItem() {
       go: rc.m ? "enterTour('" + t.id + "');setTimeout(function(){rcOpenLive(" + rc.si + ',' + rc.m.i + ")},250)" : "rcpScrollTo('home-ryder-widget')" };
   }
   if(nx && !nx.declined) {
-    var isT = nxDate === today, e = nx.event, tr = nx.tour;
-    return { live: isT, hide: '', kicker: (isT ? 'Idag' : 'Nästa tävling') + ' · ' + tr.name, title: e.name,
-      line: (isT ? '' : formatSvDateFull(nx.date) + ' · ') + (e.course && e.course !== e.name ? e.course : '') + (nx.registered ? ' · anmäld' : ''),
-      plate: isT ? e.name + ' spelas idag' : '', btn: nx.registered ? 'Till rundan ↓' : 'Anmäl dig',
-      go: nx.registered ? "rcpScrollTo('home-next-round-widget')" : 'goToMyRegistration(\'' + tr.id + '\',' + nx.eventIndex + ')', warn: !nx.registered,
-      btn2: isT ? 'Livetabell' : '', go2: isT ? "openLiveFollow('" + e.id + "','" + tr.id + "')" : '' };
+    var isT = nxDate === today, e = nx.event, tr = nx.tour, dn = myRoundSubmitted(tr, e); // release 645: rond inskickad
+    return { live: isT && !dn, hide: '', kicker: (dn ? '✓ Din rond är klar' : (isT ? 'Idag' : 'Nästa tävling')) + ' · ' + tr.name, title: e.name,
+      line: (isT || dn ? '' : formatSvDateFull(nx.date) + ' · ') + (e.course && e.course !== e.name ? e.course : '') + (dn ? ' · scorekortet inskickat' : (nx.registered ? ' · anmäld' : '')),
+      plate: isT ? e.name + ' spelas idag' : '', btn: dn ? 'Livetabell' : (nx.registered ? 'Till rundan ↓' : 'Anmäl dig'),
+      go: dn ? "openLiveFollow('" + e.id + "','" + tr.id + "')" : (nx.registered ? "rcpScrollTo('home-next-round-widget')" : 'goToMyRegistration(\'' + tr.id + '\',' + nx.eventIndex + ')'), warn: !nx.registered && !dn,
+      btn2: dn ? 'Mitt scorekort' : (isT ? 'Livetabell' : ''), go2: dn ? 'goToMyNextRound(\'' + tr.id + '\',' + nx.eventIndex + ')' : (isT ? "openLiveFollow('" + e.id + "','" + tr.id + "')" : '') };
   }
   return { calm: true, kicker: 'Receptionen', title: 'Inga tävlingar inbokade', line: 'Kolla tourerna eller starta en sällskapsrond.', btn: 'Tourerna', go: 'openToursRoom()' };
 }
@@ -11488,7 +11488,7 @@ function renderHomeNextRoundWidget() {
   el.innerHTML =
     '<div class="card' + (done ? ' home-done' : '') + '" style="margin-bottom:20px;padding:0;overflow:hidden;cursor:pointer" onclick="goToEventOnTourPage(\''+t.id+'\',\''+e.id+'\')">'+
       '<div style="display:flex;align-items:stretch">'+
-        (img ? homeTileImgHTML(img, done) : '<div style="width:88px;background:var(--surface2);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-golf" style="font-size:28px;color:var(--text-3)"></i></div>')+
+        (img ? (done ? '<div style="position:relative;display:flex;flex-shrink:0">' + homeTileImgHTML(img, true) + '<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:rgba(29,158,117,.92);color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;box-shadow:0 2px 8px rgba(0,0,0,.4)"><i class="ti ti-check"></i></span></div>' : homeTileImgHTML(img)) : '<div style="width:88px;background:var(--surface2);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-golf" style="font-size:28px;color:var(--text-3)"></i></div>')+
         '<div style="padding:12px 14px;flex:1;min-width:0">'+
           '<div style="font-size:11px;font-weight:700;color:var(--green-dark);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px">'+eyebrow+'</div>'+
           '<div style="font-weight:700;font-size:15px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(e.name)+'</div>'+
@@ -31767,6 +31767,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (645)',
+    items: [
+      { type: 'improved', text: 'Startsidan när din rond är klar: tavlan överst säger "✓ Din rond är klar" med knapparna Livetabell och Mitt scorekort i stället för "Till rundan". Kortet Din rond är klar har fått grön kant och en stor grön bock över bilden så att det syns direkt.' }
+    ]
+  },
   {
     date: '11 december 2026 (644)',
     items: [
