@@ -833,17 +833,19 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 #yme .yme-opts{display:flex;gap:6px;flex-wrap:wrap;padding:0 4px 6px}#yme .yme-opts:empty{display:none}
 #yme .yme-opts button{border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;border-radius:16px;padding:5px 11px;font-size:12px}
 #yme .yme-opts button.on{background:#fff;color:#0E1A12}#yme .yme-opts button.ok{background:#2F9E5B;border-color:#2F9E5B}#yme .yme-opts button:disabled{opacity:.4}
-#yme .yme-tools{display:grid;grid-template-columns:repeat(9,1fr);gap:2px}
+#yme .yme-tools{display:grid;grid-template-columns:repeat(6,1fr);gap:3px}
 #yme .yme-tools button{border:none;background:rgba(255,255,255,.08);color:#fff;border-radius:9px;padding:6px 0 5px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:8.5px}
 #yme .yme-tools button i{font-size:18px}#yme .yme-tools button.on{background:#FFE14D;color:#1A1A1A}
 .yme-num{background:#fff;color:#0E1A12;border-radius:50%;font:800 11px/20px -apple-system,sans-serif;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.5);opacity:.8}.yme-num.on{background:#FFE14D;opacity:1}
 .ym-man{display:inline-flex;align-items:center;gap:3px;font:700 11px -apple-system,'Segoe UI',sans-serif;font-style:normal;color:#7A3E00;background:#FFE9B8;border:1px solid #E0A93A;border-radius:10px;padding:1px 7px;white-space:nowrap}.ym-man.s{font-size:10px;padding:0 6px}.ym-man i{font-size:11px}
 .yme-v{background:#fff;border:2px solid #FFE14D;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.6)}
 .yme-mid{background:rgba(14,26,18,.75);color:#FFE14D;border:1.5px solid #FFE14D;border-radius:50%;font:800 12px/13px -apple-system,sans-serif;text-align:center}
+.yme-mark{overflow:visible}.yme-mark i{position:absolute;left:1px;top:1px;width:12px;height:12px;background:#C8452D;border:2px solid #fff;transform:rotate(45deg);box-shadow:0 1px 3px rgba(0,0,0,.6)}.yme-mark span{position:absolute;left:18px;top:-3px;white-space:nowrap;background:rgba(14,26,18,.82);color:#fff;font:700 11px -apple-system,sans-serif;padding:2px 6px;border-radius:8px}
 .yme-bend{background:#FFE14D;border:2px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.6)}
 .ym-bk{display:flex;justify-content:center;align-items:baseline;flex-wrap:wrap;gap:3px 10px;font:12px -apple-system,'Segoe UI',sans-serif;color:#5A4520;margin:0 0 6px}
 .ym-bk span{display:inline-flex;align-items:baseline;gap:2px}.ym-bk small{font-size:9px;font-weight:800;color:#8A7A5E}.ym-bk b{font-size:14px;color:#1E2A1C}.ym-bk em{font-style:normal;font-size:11px;color:#8A6A2E}
 .ym-bk-i{display:inline-block;width:14px;height:9px;border-radius:50%;background:#F1E2B6;border:1px solid #B0915A;align-self:center}.ym-bk-l{font-weight:700}.ym-bk-x{font-size:10px;color:#8A7A5E}
+.ym-mk-i{display:inline-block;width:9px;height:9px;background:#C8452D;transform:rotate(45deg);align-self:center;margin-right:2px}.ym-mk small{font-size:10px;color:#8A2A18;font-weight:700;margin-right:2px}
 .ym-bk.c{margin:2px 0 0;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;gap:8px;scrollbar-width:none}.ym-bk.c b{font-size:12px}.ym-bk.c em{font-size:10px}
 .ym-gr.c{gap:5px;margin:0;flex-wrap:nowrap}.ym-gr.c span{display:inline-flex;align-items:baseline;gap:2px}.ym-gr.c small{font-size:9px;color:#8A7A5E;font-weight:700}.ym-gr.c b{font-size:13px}
 /* Release 622: Yardage book-blocket med hålkarta */
@@ -5349,9 +5351,11 @@ function ymFetchOsm(cdb) {
 function ymBuild(els, cdb) {
   var la0 = +cdb.lat, ln0 = +cdb.lng, KY = 111320, KX = 111320 * Math.cos(la0 * Math.PI / 180);
   var P = function(p){ return [(p.lon - ln0) * KX, (p.lat - la0) * KY]; };
-  var holes = [], feats = [], areas = [];
+  var holes = [], feats = [], areas = [], marks = [];
   els.forEach(function(e){
     var t = e.tags || {};
+    // Release 642: egna märken (t.ex. bäck, layup) från ritverktyget – en punkt per märke, knuten till ett hål
+    if(t.golf === 'mark') { if(e.geometry && e.geometry.length) marks.push({ ref: parseInt(t.ref, 10), n: String(t.name || '').slice(0, 24), g: P(e.geometry[0]) }); return; }
     if(t.leisure === 'golf_course') {
       if(e.type === 'way' && e.geometry) areas.push([e.geometry.map(P)]);
       else if(e.members) areas.push(e.members.filter(function(m){ return m.role !== 'inner' && m.geometry; }).map(function(m){ return m.geometry.map(P); }));
@@ -5418,7 +5422,8 @@ function ymBuild(els, cdb) {
       var own = (f.t === 'fairway' || f.t === 'green' || f.t === 'bunker' || f.t === 'tee') ? (dmin < 24 ? 1 : 0) : 1;
       fs.push({ t: f.t, o: own, g: s.map(function(p){ return Math.round(p[0]) + ',' + Math.round(p[1]); }).join(' ') });
     });
-    var ord = { wood: 0, water: 1, fairway: 2, path: 3, tee: 4, green: 5, bunker: 6 };
+    marks.forEach(function(m){ if(m.ref !== +ref) return; var r = Rt(m.g); fs.push({ t: 'mark', o: 1, n: m.n, g: Math.round(r[0]) + ',' + Math.round(r[1]) }); });
+    var ord = { wood: 0, water: 1, fairway: 2, path: 3, tee: 4, green: 5, bunker: 6, mark: 7 };
     fs.sort(function(x, y){ return (ord[x.t] - ord[y.t]) || (x.o - y.o); });
     out[ref] = { p: h.par, len: Math.round(len), xr: Math.round(xr), y0: y0, y1: Math.round(y1), l: line.map(function(p){ return Math.round(p[0]) + ',' + Math.round(p[1]); }).join(' '), f: fs };
   });
@@ -5479,7 +5484,12 @@ function ymGeo(h, tee) {
     bk.push({ to: Math.round(near), over: Math.round(far), side: Math.abs(cr) < 1e-6 || bd < 4 ? 'M' : (cr > 0 ? 'V' : 'H'), c: c, out: out, a: pr.a });
   });
   bk.sort(function(x, y){ return x.to - y.to; });
-  return { L: L, cum: cum, tot: tot, tees: tees, idx: idx, sel: sel, len: Math.round(mid), front: Math.round(mid + front), mid: Math.round(mid), back: Math.round(mid + back), n: n, bk: bk };
+  // Release 642: egna märken – avstånd från vald tee och vad som är kvar till greenens mitt
+  var mk = [];
+  F.forEach(function(f){ if(f.t !== 'mark') return; var p = pts(f.g)[0]; if(!p) return;
+    mk.push({ n: f.n || 'Märke', p: p, d: Math.round(Math.hypot(p[0] - sel.c[0], p[1] - sel.c[1])), rem: Math.round(Math.hypot(p[0] - end[0], p[1] - end[1])) }); });
+  mk.sort(function(x, y){ return x.d - y.d; });
+  return { L: L, cum: cum, tot: tot, tees: tees, idx: idx, sel: sel, len: Math.round(mid), front: Math.round(mid + front), mid: Math.round(mid), back: Math.round(mid + back), n: n, bk: bk, mk: mk };
 }
 function ymTeeBar() {
   var t = ymTee();
@@ -5559,6 +5569,7 @@ var YME_TOOLS = [
   { k: 'bend', l: 'Brytpunkt', i: 'ti-route', h: 'Doglegs: tryck där spellinjen svänger. Punkterna går att dra.' },
   { k: 'water', l: 'Vatten', i: 'ti-droplet', h: 'Tryck runt vattnet, minst tre punkter, och tryck Klar.' },
   { k: 'fairway', l: 'Fairway', i: 'ti-road', h: 'Valfritt: tryck runt fairwayn och tryck Klar.' },
+  { k: 'mark', l: 'Märke', i: 'ti-map-pin', h: 'Tryck där du vill mäta till, t.ex. framkant bäck eller en layup-punkt, och ge märket ett namn. Hålkartan visar avståndet från tee och vad som är kvar till green.' },
   { k: 'edit', l: 'Ändra', i: 'ti-vector', h: 'Tryck på en green eller bunker. Dra punkterna ut till kanten, tryck + för fler punkter eller ändra storleken. Dubbeltryck på en punkt tar bort den.' },
   { k: 'del', l: 'Radera', i: 'ti-eraser', h: 'Tryck på en yta eller brytpunkt för att ta bort den.' }
 ];
@@ -5691,7 +5702,11 @@ function ymeTap(ll) {
   var outline = k === 'water' || k === 'fairway' || ((k === 'green' || k === 'bunker') && _yme.shape);
   if(outline) { _yme.tmp.push(p); ymeOpts(); ymeDraw(); return; }
   ymeSnap();
-  if(k === 'bend') { d.holes[h] = d.holes[h] || {}; (d.holes[h].bends = d.holes[h].bends || []).push(p); }
+  if(k === 'mark') {
+    var nm = prompt('Namn på märket (t.ex. Bäcken, Layup, Dike):', 'Layup'); if(nm == null) { _yme.undo.pop(); return; }
+    (d.marks = d.marks || []).push({ id: uid(), h: h, p: p, n: String(nm).trim().slice(0, 24) || 'Märke' });
+  }
+  else if(k === 'bend') { d.holes[h] = d.holes[h] || {}; (d.holes[h].bends = d.holes[h].bends || []).push(p); }
   else {
     if(k === 'green') d.f = d.f.filter(function(f){ return !(f.h === h && f.t === 'green'); }); // en green per hål
     d.f.push({ id: uid(), t: k, h: h, g: ymeCircle(p, YME_SIZE[k][_yme.size], k === 'tee' ? 8 : 14) });
@@ -5706,7 +5721,7 @@ function ymeFinish() {
 }
 function ymeClearHole() {
   var h = _yme.hole; if(!confirm('Ta bort allt du ritat på hål ' + h + '?')) return; ymeSnap();
-  _yme.d.f = _yme.d.f.filter(function(f){ return f.h !== h; }); delete _yme.d.holes[h]; ymeDraw();
+  _yme.d.f = _yme.d.f.filter(function(f){ return f.h !== h; }); _yme.d.marks = (_yme.d.marks || []).filter(function(m){ return m.h !== h; }); delete _yme.d.holes[h]; ymeDraw();
 }
 function ymeDraw() {
   if(!_yme || !_yme.layer) return;
@@ -5736,6 +5751,16 @@ function ymeDraw() {
     mk.on('dragstart', function(){ ymeSnap(); });
     mk.on('dragend', function(e){ var q = e.target.getLatLng(); hh.bends[bi] = [+q.lat.toFixed(7), +q.lng.toFixed(7)]; ymeDraw(); });
     if(del) mk.on('click', function(e){ L.DomEvent.stop(e); ymeSnap(); hh.bends.splice(bi, 1); ymeDraw(); });
+  });
+  // märken för aktuellt hål: dragbara, tryck i Radera för att ta bort, tryck annars för att byta namn
+  (d.marks || []).forEach(function(m){
+    if(m.h !== h) return;
+    var line = ymeLine(h), dist = line ? Math.round(ymeDist(line[0], m.p)) : null;
+    var mk = L.marker(m.p, { draggable: !del, icon: L.divIcon({ className: 'yme-mark', html: '<i></i><span>' + esc(m.n) + (dist != null ? ' ' + dist + ' m' : '') + '</span>', iconSize: [14, 14] }) }).addTo(lay);
+    mk.on('dragstart', function(){ ymeSnap(); });
+    mk.on('dragend', function(e){ var q = e.target.getLatLng(); m.p = [+q.lat.toFixed(7), +q.lng.toFixed(7)]; ymeDraw(); });
+    mk.on('click', function(e){ L.DomEvent.stop(e); if(del) { ymeSnap(); d.marks = d.marks.filter(function(x){ return x !== m; }); ymeDraw(); return; }
+      var nn = prompt('Byt namn på märket:', m.n); if(nn != null && nn.trim()) { ymeSnap(); m.n = nn.trim().slice(0, 24); ymeDraw(); } });
   });
   if(_yme.tmp.length) {
     L.polyline(_yme.tmp.concat(_yme.tmp.length > 2 ? [_yme.tmp[0]] : []), { color: '#FFE14D', weight: 2, dashArray: '5 4', interactive: false }).addTo(lay);
@@ -5779,7 +5804,7 @@ function ymeStatus() {
   var el = document.getElementById('yme-hl');
   if(el) el.innerHTML = '<b>Hål ' + h + (par ? ' · Par ' + par : '') + '</b><small>' +
     (line ? ymeLen(line) + ' m' + (sc ? ' (scorekort ' + sc + ')' : '') : (!nt ? 'Lägg tee' : '') + (!nt && !hasG ? ' och ' : '') + (!hasG ? 'lägg green' : '')) +
-    ' · ' + nt + ' tee · ' + nb + ' bunkrar</small>';
+    ' · ' + nt + ' tee · ' + nb + ' bunkrar' + ((d.marks || []).filter(function(m){ return m.h === h; }).length ? ' · ' + (d.marks || []).filter(function(m){ return m.h === h; }).length + ' märken' : '') + '</small>';
   var done = 0; for(var i = 1; i <= ymeNHoles(); i++) if(ymeLine(i)) done++;
   var st = document.getElementById('yme-st'); if(st) st.textContent = done + ' av ' + ymeNHoles() + ' hål klara' + (_yme.dirty ? ' · ej sparat' : '');
 }
@@ -5861,6 +5886,7 @@ function ymeSave() {
     var tag = f.t === 'water' ? { golf: 'water_hazard' } : (f.t === 'wood' ? { natural: 'wood' } : { golf: f.t });
     els.push({ type: 'way', tags: tag, geometry: g2(f.g.concat([f.g[0]])) });
   });
+  (d.marks || []).forEach(function(m){ if(m.h && ymeLine(m.h)) els.push({ type: 'node', tags: { golf: 'mark', ref: String(m.h), name: m.n }, geometry: g2([m.p]) }); });
   var data = ymBuild(els, _yme.cdb);
   if(!data.holes) { alert('Kunde inte bygga hålkartorna.'); return; }
   data.src = 'manual'; data.by = (currentUser && currentUser.username) || '';
@@ -5960,6 +5986,11 @@ function ymPrepRun() {
   step(0);
 }
 // Release 634: bunkrar inom räckhåll från tee – V/H = vänster/höger om spellinjen, M = mitt i
+function ymMarkLine(G, compact) {
+  if(!G || !G.mk || !G.mk.length) return '';
+  return '<div class="ym-bk ym-mk' + (compact ? ' c' : '') + '" title="Egna märken: avstånd från vald tee (kvar till greenens mitt)"><i class="ym-mk-i"></i>' +
+    G.mk.map(function(m){ return '<span><small>' + esc(m.n) + '</small><b>' + m.d + '</b><em>›' + m.rem + '</em></span>'; }).join('') + (compact ? '' : '<span class="ym-bk-x">från tee › kvar</span>') + '</div>';
+}
 function ymBunkerLine(G, compact) {
   if(!G || !G.bk || !G.bk.length) return '';
   var it = G.bk.map(function(b){ return '<span><small>' + b.side + '</small><b>' + b.to + '</b><em>/' + b.over + '</em></span>'; }).join('');
@@ -6058,6 +6089,12 @@ function ymSVG(h, w, par, opt) {
     else { anc = 'middle'; x = Math.max(24 * k, Math.min(VW - 24 * k, so[0])); y = so[1] + (ddy >= 0 ? 12 : -5) * k; if(y > VH - 4 * k) y = so[1] - 5 * k; else if(y < 10 * k) y = so[1] + 12 * k; }
     o.push('<text x="' + f1(x) + '" y="' + f1(y) + '" text-anchor="' + anc + '" font-size="' + px(10.5) + '" font-weight="800" font-family="-apple-system,Segoe UI,Arial,sans-serif" fill="#5C3D0A" paint-order="stroke" stroke="#FBF3DD" stroke-width="' + px(2.8) + '">' + b.to + '<tspan font-size="' + px(8.5) + '" font-weight="600" fill="#8A6A2E">/' + b.over + '</tspan></text>');
   });
+  // Release 642: egna märken – röd romb med namn och avstånd från vald tee
+  (G.mk || []).forEach(function(m){
+    var q = T(m.p), r = 4.2 * k, right = q[0] < VW * .62;
+    o.push('<path d="M' + f1(q[0]) + ',' + f1(q[1] - r) + ' L' + f1(q[0] + r) + ',' + f1(q[1]) + ' L' + f1(q[0]) + ',' + f1(q[1] + r) + ' L' + f1(q[0] - r) + ',' + f1(q[1]) + 'Z" fill="#C8452D" stroke="#fff" stroke-width="' + px(1.2) + '"/>');
+    o.push('<text x="' + f1(q[0] + (right ? 7 : -7) * k) + '" y="' + f1(q[1] + 3.5 * k) + '" text-anchor="' + (right ? 'start' : 'end') + '" font-size="' + px(10) + '" font-weight="800" font-family="-apple-system,Segoe UI,Arial,sans-serif" fill="#8A2A18" paint-order="stroke" stroke="#FBF3DD" stroke-width="' + px(2.8) + '">' + esc(m.n) + ' ' + m.d + '</text>');
+  });
   // Spellinjen från vald tee
   var LP = [sel.c]; for(var li = 1; li < L.length; li++) if(G.cum[li] > sel.a + 2) LP.push(L[li]);
   o.push('<path d="' + sm(LP, false) + '" fill="none" stroke="#FFFDF4" stroke-width="' + px(2.6) + '" opacity=".75"/><path d="' + sm(LP, false) + '" fill="none" stroke="#1E1E1E" stroke-width="' + px(1.3) + '" stroke-dasharray="' + px(4) + ' ' + px(3) + '"/>');
@@ -6102,7 +6139,7 @@ function ymBookHTML(course, hole, n, st, hd, par, len, cE) {
   // Release 632: bilden fyller hela skärmhöjden (beskärs lite i sidorna) så att blocket går ut genom nederkanten
   if(g.cover) { IH = Math.max(vh, vw / g.ar); IW = IH * g.ar; ox = (vw - IW) / 2; oy = 0; }
   var X = function(f){ return ox + f * IW; }, Y = function(f){ return oy + f * IH; };
-  var tp = g.top, bp = g.bot, pw = X(tp.r) - X(tp.l), ph = Y(tp.b) - Y(tp.t), G = hd ? ymGeo(hd, ymTee()) : null, hdH = Math.max(34, ph * .1) + (G ? 26 : 0) + (G && G.bk && G.bk.length ? 20 : 0);
+  var tp = g.top, bp = g.bot, pw = X(tp.r) - X(tp.l), ph = Y(tp.b) - Y(tp.t), G = hd ? ymGeo(hd, ymTee()) : null, hdH = Math.max(34, ph * .1) + (G ? 26 : 0) + (G && G.bk && G.bk.length ? 20 : 0) + (G && G.mk && G.mk.length ? 20 : 0);
   var mapW = pw - 16, mapH = ph - 12 - hdH, map;
   // Stående karta i sidans fulla bredd (läsbar skala) – skrollas inom sidan och börjar vid green
   // Release 630: hela hålet ryms på sidan – nyp för att zooma, dra för att flytta, dubbeltryck för 2,5×
@@ -6117,7 +6154,7 @@ function ymBookHTML(course, hole, n, st, hd, par, len, cE) {
     '<div class="ymb-img" style="left:' + ox + 'px;top:' + oy + 'px;width:' + IW + 'px;height:' + IH + 'px;background-image:url(&quot;' + roomImg('ymBook') + '&quot;)"></div>' +
     '<button type="button" class="ymb-x" onclick="gbClose()" aria-label="Stäng" style="top:' + Math.max(8, Y(.02)) + 'px;right:' + Math.max(8, vw - X(.97)) + 'px"><i class="ti ti-x"></i></button>' +
     '<div class="ymb-top" style="left:' + (X(tp.l) + 8) + 'px;top:' + (Y(tp.t) + 6) + 'px;width:' + (pw - 16) + 'px;height:' + (ph - 12) + 'px">' +
-      '<div class="ymb-h" style="height:' + hdH + 'px"><b style="font-size:' + Math.max(15, Math.min(21, Math.round(pw / 17))) + 'px">Hål ' + hole + (par ? ' · Par ' + par : '') + ' · ' + (G ? G.len : (len || '–')) + ' m</b><small>' + esc(course) + (ymIsManual(st.data) ? ' · ' + ymManualTag(st.data, true) : ' · kartdata © OpenStreetMap') + (isAdmin() && st.state !== 'loading' ? ' · <a href="#" onclick="ymRefetch(\'' + cE + '\');return false">Hämta om</a> · <a href="#" onclick="ymeOpen(\'' + cE + '\',' + hole + ');return false">Rita</a>' : '') + '</small>' + (G ? '<div class="ymb-row">' + ymTeeBar() + ymGreenLine(G, true) + '</div>' + ymBunkerLine(G, true) : '') + '</div>' +
+      '<div class="ymb-h" style="height:' + hdH + 'px"><b style="font-size:' + Math.max(15, Math.min(21, Math.round(pw / 17))) + 'px">Hål ' + hole + (par ? ' · Par ' + par : '') + ' · ' + (G ? G.len : (len || '–')) + ' m</b><small>' + esc(course) + (ymIsManual(st.data) ? ' · ' + ymManualTag(st.data, true) : ' · kartdata © OpenStreetMap') + (isAdmin() && st.state !== 'loading' ? ' · <a href="#" onclick="ymRefetch(\'' + cE + '\');return false">Hämta om</a> · <a href="#" onclick="ymeOpen(\'' + cE + '\',' + hole + ');return false">Rita</a>' : '') + '</small>' + (G ? '<div class="ymb-row">' + ymTeeBar() + ymGreenLine(G, true) + '</div>' + ymBunkerLine(G, true) + ymMarkLine(G, true) : '') + '</div>' +
       '<div class="ymb-mapbox" style="height:' + mapH + 'px">' + map + '</div>' +
       '</div>' +
     '<div class="ymb-bot" style="left:' + X(bp.l) + 'px;top:' + btop + 'px;width:' + (X(bp.r) - X(bp.l)) + 'px;height:' + (Y(bp.b) - btop) + 'px;padding-left:' + padL + 'px;--L:' + L.toFixed(2) + 'px;--fs:' + fs + 'px">' +
@@ -6147,7 +6184,7 @@ function ymRender() {
   var html = '<div class="ym-page">' +
     '<div class="gb-card-h">' + (roomImg('ymBook') ? '<button type="button" class="ym-back" onclick="_ymBig=false;ymRender()"><i class="ti ti-chevron-left"></i> Blocket</button>' : '<span><i class="ti ti-notebook"></i> Yardage book</span>') + '<button type="button" onclick="gbClose()" aria-label="Stäng"><i class="ti ti-x"></i></button></div>' +
     '<h3 class="ym-t">Hål ' + hole + (par ? ' · Par ' + par : '') + ' · ' + (G ? G.len : (len || '–')) + ' m</h3><div class="ym-s">' + esc(course) + '</div>' +
-    ymTeeBar() + ymGreenLine(G) + ymBunkerLine(G) +
+    ymTeeBar() + ymGreenLine(G) + ymBunkerLine(G) + ymMarkLine(G) +
     '<div class="ym-map">' + map + '</div>' +
     '<div class="ym-tips"><b>Gängets tips</b>' + (tips.length ? tips.map(gbTipHTML).join('') : '<p class="empty">Inga tips för hålet ännu.</p>') + '</div>' +
     '<div class="ym-foot">' + nav(-1) + '<button type="button" class="btn btn-primary btn-sm" onclick="gbOpenWrite(\'' + cE + '\',' + hole + ')"><i class="ti ti-pencil"></i> Skriv tips</button>' + nav(1) + '</div>' +
@@ -31708,6 +31745,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (642)',
+    items: [
+      { type: 'new', text: 'Rita hålen: nytt verktyg Märke. Tryck ut en punkt – t.ex. framkant på en bäck, en dike eller en bra layup-punkt – och ge den ett namn. Hålkartan visar märket som en röd romb med avståndet från vald tee, och under greenavstånden står hur långt det är till märket och vad som är kvar till greenens mitt. Märken kan dras, byta namn (tryck på dem) och tas bort med Radera.' }
+    ]
+  },
   {
     date: '11 december 2026 (641)',
     items: [
