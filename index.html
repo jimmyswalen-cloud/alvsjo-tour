@@ -822,6 +822,7 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 .ymb-row{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:3px;flex-wrap:nowrap;white-space:nowrap}
 .ymb-row .ym-tees{margin:0;gap:4px}.ymb-row .ym-tees button{padding:2px 6px;font-size:10px;gap:3px}.ymb-row .ym-tees button i{width:9px;height:9px}
 .btn .ym-ico{width:14px;height:17px;vertical-align:middle}
+.card.home-done{background:linear-gradient(180deg,#F4F7F2,#fff)}
 #yme{position:fixed;inset:0;z-index:9000;background:#0E1A12;display:flex;flex-direction:column;color:#fff;font-family:-apple-system,'Segoe UI',sans-serif}
 #yme .yme-top{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 10px 6px}
 #yme .yme-tt{flex:1;min-width:0;display:flex;flex-direction:column}#yme .yme-tt b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#yme .yme-tt small{font-size:11px;color:#A9C2AE}
@@ -838,6 +839,7 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 #yme .yme-tools button i{font-size:18px}#yme .yme-tools button.on{background:#FFE14D;color:#1A1A1A}
 .yme-num{background:#fff;color:#0E1A12;border-radius:50%;font:800 11px/20px -apple-system,sans-serif;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.5);opacity:.8}.yme-num.on{background:#FFE14D;opacity:1}
 .ym-man{display:inline-flex;align-items:center;gap:3px;font:700 11px -apple-system,'Segoe UI',sans-serif;font-style:normal;color:#7A3E00;background:#FFE9B8;border:1px solid #E0A93A;border-radius:10px;padding:1px 7px;white-space:nowrap}.ym-man.s{font-size:10px;padding:0 6px}.ym-man i{font-size:11px}
+.yme-wait{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:800;background:rgba(14,26,18,.9);color:#FFE14D;font:700 13px -apple-system,sans-serif;padding:8px 14px;border-radius:18px;white-space:nowrap;pointer-events:none}
 .yme-v{background:#fff;border:2px solid #FFE14D;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.6)}
 .yme-mid{background:rgba(14,26,18,.75);color:#FFE14D;border:1.5px solid #FFE14D;border-radius:50%;font:800 12px/13px -apple-system,sans-serif;text-align:center}
 .yme-mark{overflow:visible}.yme-mark i{position:absolute;left:1px;top:1px;width:12px;height:12px;background:#C8452D;border:2px solid #fff;transform:rotate(45deg);box-shadow:0 1px 3px rgba(0,0,0,.6)}.yme-mark span{position:absolute;left:18px;top:-3px;white-space:nowrap;background:rgba(14,26,18,.82);color:#fff;font:700 11px -apple-system,sans-serif;padding:2px 6px;border-radius:8px}
@@ -5369,7 +5371,7 @@ function ymBuild(els, cdb) {
     else if(t.golf === 'water_hazard' || t.golf === 'lateral_water_hazard' || t.natural === 'water') k = 'water';
     else if(t.golf === 'path' || t.golf === 'cartpath') k = 'path';
     else if(t.natural === 'wood' || t.landuse === 'forest') k = 'wood';
-    if(k) feats.push({ t: k, g: g });
+    if(k) feats.push({ t: k, g: g, ref: parseInt(t.ref, 10) || 0 }); // release 643: ref = hålet ytan ritades på i appen
   });
   var base = { v: YM_VER, at: Date.now(), src: 'osm', chk: 2 };
   if(!holes.length) { base.none = true; return base; }
@@ -5406,7 +5408,7 @@ function ymBuild(els, cdb) {
     var BX = xr + 30, BY0 = y0 - 30, BY1 = y1 + 30;
     var fs = [];
     feats.forEach(function(f){
-      var lim = f.t === 'wood' ? 1e9 : (f.t === 'water' ? 70 : 50), dmin = 1e9;
+      var mine = f.ref && f.ref === +ref, lim = f.t === 'wood' ? 1e9 : (mine ? 160 : (f.t === 'water' ? 70 : 50)), dmin = 1e9;
       for(var i = 0; i < f.g.length; i += Math.max(1, Math.floor(f.g.length / 40))) dmin = Math.min(dmin, dLine(f.g[i], L));
       if(dmin > lim) return;
       var g = f.g.map(Rt);
@@ -5419,7 +5421,7 @@ function ymBuild(els, cdb) {
       var s = [], prev = null;
       g.forEach(function(q){ if(!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) >= 2.5) { s.push(q); prev = q; } });
       if(s.length < (closed ? 3 : 2)) return;
-      var own = (f.t === 'fairway' || f.t === 'green' || f.t === 'bunker' || f.t === 'tee') ? (dmin < 24 ? 1 : 0) : 1;
+      var own = (f.t === 'fairway' || f.t === 'green' || f.t === 'bunker' || f.t === 'tee') ? (mine || (!f.ref && dmin < 24) ? 1 : 0) : 1;
       fs.push({ t: f.t, o: own, g: s.map(function(p){ return Math.round(p[0]) + ',' + Math.round(p[1]); }).join(' ') });
     });
     marks.forEach(function(m){ if(m.ref !== +ref) return; var r = Rt(m.g); fs.push({ t: 'mark', o: 1, n: m.n, g: Math.round(r[0]) + ',' + Math.round(r[1]) }); });
@@ -5476,7 +5478,7 @@ function ymGeo(h, tee) {
     if(Math.hypot(c[0] - end[0], c[1] - end[1]) < 40) return;
     var near = 1e9, far = 0; g.forEach(function(p){ var d = Math.hypot(p[0] - sel.c[0], p[1] - sel.c[1]); if(d < near) near = d; if(d > far) far = d; });
     if(near < 60 || near > 320) return;
-    var pr = proj(c); if(pr.d > 45 || pr.a < sel.a) return;
+    var pr = proj(c); if((pr.d > 45 && !f.o) || pr.d > 90 || pr.a < sel.a) return;
     // vilken sida av spellinjen (sett från tee mot green)
     var bi = 1, bd = 1e9; for(var i = 1; i < L.length; i++) { var A0 = L[i - 1], B0 = L[i], ddx = B0[0] - A0[0], ddy = B0[1] - A0[1], l2 = ddx * ddx + ddy * ddy || 1, t = Math.max(0, Math.min(1, ((c[0] - A0[0]) * ddx + (c[1] - A0[1]) * ddy) / l2)), dd = Math.hypot(A0[0] + t * ddx - c[0], A0[1] + t * ddy - c[1]); if(dd < bd) { bd = dd; bi = i; } }
     var SA = L[bi - 1], SB = L[bi], cr = (SB[0] - SA[0]) * (c[1] - SA[1]) - (SB[1] - SA[1]) * (c[0] - SA[0]);
@@ -5623,7 +5625,7 @@ function ymeBuildUI() {
       '<div class="yme-tt"><b>' + esc(_yme.course) + '</b><small id="yme-st">Laddar…</small></div>' +
       '<button type="button" class="btn btn-primary btn-sm" onclick="ymeSave()"><i class="ti ti-device-floppy"></i> Spara</button></div>' +
     '<div class="yme-hole"><button type="button" class="yme-ib" onclick="ymeHole(-1)"><i class="ti ti-chevron-left"></i></button><div id="yme-hl"></div><button type="button" class="yme-ib" onclick="ymeHole(1)"><i class="ti ti-chevron-right"></i></button></div>' +
-    '<div id="yme-map"></div>' +
+    '<div style="position:relative;flex:1;min-height:0;display:flex"><div id="yme-map" style="flex:1"></div><div id="yme-wait" class="yme-wait"><i class="ti ti-loader-2"></i> Hämtar banan… vänta innan du ritar</div></div>' +
     '<div class="yme-bot"><div id="yme-hint" class="yme-hint"></div><div id="yme-opts" class="yme-opts"></div>' +
       '<div class="yme-tools">' + YME_TOOLS.map(function(t){ return '<button type="button" data-k="' + t.k + '" onclick="ymeTool(\'' + t.k + '\')"><i class="ti ' + t.i + '"></i><span>' + t.l + '</span></button>'; }).join('') +
       '<button type="button" onclick="ymeUndo()"><i class="ti ti-arrow-back-up"></i><span>Ångra</span></button></div></div>';
@@ -5695,7 +5697,7 @@ function ymeLine(h) {
 function ymeLen(line) { var s = 0; for(var i = 1; i < line.length; i++) s += ymeDist(line[i - 1], line[i]); return Math.round(s); }
 function ymeTap(ll) {
   if(!_yme) return;
-  if(!_yme.ready) { try { showPushToast('Vänta lite', 'Banan hämtas fortfarande – rita när den syns.'); } catch(e) {} return; }
+  if(!_yme.ready) { alert('Banan hämtas fortfarande. Vänta tills hålen syns och rita sedan – annars försvinner det du ritat.'); return; }
   var p = [+ll.lat.toFixed(7), +ll.lng.toFixed(7)], k = _yme.tool, h = _yme.hole, d = _yme.d;
   if(k === 'del') return;
   if(k === 'edit') { if(_yme.sel) { _yme.sel = null; ymeOpts(); ymeDraw(); } return; }
@@ -5823,7 +5825,7 @@ function ymeLoadDraft() {
   }).catch(function(){ ymeImportOsm(); });
 }
 function ymeAfterLoad(msg) {
-  if(!_yme) return; _yme.ready = true; ymeDraw(); ymeFit();
+  if(!_yme) return; _yme.ready = true; var w0 = document.getElementById('yme-wait'); if(w0) w0.remove(); ymeDraw(); ymeFit();
   if(msg) try { showPushToast('Rita hålen', msg); } catch(e) {}
 }
 function ymeImportOsm() {
@@ -5884,21 +5886,34 @@ function ymeSave() {
   d.f.forEach(function(f){
     if(!f.g || f.g.length < 3) return;
     var tag = f.t === 'water' ? { golf: 'water_hazard' } : (f.t === 'wood' ? { natural: 'wood' } : { golf: f.t });
+    if(f.h && f.t !== 'wood') tag.ref = String(f.h);
     els.push({ type: 'way', tags: tag, geometry: g2(f.g.concat([f.g[0]])) });
   });
   (d.marks || []).forEach(function(m){ if(m.h && ymeLine(m.h)) els.push({ type: 'node', tags: { golf: 'mark', ref: String(m.h), name: m.n }, geometry: g2([m.p]) }); });
   var data = ymBuild(els, _yme.cdb);
   if(!data.holes) { alert('Kunde inte bygga hålkartorna.'); return; }
+  // Release 643: Firestore tar max 1 MB per bana – glesa ut skogen tills det ryms (skog är bara bakgrund)
+  var wood = d.f.filter(function(f){ return f.t === 'wood'; }), sz = function(){ return JSON.stringify(d).length + JSON.stringify(data).length; };
+  for(var pass = 0; pass < 4 && sz() > 880000 && wood.length; pass++) {
+    wood.forEach(function(f){ if(f.g.length > 12) { var stp = 2; f.g = f.g.filter(function(q, i){ return i % stp === 0; }); } });
+    els = els.filter(function(e){ return !(e.tags && e.tags.natural === 'wood'); }).concat(wood.map(function(f){ return { type: 'way', tags: { natural: 'wood' }, geometry: g2(f.g.concat([f.g[0]])) }; }));
+    data = ymBuild(els, _yme.cdb);
+  }
+  if(sz() > 880000) { d.f = d.f.filter(function(f){ return f.t !== 'wood'; }); els = els.filter(function(e){ return !(e.tags && e.tags.natural === 'wood'); }); data = ymBuild(els, _yme.cdb); }
+  if(sz() > 1000000) { alert('Ritningen är för stor att spara. Ta bort några stora ytor (vatten/fairway).'); return; }
   data.src = 'manual'; data.by = (currentUser && currentUser.username) || '';
   var draw = JSON.stringify(d);
-  if(draw.length > 800000) { alert('Ritningen är för stor att spara. Ta bort några stora ytor (vatten/fairway).'); return; }
+  // kvitto: hur många bunkrar hålet har i den sparade kartan jämfört med ritningen
+  var hh0 = _yme.hole, drawnB = d.f.filter(function(f){ return f.h === hh0 && f.t === 'bunker'; }).length,
+      builtB = data.holes[hh0] ? (data.holes[hh0].f || []).filter(function(f){ return f.t === 'bunker' && f.o; }).length : 0;
   var ck = _yme.ck, course = _yme.course, st = document.getElementById('yme-st');
   if(st) st.textContent = 'Sparar…';
   YM_COL.doc(ymDocId(ck)).set(Object.assign({ ck: ck, course: course, draw: draw }, data)).then(function(){
     var keep = Object.assign({}, data); ymLocalSet(ck, keep);
     _ym[ck] = { state: 'ok', data: keep, msg: '', t: Date.now() };
     if(_yme) { _yme.dirty = false; ymeStatus(); }
-    showPushToast('Hålkartorna sparade', course + ' · ' + n + ' hål');
+    showPushToast('Hålkartorna sparade', course + ' · ' + n + ' hål · hål ' + hh0 + ': ' + builtB + ' bunkrar');
+    if(builtB < drawnB) alert('Obs: ' + (drawnB - builtB) + ' av bunkrarna du ritade på hål ' + hh0 + ' hamnade för långt från hålets spellinje och kom inte med. Lägg en brytpunkt eller flytta bunkern närmare.');
   }).catch(function(e){ console.warn('yme save', e); if(st) st.textContent = 'Kunde inte spara'; alert('Kunde inte spara: ' + (e && e.message || e)); });
 }
 // Release 641: egenritade banor märks tydligt
@@ -11224,9 +11239,13 @@ function quickDeclineFromHome(tourId, eventIndex) {
 // Release 404: samma lägesknapp som på deltävlingen (Anmäl dig / Gå med i / skapa boll /
 // Väntar på boll / Din boll / Ändra svar) på startsidans kort "Kommande runda". Den lyser
 // gult när spelaren behöver agera (inte svarat eller anmäld utan boll i fritt läge).
+// Release 644: spelaren har skickat in sitt scorekort för deltävlingen – då är rondens egna knappar (boll, live scoring) klara
+function myRoundSubmitted(t, e) {
+  try { var me = getMyPi(t); return me >= 0 && !!(e.scoreSubmissions || []).find(function(x){ return x.pi === me; }); } catch(x) { return false; }
+}
 function homeSignupBtnHTML(t, ei) {
   try {
-    var e = t.events[ei]; if(!e || e.closed) return '';
+    var e = t.events[ei]; if(!e || e.closed || myRoundSubmitted(t, e)) return '';
     var me = getMyPi(t); if(me < 0) return '';
     var r = sfReg(e, me), g = sfGroupOf(e, me), lbl, ic, act = false;
     if(g) { lbl = 'Din boll'; ic = 'ti-golf'; }
@@ -11464,11 +11483,12 @@ function renderHomeNextRoundWidget() {
     return;
   }
 
-  var eyebrow = info.isFuture ? 'Kommande runda' : 'Väntar på resultat från samtliga spelare'; // release 452
+  var done = myRoundSubmitted(t, e); // release 644
+  var eyebrow = done ? '<i class="ti ti-circle-check"></i> Din rond är klar' + (e.closed ? '' : ' · deltävlingen pågår') : (info.isFuture ? 'Kommande runda' : 'Väntar på resultat från samtliga spelare'); // release 452
   el.innerHTML =
-    '<div class="card" style="margin-bottom:20px;padding:0;overflow:hidden;cursor:pointer" onclick="goToEventOnTourPage(\''+t.id+'\',\''+e.id+'\')">'+
+    '<div class="card' + (done ? ' home-done' : '') + '" style="margin-bottom:20px;padding:0;overflow:hidden;cursor:pointer" onclick="goToEventOnTourPage(\''+t.id+'\',\''+e.id+'\')">'+
       '<div style="display:flex;align-items:stretch">'+
-        (img ? homeTileImgHTML(img) : '<div style="width:88px;background:var(--surface2);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-golf" style="font-size:28px;color:var(--text-3)"></i></div>')+
+        (img ? homeTileImgHTML(img, done) : '<div style="width:88px;background:var(--surface2);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-golf" style="font-size:28px;color:var(--text-3)"></i></div>')+
         '<div style="padding:12px 14px;flex:1;min-width:0">'+
           '<div style="font-size:11px;font-weight:700;color:var(--green-dark);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px">'+eyebrow+'</div>'+
           '<div style="font-weight:700;font-size:15px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(e.name)+'</div>'+
@@ -11486,12 +11506,12 @@ function renderHomeNextRoundWidget() {
       '</div>'+
       '<div id="home-submit-reminder"></div>'+
       '<div class="home-actions">'+ // release 442: en rad med lika breda knappar (ikon över text)
-        (info.groupIndex != null ? '<button class="btn btn-sm" style="background:#123A4D;border-color:#123A4D;color:#fff;padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap" onclick="event.stopPropagation();goToMyLiveScoring(\''+t.id+'\',\''+e.id+'\','+info.groupIndex+')"><i class="ti ti-broadcast"></i> Live scoring</button>' : '')+
+        (info.groupIndex != null && !done ? '<button class="btn btn-sm" style="background:#123A4D;border-color:#123A4D;color:#fff;padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap" onclick="event.stopPropagation();goToMyLiveScoring(\''+t.id+'\',\''+e.id+'\','+info.groupIndex+')"><i class="ti ti-broadcast"></i> Live scoring</button>' : '')+
         homeSignupBtnHTML(t, info.eventIndex)+
         '<button class="btn btn-sm" style="padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap" onclick="event.stopPropagation();goToMySideBetsFromHome(\''+t.id+'\','+info.eventIndex+')"><i class="ti ti-target-arrow"></i> Side bets</button>'+
         '<span id="home-live-table-btn"></span>'+
         (e.course ? ymGuideBtnHTML(e.course, 1, 'btn btn-sm', 'padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap') : '')+ // release 635
-        '<button class="btn btn-primary btn-sm" style="padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap" onclick="event.stopPropagation();goToMyNextRound(\''+t.id+'\','+info.eventIndex+')"><i class="ti ti-edit"></i> Mitt resultat</button>'+
+        '<button class="btn ' + (done ? '' : 'btn-primary ') + 'btn-sm" style="padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap" onclick="event.stopPropagation();goToMyNextRound(\''+t.id+'\','+info.eventIndex+')"><i class="ti ti-' + (done ? 'file-check' : 'edit') + '"></i> ' + (done ? 'Mitt scorekort' : 'Mitt resultat') + '</button>'+
       '</div>'+
     '</div>'+
     '<div style="height:1px;background:var(--border);margin:0 0 20px"></div>';
@@ -18088,11 +18108,13 @@ function renderSignupFlow() {
   if(!e) { _sf = null; closeModal(); return; }
   var reg = sfReg(e, me), myG = sfGroupOf(e, me), h = '';
   var closedWhy = sfClosedReason(e);
+  // Release 644: scorekortet är inskickat – då går det inte att byta, lämna eller skapa boll för deltävlingen
+  if(!closedWhy && _sf.step === 'choose' && myRoundSubmitted(t, e)) closedWhy = 'Din rond är spelad och scorekortet inskickat – bollen kan inte ändras längre.';
   if(closedWhy && _sf.step !== 'done') {
     h += sfHead(t, e, 'ANMÄLAN') +
       '<div style="padding:12px;border-radius:12px;background:var(--surface2);font-size:13px;margin-bottom:12px"><i class="ti ti-lock" style="color:var(--text-3)"></i> ' + esc(closedWhy) + '</div>' +
       (myG ? '<div style="font-size:12px;color:var(--text-3);margin-bottom:10px">Din boll: <b>' + esc(sfDateLbl(myG.date)) + (sfTimeLbl(myG) ? ' · ' + esc(sfTimeLbl(myG)) : '') + '</b></div>' : '') +
-      '<div class="row" style="justify-content:flex-end"><button class="btn btn-primary" onclick="_sf=null;closeModal()">Stäng</button></div>';
+      '<div class="row" style="justify-content:space-between">' + (isAdmin() ? '<button class="btn btn-sm" onclick="_sf=null;openRegister(' + _sf.ei + ')"><i class="ti ti-list"></i> Alla anmälningar</button>' : '<span></span>') + '<button class="btn btn-primary" onclick="_sf=null;closeModal()">Stäng</button></div>';
     showModal(h, true, true);
     return;
   }
@@ -31745,6 +31767,20 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '11 december 2026 (644)',
+    items: [
+      { type: 'improved', text: 'När du har skickat in ditt scorekort i en deltävling som fortfarande pågår (t.ex. en spelperiod i simulatorn) står det "Din rond är klar" på startsidans kort. Knapparna Live scoring och Din boll försvinner, Mitt resultat blir Mitt scorekort, och Tabell, Side bets och Banguide finns kvar. Anmälan låses för dig: det går inte längre att byta, lämna eller skapa boll för den deltävlingen.' }
+    ]
+  },
+  {
+    date: '11 december 2026 (643)',
+    items: [
+      { type: 'fixed', text: 'Rita hålen: en bunker du ritar på ett hål hör nu alltid till det hålet och visas fullt ut, även om den ligger en bit från spellinjen. Tidigare kunde en sådan bunker visas mycket blekt eller falla bort helt.' },
+      { type: 'fixed', text: 'Rita hålen: en skylt på kartan visar när banan fortfarande hämtas, och den som försöker rita för tidigt får ett tydligt besked i stället för att trycket försvinner. Efter Spara visas hur många bunkrar hålet fick, med en varning om någon inte kom med.' },
+      { type: 'fixed', text: 'Rita hålen: på skogsrika banor kunde ritningen bli för stor för databasen så att sparningen misslyckades. Skogen glesas nu ut automatiskt så att det ryms.' }
+    ]
+  },
   {
     date: '11 december 2026 (642)',
     items: [
