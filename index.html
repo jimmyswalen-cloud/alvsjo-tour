@@ -840,6 +840,14 @@ body:has(#yme) #lab-banner{display:none}
 #yme .yme-tools button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #yme .yme-tools button i{font-size:18px}#yme .yme-tools button.on{background:#FFE14D;color:#1A1A1A}
 .yme-num{background:#fff;color:#0E1A12;border-radius:50%;font:800 11px/20px -apple-system,sans-serif;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.5);opacity:.8}.yme-num.on{background:#FFE14D;opacity:1}
+.mj-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px 2px 6px;border-radius:999px;background:linear-gradient(135deg,#FCEBB0 0%,#E9BE4F 45%,#B8862A 100%);color:#3A2600;font:800 11px/1.3 -apple-system,'Segoe UI',sans-serif;letter-spacing:.06em;text-transform:uppercase;box-shadow:0 1px 2px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.6);border:1px solid #9C7020;vertical-align:middle;white-space:nowrap}
+.mj-badge.s{font-size:9.5px;padding:1px 7px 1px 5px}.mj-badge em{font-style:normal;font-weight:700;opacity:.8;letter-spacing:0}
+.mj-star{display:inline-block;width:11px;height:11px;background:#7A4E00;clip-path:polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);flex-shrink:0}
+.mj-badge.s .mj-star{width:9px;height:9px}
+.mj-ribbon{position:absolute;left:0;right:0;bottom:8px;display:flex;align-items:center;justify-content:center;gap:4px;padding:3px 0;background:linear-gradient(90deg,rgba(184,134,42,.0),rgba(233,190,79,.95) 18%,rgba(252,235,176,.98) 50%,rgba(233,190,79,.95) 82%,rgba(184,134,42,0));color:#3A2600;font:800 10px/1.2 -apple-system,sans-serif;letter-spacing:.14em;text-shadow:0 1px 0 rgba(255,255,255,.5)}
+.mj-ribbon .mj-star{width:9px;height:9px}
+.card.home-major{border:2px solid #D9A93E!important;box-shadow:0 0 0 3px rgba(233,190,79,.25),0 4px 14px rgba(0,0,0,.18)}
+.rcp-note .t .mj-badge{transform:translateY(-2px)}
 .wall-plink{color:inherit;font-weight:700;text-decoration:none;border-bottom:1px dotted rgba(0,0,0,.35)}.wall-plink:active{color:var(--green-dark)}
 .ym-man{display:inline-flex;align-items:center;gap:3px;font:700 11px -apple-system,'Segoe UI',sans-serif;font-style:normal;color:#7A3E00;background:#FFE9B8;border:1px solid #E0A93A;border-radius:10px;padding:1px 7px;white-space:nowrap}.ym-man.s{font-size:10px;padding:0 6px}.ym-man i{font-size:11px}
 .yme-wait{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:800;background:rgba(14,26,18,.9);color:#FFE14D;font:700 13px -apple-system,sans-serif;padding:8px 14px;border-radius:18px;white-space:nowrap;pointer-events:none}
@@ -4789,7 +4797,7 @@ function rcpBoardItem() {
   }
   if(nx && !nx.declined) {
     var isT = nxDate === today, e = nx.event, tr = nx.tour, dn = myRoundSubmitted(tr, e); // release 645: rond inskickad
-    return { live: isT && !dn, hide: '', kicker: (dn ? '✓ Din rond är klar' : (isT ? 'Idag' : 'Nästa tävling')) + ' · ' + tr.name, title: e.name,
+    return { major: !!e.isMajor, live: isT && !dn, hide: '', kicker: (dn ? '✓ Din rond är klar' : (isT ? 'Idag' : 'Nästa tävling')) + ' · ' + tr.name, title: e.name,
       line: (isT || dn ? '' : formatSvDateFull(nx.date) + ' · ') + (e.course && e.course !== e.name ? e.course : '') + (dn ? ' · scorekortet inskickat' : (nx.registered ? ' · anmäld' : '')),
       plate: isT ? e.name + ' spelas idag' : '', btn: dn ? 'Livetabell' : (nx.registered ? 'Till rundan ↓' : 'Anmäl dig'),
       go: dn ? "openLiveFollow('" + e.id + "','" + tr.id + "')" : (nx.registered ? "rcpScrollTo('home-next-round-widget')" : 'goToMyRegistration(\'' + tr.id + '\',' + nx.eventIndex + ')'), warn: !nx.registered && !dn,
@@ -4821,7 +4829,7 @@ function rcpBoardUpdate() {
   bd.style.display = '';
   bd.innerHTML = '<div class="rcp-note' + (it.live ? ' live' : '') + '" onclick="' + it.go + '">' +
     '<div class="k">' + (it.live ? '<span class="dot"></span>' : '') + esc(it.kicker) + '</div>' +
-    '<div class="t">' + esc(it.title) + '</div>' +
+    '<div class="t">' + esc(it.title) + (it.major ? ' ' + majorBadgeHTML(true) : '') + '</div>' +
     (it.line ? '<div class="l">' + esc(it.line) + '</div>' : '') +
     '<div class="bs"><span class="b' + (it.warn ? ' warn' : '') + '">' + esc(it.btn) + ' <i class="ti ti-chevron-right"></i></span>' +
     (it.btn2 ? '<span class="b b2" onclick="event.stopPropagation();' + it.go2 + '"><i class="ti ti-trophy"></i> ' + esc(it.btn2) + '</span>' : '') + '</div></div>';
@@ -11784,6 +11792,8 @@ function renderHomeRyderWidget() {
 
 // Release 482: bilden i startsidans tävlingskort beskärs inte längre - hela bilden (t.ex. en
 // tourlogga) visas, och tomrummet runt fylls med en suddig, mörkare version av samma bild.
+// Release 664: Major-märke (guldpläkett med stjärna, ren CSS) – på tavlan och i kortet Kommande runda
+function majorBadgeHTML(small) { return '<span class="mj-badge' + (small ? ' s' : '') + '" title="Major – ger 1,5× OoM-poäng"><span class="mj-star"></span>Major' + (small ? '' : ' <em>1,5×</em>') + '</span>'; }
 function homeTileImgHTML(img, gray) {
   return '<div style="width:96px;flex-shrink:0;position:relative;overflow:hidden;background:#0E1411">'+
     '<div aria-hidden="true" style="position:absolute;inset:-14px;background:url(\''+img+'\') center/cover no-repeat;filter:blur(12px) brightness(.5)'+(gray?' grayscale(60%)':'')+'"></div>'+
@@ -11803,7 +11813,8 @@ function renderHomeNextRoundWidget() {
   var img = (t && t.tileImg) || getEventImage(e); // egen bild för kommande tävling (t.tileImg) har företräde
   var imgP = !(t && t.tileImg) && e ? getCourseImageP(e.course) : null; // release 659: stående banbild
   var autoCrop = !(t && t.tileImg) && !imgP && img && e; // release 660: banbilden beskärs automatiskt till stående
-  var tileHTML = function(gray){ return imgP ? homeTilePortraitHTML(imgP, gray) : (autoCrop ? homeTilePortraitHTML(img, gray, getCourseCropX(e.course)) : homeTileImgHTML(img, gray)); };
+  var tileHTML0 = function(gray){ return imgP ? homeTilePortraitHTML(imgP, gray) : (autoCrop ? homeTilePortraitHTML(img, gray, getCourseCropX(e.course)) : homeTileImgHTML(img, gray)); };
+  var tileHTML = function(gray){ var h0 = tileHTML0(gray); return e && e.isMajor ? '<div style="position:relative;display:flex;flex-shrink:0">' + h0 + '<span class="mj-ribbon"><span class="mj-star"></span>MAJOR</span></div>' : h0; };
   var dateLabel = formatSvDateFull(info.date);
 
   if(info.declined) {
@@ -11866,11 +11877,11 @@ function renderHomeNextRoundWidget() {
   var done = myRoundSubmitted(t, e); // release 644
   var eyebrow = done ? '<i class="ti ti-circle-check"></i> Din rond är klar' + (e.closed ? '' : ' · deltävlingen pågår') : (info.isFuture ? 'Kommande runda' : 'Väntar på resultat från samtliga spelare'); // release 452
   el.innerHTML =
-    '<div class="card' + (done ? ' home-done' : '') + '" style="margin-bottom:20px;padding:0;overflow:hidden;cursor:pointer" onclick="goToEventOnTourPage(\''+t.id+'\',\''+e.id+'\')">'+
+    '<div class="card' + (done ? ' home-done' : '') + (e.isMajor && !done ? ' home-major' : '') + '" style="margin-bottom:20px;padding:0;overflow:hidden;cursor:pointer;position:relative" onclick="goToEventOnTourPage(\''+t.id+'\',\''+e.id+'\')">'+
       '<div style="display:flex;align-items:stretch">'+
         (img || imgP ? (done ? '<div style="position:relative;display:flex;flex-shrink:0">' + tileHTML(true) + '<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:rgba(29,158,117,.92);color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;box-shadow:0 2px 8px rgba(0,0,0,.4)"><i class="ti ti-check"></i></span></div>' : tileHTML(false)) : '<div style="width:88px;background:var(--surface2);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-golf" style="font-size:28px;color:var(--text-3)"></i></div>')+
         '<div style="padding:12px 14px;flex:1;min-width:0">'+
-          '<div style="font-size:11px;font-weight:700;color:var(--green-dark);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px">'+eyebrow+'</div>'+
+          '<div style="font-size:11px;font-weight:700;color:var(--green-dark);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+eyebrow+(e.isMajor ? majorBadgeHTML(true) : '')+'</div>'+
           '<div style="font-weight:700;font-size:15px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(e.name)+'</div>'+
           '<div style="font-size:12px;color:var(--text-2);margin-top:2px">'+esc(t.name+(t.season?' '+t.season:''))+'</div>'+
           '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;margin-top:6px">'+
@@ -12150,6 +12161,7 @@ function renderToursList() {
         buildTop3HTML(t, true)+
         '<div class="row" style="gap:6px">'+
           '<button class="btn btn-primary btn-sm" onclick="event.stopPropagation();enterTour(\''+t.id+'\')"><i class="ti ti-arrow-right"></i> Öppna</button>'+
+          (isAdmin() ? '<button class="btn btn-sm" onclick="event.stopPropagation();editTourFromList(\''+t.id+'\')"><i class="ti ti-edit"></i> Redigera</button>' : '')+ // release 663
           (isAdmin() ? '<button class="btn btn-sm btn-danger" onclick="event.stopPropagation();delTour(\''+t.id+'\')"><i class="ti ti-trash"></i></button>' : '')+
         '</div>'+
       '</div>'+
@@ -12319,6 +12331,16 @@ function selfUnregisterTour(id) {
   renderTourSearchList();
 }
 
+// Release 663: Redigera direkt från tourlistan – öppnar touren och samma redigering som inne i touren
+function editTourFromList(id) {
+  if(!isAdmin()) return;
+  enterTour(id);
+  setTimeout(function(){
+    var t = getTour(); if(!t || t.id !== id) return;
+    _editTourDraft = null;
+    if(!isRyderTour(t) && !tourHasStarted(t)) openEditTour(); else openRenameTour();
+  }, 250);
+}
 function delTour(id) {
   if(!isAdmin()) return;
   var t=S.tours.find(function(x){return x.id===id;});
@@ -32250,6 +32272,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '12 december 2026 (664)',
+    items: [
+      { type: 'improved', text: 'Majors syns tydligt: guldmärket ★ MAJOR står vid deltävlingens namn på tavlan i guldramen och i kortet Kommande runda, kortet får guldkant och bilden ett guldband med MAJOR.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (663)',
+    items: [
+      { type: 'new', text: 'Tourlistan (Pågående, Kommande, Historiska): admin har en Redigera-knapp på varje tour. Touren öppnas och redigeringen startar direkt – full redigering för tourer som inte startat, annars namn, säsong och bilder.' }
+    ]
+  },
   {
     date: '12 december 2026 (662)',
     items: [
