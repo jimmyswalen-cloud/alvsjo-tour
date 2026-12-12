@@ -846,6 +846,7 @@ body:has(#yme) #lab-banner{display:none}
 .mj-badge.s .mj-star{width:9px;height:9px}
 .mj-ribbon{position:absolute;left:0;right:0;bottom:8px;display:flex;align-items:center;justify-content:center;gap:4px;padding:3px 0;background:linear-gradient(90deg,rgba(184,134,42,.0),rgba(233,190,79,.95) 18%,rgba(252,235,176,.98) 50%,rgba(233,190,79,.95) 82%,rgba(184,134,42,0));color:#3A2600;font:800 10px/1.2 -apple-system,sans-serif;letter-spacing:.14em;text-shadow:0 1px 0 rgba(255,255,255,.5)}
 .mj-ribbon .mj-star{width:9px;height:9px}
+.ev-banner-wrap{position:relative}.ev-banner-wrap .ev-major{position:absolute;right:10px;bottom:22px;transform:scale(1.15);transform-origin:right bottom;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))}
 .card.home-major{border:2px solid #D9A93E!important;box-shadow:0 0 0 3px rgba(233,190,79,.25),0 4px 14px rgba(0,0,0,.18)}
 .rcp-note .t .mj-badge{transform:translateY(-2px)}
 .wall-plink{color:inherit;font-weight:700;text-decoration:none;border-bottom:1px dotted rgba(0,0,0,.35)}.wall-plink:active{color:var(--green-dark)}
@@ -3168,7 +3169,11 @@ function initFirebaseSync(onFirstLoad) {
     alert('Kunde inte ansluta till molndatabasen. Kontrollera internetanslutning och ladda om sidan.');
   });
   COURSE_BANK_REF.onSnapshot(function(doc) {
+    var firstBank = !window._courseBankLoaded; window._courseBankLoaded = true;
     courseBank = (doc.exists && doc.data()) ? doc.data() : {};
+    // Release 665: bildbanken laddas efter startsidan – rita om kortet Kommande runda så att banans
+    // stående bild (och valt utsnitt) syns direkt, inte först nästa gång startsidan ritas
+    clearTimeout(window._cbRerender); window._cbRerender = setTimeout(function(){ try { if(currentUser) renderHomeNextRoundWidget(); } catch(e) {} try { if(currentUser && typeof renderHomeRyderWidget === 'function') renderHomeRyderWidget(); } catch(e) {} }, firstBank ? 50 : 300);
   }, function(err) {
     console.error('Course bank listen failed', err);
   });
@@ -18413,14 +18418,14 @@ function eventCardHTML(i,e) {
       chatBtn;
   var statusBadgeEv = '<span class="badge '+(e.closed?'badge-gray':'badge-green')+'" style="display:flex;align-items:center;gap:4px">'+(e.closed?'<i class="ti ti-circle-check" style="font-size:13px"></i> Färdigspelad':'Öppen')+'</span>';
   return '<div class="card" id="event-card-'+e.id+'" style="'+(e.img?'padding-top:0;':'')+'padding-bottom:0;overflow:hidden'+(e.isFinal?';border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)':'')+'">'+
-    (getEventImage(e)?'<img src="'+getEventImage(e)+'" loading="lazy" decoding="async" class="event-banner'+(e.closed?' event-banner-closed':'')+'" alt="'+esc(e.name)+'">':'')+
+    (getEventImage(e)?(e.isMajor?'<div class="ev-banner-wrap">':'')+'<img src="'+getEventImage(e)+'" loading="lazy" decoding="async" class="event-banner'+(e.closed?' event-banner-closed':'')+'" alt="'+esc(e.name)+'">'+(e.isMajor?'<span class="ev-major">'+majorBadgeHTML()+'</span></div>':''):'')+ // release 666: Major-märket på bilden
     '<div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px">'+
       '<div style="min-width:0"><div style="font-weight:600;font-size:16px">'+(e.isFinal?'<i class="ti ti-flag" style="color:var(--gold)"></i> ':'')+(e.isMajor?'<i class="ti ti-star" style="color:var(--gold)"></i> ':'')+e.name+'</div>'+
         '<div style="font-size:13px;color:var(--text-2);margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
           '<button type="button" class="ev-course" onclick="openEventCourseScorecard('+i+')" title="Visa banans scorekort"><i class="ti ti-map-pin" style="font-size:12px"></i> '+esc(e.course)+'</button>'+
           '<span style="padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600;'+tc+'">'+tl+'</span>'+
           (e.isFinal?'<span class="badge badge-gold">Final</span>':'')+
-          (e.isMajor?'<span class="badge badge-gold"><i class="ti ti-star" style="font-size:10px"></i> Major 1.5x</span>':'')+
+          (e.isMajor?majorBadgeHTML():'')+
         '</div>'+
       '</div>'+
       '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex-shrink:0">'+registerBtn+statusBadgeEv+'</div>'+
@@ -32272,6 +32277,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '12 december 2026 (666)',
+    items: [
+      { type: 'improved', text: 'Deltävlingarna i touren: majors har guldmärket ★ MAJOR 1,5× på banbilden, och samma märke ersätter den gamla Major-etiketten vid namnet.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (665)',
+    items: [
+      { type: 'fixed', text: 'Startsidan: banans stående bild visades inte i kortet Kommande runda när appen just hade startat – bildbanken laddades efter att kortet ritats, så det automatiska utsnittet visades i stället. Nu ritas kortet om när bildbanken är laddad.' }
+    ]
+  },
   {
     date: '12 december 2026 (664)',
     items: [
