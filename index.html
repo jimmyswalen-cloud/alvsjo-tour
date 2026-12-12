@@ -4795,6 +4795,17 @@ function rcpBoardItem() {
       go: dn ? "openLiveFollow('" + e.id + "','" + tr.id + "')" : (nx.registered ? "rcpScrollTo('home-next-round-widget')" : 'goToMyRegistration(\'' + tr.id + '\',' + nx.eventIndex + ')'), warn: !nx.registered && !dn,
       btn2: dn ? 'Mitt scorekort' : (isT ? 'Livetabell' : ''), go2: dn ? 'goToMyNextRound(\'' + tr.id + '\',' + nx.eventIndex + ')' : (isT ? "openLiveFollow('" + e.id + "','" + tr.id + "')" : '') };
   }
+  // Release 661: inget inbokat för dig – visa klubbhusets närmaste kommande (eller pågående) tour i stället för en tom tavla
+  try {
+    var today2 = hcpTodayISO(), cand = clubTours().filter(function(t){ var g = tourStatusGroup(t); return g === 'upcoming' || g === 'ongoing'; }).map(function(t){ var r = tourDateRange(t); return { t: t, r: r, g: tourStatusGroup(t) }; })
+      .filter(function(x){ return x.r || x.g === 'ongoing'; }).sort(function(a, b){ return (a.g === 'ongoing' ? '0' : '1') + ((a.r && a.r.start) || '') < (b.g === 'ongoing' ? '0' : '1') + ((b.r && b.r.start) || '') ? -1 : 1; });
+    if(cand.length) {
+      var ct = cand[0], inT = getMyPi(ct.t) >= 0;
+      return { calm: true, kicker: ct.g === 'ongoing' ? 'Pågår i klubbhuset' : 'Kommande tour', title: ct.t.name + (ct.t.season && String(ct.t.name).indexOf(ct.t.season) < 0 ? ' ' + ct.t.season : ''),
+        line: (ct.r ? (ct.g === 'ongoing' ? 'Pågår till ' + formatSvDateFull(ct.r.end) : 'Startar ' + formatSvDateFull(ct.r.start)) : '') + ((ct.t.events || []).length ? ' · ' + ct.t.events.length + ' deltävlingar' : '') + (inT ? '' : ' · du är inte med än'),
+        btn: inT ? 'Öppna touren' : 'Anmäl dig', go: inT ? "enterTour('" + ct.t.id + "')" : 'openToursRoom()', btn2: cand.length > 1 ? 'Alla tourer' : '', go2: cand.length > 1 ? 'openToursRoom()' : '' };
+    }
+  } catch(e) { console.warn('rcp fallback', e); }
   return { calm: true, kicker: 'Receptionen', title: 'Inga tävlingar inbokade', line: 'Kolla tourerna eller starta en sällskapsrond.', btn: 'Tourerna', go: 'openToursRoom()' };
 }
 function rcpBoardUpdate() {
@@ -11499,14 +11510,15 @@ function formatSvDateFull(iso) {
 function findMyNextRoundInfo() {
   if(!currentUser) return null;
   var accessIds = currentUser.tourAccess || [];
-  if(!accessIds.length) return null;
   var todayStr = hcpTodayISO();
   var today = new Date(todayStr+'T00:00:00');
   var best = null, bestDiff = Infinity;
   clubTours().forEach(function(t){
-    if(accessIds.indexOf(t.id) < 0) return;
     var myPi = getMyPi(t);
     if(myPi < 0) return;
+    // Release 662: är man med i tourens spelarlista (t.ex. admin som skapat touren och anmält sig) räknas
+    // touren även om den saknas i ens tourAccess – annars syntes inte ens egen anmälan på startsidan
+    if(accessIds.indexOf(t.id) < 0 && !(t.events || []).some(function(e){ return (e.registrations || []).some(function(r){ return (typeof r === 'object' ? r.pi : r) === myPi; }); })) return;
     (t.events||[]).forEach(function(e, ei){
       if(e.closed) return;
       var regsRaw = e.registrations || [];
@@ -32238,6 +32250,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '12 december 2026 (662)',
+    items: [
+      { type: 'fixed', text: 'Startsidan: en deltävling du är anmäld till syns nu i Kommande runda och på tavlan även om touren saknas i din touråtkomst (t.ex. när admin skapat en tour och anmält sig själv). Tidigare stod det "Inga tävlingar inbokade".' }
+    ]
+  },
+  {
+    date: '12 december 2026 (661)',
+    items: [
+      { type: 'improved', text: 'Startsidans tavla: har du inget inbokat visas klubbhusets närmaste kommande (eller pågående) tour – t.ex. "Kommande tour · Testtpur 2028 · Startar 20 maj 2027" – med Öppna touren, eller Anmäl dig om du inte är med än, i stället för "Inga tävlingar inbokade".' }
+    ]
+  },
   {
     date: '12 december 2026 (660)',
     items: [
