@@ -838,6 +838,7 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 #yme .yme-tools button{border:none;background:rgba(255,255,255,.08);color:#fff;border-radius:9px;padding:6px 0 5px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:8.5px}
 #yme .yme-tools button i{font-size:18px}#yme .yme-tools button.on{background:#FFE14D;color:#1A1A1A}
 .yme-num{background:#fff;color:#0E1A12;border-radius:50%;font:800 11px/20px -apple-system,sans-serif;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.5);opacity:.8}.yme-num.on{background:#FFE14D;opacity:1}
+.wall-plink{color:inherit;font-weight:700;text-decoration:none;border-bottom:1px dotted rgba(0,0,0,.35)}.wall-plink:active{color:var(--green-dark)}
 .ym-man{display:inline-flex;align-items:center;gap:3px;font:700 11px -apple-system,'Segoe UI',sans-serif;font-style:normal;color:#7A3E00;background:#FFE9B8;border:1px solid #E0A93A;border-radius:10px;padding:1px 7px;white-space:nowrap}.ym-man.s{font-size:10px;padding:0 6px}.ym-man i{font-size:11px}
 .yme-wait{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:800;background:rgba(14,26,18,.9);color:#FFE14D;font:700 13px -apple-system,sans-serif;padding:8px 14px;border-radius:18px;white-space:nowrap;pointer-events:none}
 .yme-v{background:#fff;border:2px solid #FFE14D;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.6)}
@@ -973,6 +974,8 @@ html.v-upd body{background:#2A150A}
 .scb-t td{text-align:center;padding:0;height:34px;border-bottom:1px solid #E3D6B5;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .scb-t td+td{border-left:1px solid #EFE4C8}
 .scb-t tr.scb-h td{background:#1F4D33;color:#F4EAD0;height:28px;font-size:11.5px;font-weight:700;letter-spacing:.02em}
+.scb-hc{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 1px 3px;line-height:1.1}.scb-hc span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.scb-av{width:26px;height:26px;border-radius:50%;object-fit:cover;border:1.5px solid #F0CF7E;display:block;flex-shrink:0;background:#2E6B48}.scb-av-i{display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#F4EAD0}
 .scb-t tr.scb-h td.pen{background:#2E6B48;box-shadow:inset 0 -3px 0 #F0CF7E}
 .scb-t td.ix{color:#8A7A5A;font-weight:500;font-size:11px}
 .scb-t tr.next td{color:#A89878}
@@ -996,6 +999,7 @@ html.v-upd body{background:#2A150A}
 .scb-pad{background:#FBF3E2;border:1px solid #D9C9A4;border-radius:6px;padding:8px;margin-bottom:10px;position:sticky;bottom:calc(var(--bnav-h,0px) + 10px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 -6px 18px rgba(60,40,10,.18),0 6px 14px rgba(60,40,10,.18)}
 body.has-bnav .scb-pad{bottom:calc(98px + env(safe-area-inset-bottom))}
 body.kb-open .scb-pad{position:static}
+body.kb-open #lab-banner{display:none}
 .scb-pad-h{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:12.5px;color:#5B4A2A;margin-bottom:7px}
 .scb-pad-h b{color:#2A1B08}.scb-pad-h .xs{color:#BA7517;font-weight:700}
 .scb-pad-h .clr{margin-left:auto;border:none;background:none;color:#B42318;font:700 12px -apple-system,sans-serif;cursor:pointer}
@@ -1405,6 +1409,8 @@ html[data-theme="dark"] .info-banner{background:#14283A;border-color:#2F5878}
 .cw-cstar.on{color:#F2C14E}
 .cw-ctx{padding:8px 10px 10px}
 .cw-cname{font-weight:700;font-size:14px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cw-cname.cw-c2{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.cw-cclub{font-size:11px;font-weight:600;color:var(--text-3);line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:1px}
 .cw-cextra{font-size:11px;color:var(--text-2);font-weight:600;margin-top:3px;line-height:1.3}
 .cw-cmeta{font-size:11px;margin-top:3px}
 @media (min-width:700px){ .cw-cgrid{grid-template-columns:repeat(3,minmax(0,1fr))} }
@@ -5580,6 +5586,7 @@ var YME_SIZE = { green: [9, 12, 15], bunker: [4, 7, 11], tee: [4, 4, 4] };
 
 function ymeOpen(course, hole, ok) {
   if(!isAdmin()) return;
+  _afterModalClose = null;
   course = String(course || '').trim(); if(!course) return;
   // Release 641: säkerhetsfråga innan en bana från OpenStreetMap blir egenritad
   if(!ok) {
@@ -5939,9 +5946,184 @@ function ymeBtnHTML(course, hole, cls, style) {
 // Release 638: från banprofilen direkt till banans sida i Yardage book
 var _gbPending = null;
 function openYardageBookFor(course) {
+  _afterModalClose = null;
   try { closeModal(); } catch(e) {}
   _gbPending = String(course || '');
   openCourseBook('gamebook');
+}
+// ── Release 649: KONTROLLERA OCH RÄTTA BANANS PAR/INDEX ─────────────────────
+// 1) "Stämmer inte?" på varje hål i live scoring – rätta par/index mitt i rundan utan att nollställa.
+// 2) Snabbkontroll av hela scorekortet innan första slaget, med automatiska varningar.
+// 3) Simulatorbanor får en egen Trackman-version (course.tm) som används i simulator-tourer,
+//    så att en rättning för Trackman aldrig ändrar den riktiga banan – och tvärtom.
+function eventCourse(e) {
+  if(!e) return null;
+  var nm = String(e.course || '').trim().toLowerCase();
+  var c = (courseDb || []).find(function(x){ return x.name.toLowerCase() === nm; });
+  if(!c || !c.tm || !c.tm.holePars || !c.tm.holePars.length) return c;
+  var sim = false; try { sim = !!(e.id && isSimEventId(e.id)); } catch(x) {}
+  if(!sim) return c;
+  return Object.assign({}, c, { holePars: c.tm.holePars.slice(), holeHcpIndex: (c.tm.holeHcpIndex || []).slice(), par: c.tm.holePars.reduce(function(a, b){ return a + (+b || 0); }, 0), _tm: true });
+}
+// Varningar för ett scorekort: summa par, index som saknas eller finns två gånger
+function cfIssues(pars, idx, coursePar) {
+  var n = pars.length, out = [], sum = pars.reduce(function(a, b){ return a + (+b || 0); }, 0);
+  if(coursePar && +coursePar && sum !== +coursePar) out.push('Summan av par är ' + sum + ' men banan står som par ' + coursePar + '.');
+  var seen = {}, dup = [];
+  idx.forEach(function(v){ v = +v; if(!v) return; if(seen[v]) dup.push(v); seen[v] = 1; });
+  if(dup.length) out.push('Index ' + dup.filter(function(v, i, a){ return a.indexOf(v) === i; }).join(', ') + ' finns på flera hål.');
+  var miss = []; for(var i = 1; i <= n; i++) if(!seen[i]) miss.push(i);
+  if(miss.length && miss.length < n) out.push('Index ' + miss.join(', ') + ' saknas.');
+  if(miss.length === n) out.push('Banan saknar index helt.');
+  if(pars.some(function(p){ return !(+p >= 3 && +p <= 6); })) out.push('Något hål saknar par.');
+  return out;
+}
+// Spara rättningen i bandatabasen: Trackman-version för simulator, annars den riktiga banan
+function cfSaveCourse(courseName, sim, pars, idx, note) {
+  try {
+    var c = (courseDb || []).find(function(x){ return x.name.toLowerCase() === String(courseName || '').trim().toLowerCase(); });
+    if(!c) return;
+    var who = (currentUser && (currentUser.name || currentUser.username)) || '';
+    var log = { at: Date.now(), by: who, sim: !!sim, note: String(note || '').slice(0, 140) };
+    if(sim) c.tm = { holePars: pars.slice(), holeHcpIndex: idx.slice(), by: who, at: Date.now() };
+    else { c.holePars = pars.slice(); c.holeHcpIndex = idx.slice(); c.par = pars.reduce(function(a, b){ return a + (+b || 0); }, 0); }
+    c.fixLog = (c.fixLog || []).concat([log]).slice(-10);
+    if(isAdmin()) saveCourseDb(); else COURSE_DB_REF.set({ courses: courseDb }).catch(function(e){ console.warn('courseDb (spelare)', e); });
+  } catch(e) { console.warn('cfSaveCourse', e); }
+}
+function cfLiveSim() { try { return !!(_liveScoring && _liveScoring.data && (_liveScoring.data.simulator || isLiveSim())); } catch(e) { return false; } }
+
+// ── 1) Rätta ett hål mitt i rundan ──
+function liveHoleFixOpen() { if(!_liveScoring || !_liveScoring.data) return; _liveScoring.fix = null; _liveScoring.mode = 'holefix'; renderLiveScoringView(); }
+function renderLiveHoleFixHTML() {
+  var d = _liveScoring.data, el = document.getElementById('live-scoring-modal-body'); if(!d || !el) return;
+  var h = _liveScoring.activeHole || 1, n = (d.holePars || []).length || 18;
+  var f = _liveScoring.fix || (_liveScoring.fix = { par: +(d.holePars || [])[h - 1] || 4, idx: +((d.holeHcpIndex || [])[h - 1]) || h });
+  var sim = cfLiveSim();
+  var chip = function(on, label, js){ return '<button type="button" onclick="' + js + '" style="min-width:44px;height:44px;border-radius:12px;border:2px solid ' + (on ? 'var(--green-dark)' : 'var(--border)') + ';background:' + (on ? 'var(--green-dark)' : 'var(--surface)') + ';color:' + (on ? '#fff' : 'var(--text)') + ';font-weight:800;font-size:16px">' + label + '</button>'; };
+  var who = (d.holeHcpIndex || []).indexOf(f.idx);
+  el.innerHTML = '<h3 style="margin:0 0 4px"><i class="ti ti-adjustments"></i> Rätta hål ' + h + '</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 14px">Välj det par och index som står ' + (sim ? 'på Trackman-skärmen' : 'på scorekortet') + '. Poängen räknas om direkt för alla i bollen – inget nollställs.</p>' +
+    '<div style="font-weight:700;font-size:13px;margin-bottom:6px">Par</div><div class="row" style="gap:8px;margin-bottom:16px">' +
+      [3, 4, 5, 6].map(function(p){ return chip(f.par === p, p, '_liveScoring.fix.par=' + p + ';renderLiveHoleFixHTML()'); }).join('') + '</div>' +
+    '<div style="font-weight:700;font-size:13px;margin-bottom:6px">Index (svårighet)</div><div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:10px">' +
+      Array.from({ length: n }, function(_, i){ return chip(f.idx === i + 1, i + 1, '_liveScoring.fix.idx=' + (i + 1) + ';renderLiveHoleFixHTML()'); }).join('') + '</div>' +
+    (who >= 0 && who !== h - 1 ? '<div style="font-size:12px;color:#8A5A00;background:var(--gold-light);padding:8px 10px;border-radius:8px;margin-bottom:10px"><i class="ti ti-arrows-exchange"></i> Index ' + f.idx + ' ligger i dag på hål ' + (who + 1) + '. Hålen byter index med varandra (hål ' + (who + 1) + ' får index ' + ((d.holeHcpIndex || [])[h - 1] || '–') + ').</div>' : '') +
+    '<div style="font-size:12px;color:var(--text-3);margin-bottom:12px"><i class="ti ti-info-circle"></i> Rättningen sparas också på banan' + (sim ? ' som Trackman-version (den riktiga banan ändras inte)' : '') + ' så att den stämmer nästa gång.</div>' +
+    '<div class="row" style="justify-content:space-between;gap:8px"><button class="btn" onclick="_liveScoring.mode=\'grid\';renderLiveScoringView()">Avbryt</button>' +
+    '<button class="btn" onclick="_liveScoring.mode=\'coursecheck\';_liveScoring.cc=null;renderLiveScoringView()"><i class="ti ti-list-numbers"></i> Hela scorekortet</button>' +
+    '<button class="btn btn-primary" onclick="liveHoleFixSave()"><i class="ti ti-check"></i> Spara</button></div>';
+}
+function liveHoleFixSave() {
+  var d = _liveScoring.data, f = _liveScoring.fix, h = _liveScoring.activeHole || 1; if(!d || !f) return;
+  var pars = (d.holePars || []).slice(), idx = (d.holeHcpIndex || []).slice(), n = pars.length;
+  while(idx.length < n) idx.push(idx.length + 1);
+  var oldIdx = idx[h - 1], other = idx.indexOf(f.idx), oldPar = pars[h - 1];
+  if(other >= 0 && other !== h - 1) idx[other] = oldIdx;
+  pars[h - 1] = f.par; idx[h - 1] = f.idx;
+  if(oldPar === f.par && oldIdx === f.idx) { _liveScoring.mode = 'grid'; renderLiveScoringView(); return; }
+  liveScoringRef().update({ holePars: pars, holeHcpIndex: idx, courseFixed: { at: Date.now(), by: (currentUser && currentUser.username) || '' }, updatedAt: Date.now() }).then(function(){
+    cfSaveCourse(d.courseName, cfLiveSim(), pars, idx, 'Hål ' + h + ': par ' + oldPar + '→' + f.par + ', index ' + oldIdx + '→' + f.idx);
+    _liveScoring.mode = 'grid'; renderLiveScoringView();
+    try { showPushToast('Hål ' + h + ' rättat', 'Par ' + f.par + ' · Index ' + f.idx + ' – poängen är omräknade'); } catch(e) {}
+  }).catch(function(e){ alert('Kunde inte spara rättningen: ' + (e && e.message || e)); });
+}
+
+// ── 2) Kontrollera hela scorekortet (före första slaget, eller när som helst) ──
+function cfGridHTML(pars, idx, fn) {
+  var n = pars.length, half = n > 9 ? Math.ceil(n / 2) : n;
+  var cell = function(i){
+    return '<div style="display:grid;grid-template-columns:30px 1fr 64px;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)">' +
+      '<b style="font-size:13px;text-align:center">' + (i + 1) + '</b>' +
+      '<div class="row" style="gap:4px">' + [3, 4, 5].map(function(p){ var on = +pars[i] === p; return '<button type="button" onclick="' + fn + '(' + i + ',\'p\',' + p + ')" style="flex:1;height:34px;border-radius:9px;border:1.5px solid ' + (on ? 'var(--green-dark)' : 'var(--border)') + ';background:' + (on ? 'var(--green-dark)' : 'var(--surface)') + ';color:' + (on ? '#fff' : 'var(--text-2)') + ';font-weight:700;font-size:14px">' + p + '</button>'; }).join('') + '</div>' +
+      '<select onchange="' + fn + '(' + i + ',\'i\',+this.value)" style="height:34px;margin:0;padding:0 4px;font-weight:700;text-align:center">' + Array.from({ length: n }, function(_, k){ return '<option value="' + (k + 1) + '"' + (+idx[i] === k + 1 ? ' selected' : '') + '>' + (k + 1) + '</option>'; }).join('') + '</select></div>';
+  };
+  var col = function(a, b){ var s = ''; for(var i = a; i < b; i++) s += cell(i); return s; };
+  return '<div style="display:grid;grid-template-columns:30px 1fr 64px;gap:6px;font-size:10px;font-weight:700;color:var(--text-3);letter-spacing:.06em"><span style="text-align:center">HÅL</span><span>PAR</span><span style="text-align:center">INDEX</span></div>' +
+    col(0, half) + (n > 9 ? '<div style="font-size:11px;font-weight:700;color:var(--text-3);margin:8px 0 2px">Ut ' + pars.slice(0, half).reduce(function(a, b){ return a + (+b || 0); }, 0) + ' · In ' + pars.slice(half).reduce(function(a, b){ return a + (+b || 0); }, 0) + '</div>' + col(half, n) : '');
+}
+function renderLiveCourseCheckHTML() {
+  var d = _liveScoring.data, el = document.getElementById('live-scoring-modal-body'); if(!d || !el) return;
+  var n = (d.holePars || []).length || 18;
+  var cc = _liveScoring.cc || (_liveScoring.cc = { pars: (d.holePars || []).slice(), idx: Array.from({ length: n }, function(_, i){ return +((d.holeHcpIndex || [])[i]) || 0; }) });
+  var sim = cfLiveSim(), c = (courseDb || []).find(function(x){ return x.name.toLowerCase() === String(d.courseName || '').toLowerCase(); });
+  var issues = cfIssues(cc.pars, cc.idx, sim ? null : (c && c.par));
+  var changed = JSON.stringify(cc.pars) !== JSON.stringify(d.holePars || []) || JSON.stringify(cc.idx) !== JSON.stringify((d.holeHcpIndex || []).map(Number));
+  var tot = cc.pars.reduce(function(a, b){ return a + (+b || 0); }, 0);
+  el.innerHTML = '<h3 style="margin:0 0 2px"><i class="ti ti-list-check"></i> Stämmer scorekortet?</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px">' + esc(d.courseName || '') + ' · par ' + tot + (sim ? ' · <b>Trackman</b>' : '') + '. Jämför med ' + (sim ? 'Trackman-skärmen (par och index visas när ni står på tee)' : 'scorekortet') + ' och rätta med ett tryck.</p>' +
+    (sim && c && c.tm ? '<div style="font-size:11px;color:var(--green-dark);margin-bottom:8px"><i class="ti ti-device-desktop"></i> Banans Trackman-version används' + (c.tm.by ? ' (rättad av ' + esc(c.tm.by) + ')' : '') + '.</div>' : '') +
+    (issues.length ? '<div style="font-size:12px;color:#8A3A00;background:#FFF1E0;border:1px solid #F0B37A;padding:8px 10px;border-radius:8px;margin-bottom:8px">' + issues.map(function(x){ return '<div><i class="ti ti-alert-triangle"></i> ' + esc(x) + '</div>'; }).join('') + '</div>' : '') +
+    '<div style="max-height:52vh;overflow:auto">' + cfGridHTML(cc.pars, cc.idx, 'liveCcSet') + '</div>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px">' +
+      '<button class="btn" onclick="_liveScoring.cc=null;liveCourseCheckDone(false)">' + (d.courseChecked ? 'Avbryt' : 'Hoppa över') + '</button>' +
+      '<button class="btn btn-primary" onclick="liveCourseCheckDone(true)"' + (cc.idx.some(function(v){ return !v; }) && changed ? ' disabled' : '') + '><i class="ti ti-check"></i> ' + (changed ? 'Spara rättningarna' : 'Stämmer ✓') + '</button></div>';
+}
+function liveCcSet(i, k, v) {
+  var cc = _liveScoring.cc; if(!cc) return;
+  if(k === 'p') cc.pars[i] = v;
+  else { var other = cc.idx.indexOf(v); if(other >= 0 && other !== i) cc.idx[other] = cc.idx[i]; cc.idx[i] = v; } // byt index mellan hålen
+  renderLiveCourseCheckHTML();
+}
+function liveCourseCheckDone(save) {
+  var d = _liveScoring.data, cc = _liveScoring.cc;
+  var next = function(){ _liveScoring.cc = null; _liveScoring.mode = d.shcpConfirmed ? 'grid' : 'shcp'; renderLiveScoringView(); };
+  var upd = { courseChecked: true, updatedAt: Date.now() };
+  var changed = save && cc && (JSON.stringify(cc.pars) !== JSON.stringify(d.holePars || []) || JSON.stringify(cc.idx) !== JSON.stringify((d.holeHcpIndex || []).map(Number)));
+  if(changed) { upd.holePars = cc.pars.slice(); upd.holeHcpIndex = cc.idx.slice(); upd.courseFixed = { at: Date.now(), by: (currentUser && currentUser.username) || '' }; }
+  liveScoringRef().update(upd).then(function(){
+    if(changed) { cfSaveCourse(d.courseName, cfLiveSim(), cc.pars, cc.idx, 'Scorekortet kontrollerat och rättat före/under rond'); try { showPushToast('Scorekortet rättat', 'Sparat på banan' + (cfLiveSim() ? ' som Trackman-version' : '')); } catch(e) {} }
+    next();
+  }).catch(function(){ next(); });
+}
+
+// ── 3) Admin: se och redigera banans Trackman-version (eller den riktiga) från banprofilen ──
+var _cfEd = null;
+function cfEditorOpen(courseId, which) {
+  if(!isAdmin()) return;
+  var c = (courseDb || []).find(function(x){ return x.id === courseId; }); if(!c || !c.holePars || !c.holePars.length) { alert('Banan saknar scorekort.'); return; }
+  var src = which === 'tm' && c.tm ? c.tm : c, n = c.holePars.length;
+  _cfEd = { id: courseId, which: which, pars: (src.holePars || c.holePars).slice(), idx: Array.from({ length: n }, function(_, i){ return +((src.holeHcpIndex || [])[i]) || 0; }) };
+  _afterModalClose = null; cfEditorRender();
+}
+function cfEdSet(i, k, v) { if(!_cfEd) return; if(k === 'p') _cfEd.pars[i] = v; else { var o = _cfEd.idx.indexOf(v); if(o >= 0 && o !== i) _cfEd.idx[o] = _cfEd.idx[i]; _cfEd.idx[i] = v; } cfEditorRender(); }
+function cfEditorRender() {
+  var c = (courseDb || []).find(function(x){ return x.id === _cfEd.id; }); if(!c) return;
+  var tm = _cfEd.which === 'tm', issues = cfIssues(_cfEd.pars, _cfEd.idx, tm ? null : c.par);
+  var h = '<h3 style="margin:0 0 2px"><i class="ti ti-' + (tm ? 'device-desktop' : 'flag') + '"></i> ' + (tm ? 'Trackman-version' : 'Scorekort') + '</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px">' + esc(c.name) + (tm ? ' – används i simulator-tourer. Den riktiga banan ändras inte.' : ' – den riktiga banan.') + '</p>' +
+    (issues.length ? '<div style="font-size:12px;color:#8A3A00;background:#FFF1E0;border:1px solid #F0B37A;padding:8px 10px;border-radius:8px;margin-bottom:8px">' + issues.map(function(x){ return '<div><i class="ti ti-alert-triangle"></i> ' + esc(x) + '</div>'; }).join('') + '</div>' : '') +
+    '<div style="max-height:55vh;overflow:auto">' + cfGridHTML(_cfEd.pars, _cfEd.idx, 'cfEdSet') + '</div>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap">' +
+      (tm && c.tm ? '<button class="btn btn-sm" style="color:#dc2626" onclick="cfEditorRemoveTm()"><i class="ti ti-trash"></i> Ta bort Trackman-version</button>' : '<span></span>') +
+      '<span class="row" style="gap:8px"><button class="btn" onclick="_cfEd=null;closeModal()">Avbryt</button><button class="btn btn-primary" onclick="cfEditorSave()"><i class="ti ti-check"></i> Spara</button></span></div>';
+  showModal(h, true, true);
+}
+function cfEditorSave() {
+  var c = (courseDb || []).find(function(x){ return x.id === _cfEd.id; }); if(!c) return;
+  if(_cfEd.idx.some(function(v){ return !v; })) { alert('Alla hål behöver ett index.'); return; }
+  cfSaveCourse(c.name, _cfEd.which === 'tm', _cfEd.pars, _cfEd.idx, 'Redigerat i banprofilen');
+  var id = _cfEd.id; _cfEd = null; closeModal();
+  try { showPushToast('Sparat', c.name); } catch(e) {}
+  setTimeout(function(){ try { openCourseProfile(id); } catch(e) {} }, 60);
+}
+function cfEditorRemoveTm() {
+  var c = (courseDb || []).find(function(x){ return x.id === _cfEd.id; }); if(!c) return;
+  if(!confirm('Ta bort Trackman-versionen? Simulator-tourer använder då den riktiga banans par och index igen.')) return;
+  delete c.tm; saveCourseDb(); var id = _cfEd.id; _cfEd = null; closeModal(); setTimeout(function(){ openCourseProfile(id); }, 60);
+}
+function cfProfileHTML(c) {
+  if(!c || !c.holePars || !c.holePars.length) return '';
+  var h = '';
+  if(c.tm && c.tm.holePars) {
+    var diff = c.holePars.map(function(p, i){ return (+p !== +c.tm.holePars[i] || +((c.holeHcpIndex || [])[i]) !== +((c.tm.holeHcpIndex || [])[i])) ? i + 1 : 0; }).filter(Boolean);
+    h += '<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:#EEF4FA;border:1px solid #BBD0E6;font-size:12px;color:#24425E"><b><i class="ti ti-device-desktop"></i> Trackman-version finns</b> – används i simulator-tourer' +
+      (diff.length ? '. Skiljer sig på hål ' + diff.join(', ') + '.' : ', men är likadan som banan.') + (c.tm.by ? ' Rättad av ' + esc(c.tm.by) + '.' : '') + '</div>';
+  }
+  if(c.fixLog && c.fixLog.length) { var l = c.fixLog[c.fixLog.length - 1]; h += '<div style="font-size:11px;color:var(--text-3);margin-top:6px"><i class="ti ti-history"></i> Senast rättad ' + new Date(l.at).toLocaleDateString('sv-SE') + (l.by ? ' av ' + esc(l.by) : '') + (l.sim ? ' (Trackman)' : '') + (l.note ? ' – ' + esc(l.note) : '') + '</div>'; }
+  if(isAdmin()) h += '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-sm" onclick="cfEditorOpen(\'' + esc(c.id) + '\',\'base\')"><i class="ti ti-list-numbers"></i> Kontrollera scorekort</button>' +
+    '<button class="btn btn-sm" onclick="cfEditorOpen(\'' + esc(c.id) + '\',\'tm\')"><i class="ti ti-device-desktop"></i> ' + (c.tm ? 'Ändra Trackman-version' : 'Skapa Trackman-version') + '</button></div>';
+  return h;
 }
 // Release 634: admin – rita upp hålkartorna för valda tourers banor i förväg (t.ex. 2027 års tourer),
 // så att alla får kartan direkt, och visa vilka banor som saknar hål eller bunkrar i OpenStreetMap
@@ -6220,6 +6402,23 @@ function scbMark(v, par) {
   var d = v - par, c = d <= -2 ? 'b2' : d === -1 ? 'b1' : d === 1 ? 'o1' : d >= 2 ? 'o2' : '';
   return '<span class="scb-m ' + c + '">' + v + '</span>';
 }
+// Release 652: spelarkolumnerna får en liten profilbild ovanför namnet, och spelare med samma förnamn
+// skiljs åt med efternamnets initial ("Andreas J." / "Andreas W.")
+function scbNames(cols) {
+  var first = function(n){ return String(n || '?').trim().split(/\s+/)[0]; }, cnt = {};
+  cols.forEach(function(c){ var f = first(c.name).toLowerCase(); cnt[f] = (cnt[f] || 0) + 1; });
+  return cols.map(function(c){
+    var parts = String(c.name || '?').trim().split(/\s+/), f = parts[0];
+    if(cnt[f.toLowerCase()] > 1 && parts.length > 1) { var ini = parts[parts.length - 1].charAt(0).toUpperCase() + '.'; return (f.length > 7 ? f.slice(0, 6) : f) + ' ' + ini; }
+    return f.length > 8 ? f.slice(0, 7) + '.' : f;
+  });
+}
+function scbAvatar(c) {
+  var u = c.user ? findUser(c.user) : null, img = c.user ? playerPhoto(c.user, u && u.img) : null;
+  if(img) return '<img class="scb-av" src="' + img + '" alt="" loading="lazy">';
+  var ini = String(c.name || '?').trim().split(/\s+/).map(function(x){ return x.charAt(0); }).join('').slice(0, 2).toUpperCase();
+  return '<span class="scb-av scb-av-i">' + esc(ini) + '</span>';
+}
 function scbShort(name) { var p = String(name || '?').trim().split(/\s+/); return p[0].length > 8 ? p[0].slice(0, 7) + '.' : p[0]; }
 // o: { n, pars, idx, cols:[{key,name,sc,pt,locked}], cur, tap:function(key,h)->'js', pen, title }
 function scbCardHTML(o) {
@@ -6231,7 +6430,8 @@ function scbCardHTML(o) {
   h += '<div class="scb-bar">' + (segs.length > 1 ? segs.map(function(x, i){ return '<button type="button" class="' + (i === seg ? 'on' : '') + '" onclick="_scbSeg=' + i + ';' + o.rerender + '">' + x[2] + ' ' + x[0] + '–' + x[1] + '</button>'; }).join('') : '<span></span>') +
     (pages > 1 ? '<span class="scb-pg"><button type="button" onclick="_scbPage=(_scbPage+' + (pages - 1) + ')%' + pages + ';' + o.rerender + '" aria-label="Föregående spelare">‹</button><span>' + (_scbPage + 1) + '/' + pages + '</span><button type="button" onclick="_scbPage=(_scbPage+1)%' + pages + ';' + o.rerender + '" aria-label="Fler spelare">›</button></span>' : '') + '</div>';
   h += '<table class="scb-t"><colgroup><col style="width:34px"><col style="width:30px"><col style="width:30px">' + cols.map(function(){ return '<col>'; }).join('') + '</colgroup>';
-  h += '<tr class="scb-h"><td>Hål</td><td>Par</td><td>Idx</td>' + cols.map(function(c){ return '<td class="' + (o.pen === c.key ? 'pen' : '') + '">' + esc(scbShort(c.name)) + '</td>'; }).join('') + '</tr>';
+  var _nm = scbNames(o.cols), _nmOf = {}; o.cols.forEach(function(c, i){ _nmOf[c.key] = _nm[i]; });
+  h += '<tr class="scb-h"><td>Hål</td><td>Par</td><td>Idx</td>' + cols.map(function(c){ return '<td class="' + (o.pen === c.key ? 'pen' : '') + '" title="' + esc(c.name || '') + '"><div class="scb-hc">' + scbAvatar(c) + '<span>' + esc(_nmOf[c.key] || scbShort(c.name)) + '</span></div></td>'; }).join('') + '</tr>';
   var sumPar = 0, sums = cols.map(function(){ return 0; }), cnt = cols.map(function(){ return 0; });
   for(var i = S0; i <= S1; i++) {
     var par = o.pars[i - 1], isCur = i === cur; sumPar += par || 0;
@@ -6257,13 +6457,14 @@ function scbCasualHTML(r, h, edit) {
     var miss = units.find(function(u){ return typeof (sc[u.key] || {})[h] !== 'number'; });
     _scbPen = (miss || units[0] || {}).key; _scbPenHole = h;
   }
-  var cols = units.map(function(u){ return { key: u.key, name: u.name || cfName(r, u.key), sc: sc[u.key], pt: pt[u.key] }; });
+  var cols = units.map(function(u){ var pl = (r.players || []).find(function(x){ return x.key === u.key; }); return { key: u.key, name: u.name || cfName(r, u.key), user: pl && !pl.guest ? pl.username : null, sc: sc[u.key], pt: pt[u.key] }; });
   var out = scbCardHTML({ n: n, pars: r.holePars, idx: r.holeHcpIndex || [], cols: cols, cur: h, pen: edit ? _scbPen : null, noPutts: noPutts,
     rerender: 'renderCasualRound()', tap: edit ? function(key, hh){ return 'scbCasualTap(\'' + key + '\',' + hh + ')'; } : null });
   return out;
 }
 function scbLiveHTML(d, hole, n, submittedPis, admin) {
-  var cols = d.players.map(function(p){ return { key: String(p.pi), name: p.name, sc: (d.scores || {})[p.pi], pt: (d.putts || {})[p.pi], locked: !!submittedPis[p.pi] && !admin }; });
+  var _ft = null; try { _ft = findTourAndEventById(d.eventId); } catch(x) {}
+  var cols = d.players.map(function(p){ var tp = _ft && _ft.tour && _ft.tour.players ? _ft.tour.players[p.pi] : null; return { key: String(p.pi), name: p.name, user: tp && tp.username, sc: (d.scores || {})[p.pi], pt: (d.putts || {})[p.pi], locked: !!submittedPis[p.pi] && !admin }; });
   var pen = null; var miss = d.players.find(function(p){ return typeof ((d.scores || {})[p.pi] || {})[hole] !== 'number' && !submittedPis[p.pi]; }); if(miss) pen = String(miss.pi);
   return scbCardHTML({ n: n, pars: d.holePars, idx: d.holeHcpIndex || [], cols: cols, cur: hole, pen: pen, noPutts: isLiveSim(), rerender: 'renderLiveScoringView()',
     tap: function(key, hh){ return '_liveScoring.activeHole=' + hh + ';openLivePicker(' + key + ')'; } }) +
@@ -6554,7 +6755,7 @@ function setupBottomNav() {
   function isTextField(el){ if(!el) return false; var t = el.tagName; if(t === 'TEXTAREA' || el.isContentEditable) return true; if(t === 'SELECT') return false;
     return t === 'INPUT' && ['button','checkbox','radio','range','color','file','submit','reset','image'].indexOf((el.type||'').toLowerCase()) < 0; }
   if(coarse) {
-    document.addEventListener('focusin', function(e){ if(isTextField(e.target)) document.body.classList.add('kb-open'); });
+    document.addEventListener('focusin', function(e){ if(isTextField(e.target)) { document.body.classList.add('kb-open'); kbKeepVisible(e.target); } });
     document.addEventListener('focusout', function(){ setTimeout(function(){ if(!isTextField(document.activeElement)) document.body.classList.remove('kb-open'); }, 60); });
     // Ett fokuserat fält som tas bort ur sidan (t.ex. när rondguiden stängs och ronden öppnas)
     // ger ingen focusout i alla webbläsare – då fastnade menyraden dold. Kontrollera även vid tryck och skärmbyte.
@@ -6562,6 +6763,22 @@ function setupBottomNav() {
     if(window.visualViewport) window.visualViewport.addEventListener('resize', function(){
       if(!isTextField(document.activeElement)) document.body.classList.remove('kb-open');
     });
+  }
+  // Release 651: håll fältet man skriver i synligt ovanför tangentbordet. iOS flyttar sidan när tangentbordet
+  // och menyraden ändrar storlek, så fältet kunde hamna utanför bild – vi centrerar det när tangentbordet landat.
+  function kbKeepVisible(el) {
+    var tries = 0;
+    var go = function(){
+      if(document.activeElement !== el) return;
+      var vv = window.visualViewport, r = el.getBoundingClientRect(), top = vv ? vv.offsetTop : 0, h = vv ? vv.height : window.innerHeight;
+      if(r.top < top + 56 || r.bottom > top + h - 24) { try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch(x) { el.scrollIntoView(); } }
+    };
+    [120, 380, 700].forEach(function(ms){ setTimeout(go, ms); });
+    if(window.visualViewport && !el._kbVV) {
+      el._kbVV = true;
+      var onR = function(){ if(document.activeElement !== el || ++tries > 6) { window.visualViewport.removeEventListener('resize', onR); el._kbVV = false; return; } setTimeout(go, 60); };
+      window.visualViewport.addEventListener('resize', onR);
+    }
   }
   window._bnavKbCheck = function(){ if(!isTextField(document.activeElement)) document.body.classList.remove('kb-open'); };
   // Release 413: iOS (särskilt som hemskärmsapp) kan efter att tangentbordet
@@ -8451,9 +8668,11 @@ function renderRcRoom(keepScroll) {
     h += '<div class="rc-abs rc-surf" style="' + box(g.surf) + '">' + (t.rc.sessions || []).map(function(se, si){
       var sm = rcSessionSummary(t, se), f = RC_FORMATS[se.format] || { label: '' };
       var stTxt = { lineup: 'Uppställning ' + ((sm.inA ? 1 : 0) + (sm.inB ? 1 : 0)) + '/2', ready: 'Redo', live: 'Pågår', done: 'Klart' }[sm.st];
-      var stCol = { lineup: '#B8860B', ready: '#5E6B60', live: '#C8102E', done: '#0F6E56' }[sm.st];
+      // Release 647: mörkare färger och en tonad etikett så att statusen syns mot det beige anslaget
+      var stCol = { lineup: '#7A4300', ready: '#3F4A42', live: '#B00D27', done: '#0B5A46' }[sm.st];
+      var stBg = { lineup: 'rgba(214,150,30,.28)', ready: 'rgba(63,74,66,.12)', live: 'rgba(200,16,46,.12)', done: 'rgba(15,110,86,.14)' }[sm.st];
       return '<div class="rc-sess" onclick="rcRoomOpenSession(' + si + ')"><b>Pass ' + (si + 1) + ' · ' + esc(f.label) + '</b>' +
-        '<span class="sc">' + (sm.both ? '<span style="color:' + esc(A.color) + '">' + rcFmt(sm.a) + '</span>–<span style="color:' + esc(B.color) + '">' + rcFmt(sm.b) + '</span>' : '<i class="ti ti-lock" style="color:#B8860B"></i>') + '<span class="st" style="color:' + stCol + '">' + stTxt + '</span></span>' +
+        '<span class="sc">' + (sm.both ? '<span style="color:' + esc(A.color) + '">' + rcFmt(sm.a) + '</span>–<span style="color:' + esc(B.color) + '">' + rcFmt(sm.b) + '</span>' : '<i class="ti ti-lock" style="color:#7A4300"></i>') + '<span class="st" style="color:' + stCol + ';background:' + stBg + ';padding:2px 8px;border-radius:10px">' + stTxt + '</span></span>' +
         '<small>' + esc([se.date ? formatSvDateFull(se.date) : '', se.course || ''].filter(Boolean).join(' · ') || (sm.n + ' matcher')) + '</small>' +
         (isAdmin() ? '<button type="button" class="rc-ed" title="Ändra passet (datum, bana, format)" onclick="event.stopPropagation();rcEditSession(' + si + ')"><i class="ti ti-pencil"></i> Ändra</button>' : '') + '</div>';
     }).join('') + '<div style="text-align:center;padding:8px"><button class="btn btn-sm" onclick="rcRoomClassic(\'tournament\')"><i class="ti ti-list"></i> Alla detaljer</button></div></div>';
@@ -11649,7 +11868,7 @@ function saveMyShcpQuick(tourId, eid, gIdx) {
       else players.push({ pi: myPi, name: (t.players[myPi]&&t.players[myPi].name)||'', shcp: val, shcpManuallySet: true });
       return ref.update({ players: players, updatedAt: Date.now() });
     }
-    var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase() === (e.course||'').trim().toLowerCase(); });
+    var course = eventCourse(e);
     var players2 = g.playerPis.map(function(pi){
       var p = t.players[pi];
       return pi===myPi
@@ -15076,7 +15295,7 @@ function buildMyScoreContext(ei, myPi, liveDoc) {
   var isStab = e.type==='stableford';
   var existing = (e.scoreSubmissions||[]).find(function(s){ return s.pi===myPi; });
   var otherPis = getEventRegPis(e).filter(function(pi){ return pi!==myPi && t.players[pi]; });
-  var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase()===(e.course||'').trim().toLowerCase(); });
+  var course = eventCourse(e);
   var hasScorecard = !!(course && course.holePars && course.holePars.length);
   var myHcp = t.players[myPi].hcp!=null ? t.players[myPi].hcp : 0;
   var sim = isSimTour(t); // simulatorgolf: inga puttar
@@ -15485,7 +15704,7 @@ function openBulkScoreSubmission(eid, gIdx) {
   if(!e || !e.teeGroups || !e.teeGroups[gIdx]) return;
   var g = e.teeGroups[gIdx];
   if(!g.playerPis || !g.playerPis.length) { alert('Bollen saknar spelare.'); return; }
-  var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase() === (e.course||'').trim().toLowerCase(); });
+  var course = eventCourse(e);
   if(!course || !course.holePars || !course.holePars.length) {
     alert('Banan "'+(e.course||'Okänd')+'" saknar scorekortsdata (par per hål) i Bandatabasen. Lägg till det innan du kan registrera för hela bollen.');
     return;
@@ -16264,7 +16483,7 @@ function feedPhotoPostHTML(it, avatar, likeCount, iLiked) {
     '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">'+
       avatar+
       '<div style="flex:1;min-width:0">'+
-        '<div style="font-size:14px;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(it.playerName)+'</div>'+
+        '<div style="font-size:14px;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+wallPlayerLink(it.playerUsername, it.playerName)+'</div>'+
         '<div style="font-size:11px;color:var(--text-3);margin-top:1px">'+(it._pinned?'<span style="color:#B45309;font-weight:700"><i class="ti ti-pin"></i> Fäst</span> · ':'')+subtitleName+(subtitleName?' · ':'')+formatRelativeTime(it.createdAt)+feedEditedTag(it)+'</div>'+
       '</div>'+
       feedEditButtonHTML(it, 16)+
@@ -16288,6 +16507,61 @@ function feedPhotoPostHTML(it, avatar, likeCount, iLiked) {
   '</div>';
 }
 
+// Release 646: spelarnamn och profilbilder på väggen är klickbara och öppnar spelarens profil
+function wallPlayerLink(username, name) {
+  var u = username && (S.users || []).find(function(x){ return x && (x.username || '').toLowerCase() === String(username).toLowerCase(); });
+  if(!u) return '<b>' + esc(name || '') + '</b>';
+  return '<a href="javascript:void(0)" class="wall-plink" onclick="event.stopPropagation();wallOpenProfile(\'' + esc(u.username).replace(/'/g, '&#39;') + '\')">' + esc(name || u.name || u.username) + '</a>';
+}
+function wallOpenProfile(username) { try { showUsersView(); showGlobalPlayerProfile(username); } catch(e) { console.warn('wallOpenProfile', e); } }
+function wallAvatarLink(username, avatarHTML) {
+  if(!username || !(S.users || []).some(function(x){ return x && (x.username || '').toLowerCase() === String(username).toLowerCase(); })) return avatarHTML;
+  return '<span style="cursor:pointer;flex-shrink:0;display:inline-flex" onclick="event.stopPropagation();wallOpenProfile(\'' + esc(username).replace(/'/g, '&#39;') + '\')">' + avatarHTML + '</span>';
+}
+// Release 646: när en spelare byter klubbor eller boll i bagen postas ett kort, lite skämtsamt inlägg på väggen
+var BAG_FUN = {
+  'Driver': [
+    'har petat in en ny driver i bagen: {club}. Fairways i hela Mälardalen – ni har blivit varnade. 🚀',
+    'har skaffat {club}. Enligt säljaren ger den minst 20 extra meter. Vi återkommer med mätningar. 📏',
+    'har bytt driver till {club}. Den gamla står nu i garaget och funderar över sina livsval. 🪦',
+    'har en ny driver: {club}. Skogsdungarna till höger om fairway har redan bokat extra personal. 🌲'
+  ],
+  'Fairwayträ': [ 'har en ny fairwayträ i bagen: {club}. Par 5:orna kan börja bli lite nervösa. 😬', 'har skaffat {club}. Andra slaget på par 5 blir aldrig mer sig likt – på gott eller ont.' ],
+  'Hybrid': [ 'har skaffat hybriden {club}. Varken järn eller trä – precis som när {f} ska förklara sitt handicap. 🤷', 'har stoppat ner {club} i bagen. Det långa järnet har fått sparken utan förvarning.' ],
+  'Järn': [ 'har nya järn i bagen: {club}. Nu finns inga ursäkter kvar. Absolut inga. 🎯', 'har köpt nya järn ({club}). Greenerna har höjt beredskapen.' ],
+  'Wedge': [ 'har en ny wedge: {club}. Bunkrarna har kallat till krismöte. 🏖️', 'har skaffat {club}. Spinnet är så kraftigt att bollen nästan backar hem till klubbhuset. 🔄' ],
+  'Putter': [ 'har bytt putter till {club}. Den förra missade för mycket – det var den, inte {f}. 😇', 'har en ny putter: {club}. Treputtarna har packat väskan och lämnat stan. 🧳' ],
+  'Annat': [ 'har lagt till {club} i bagen. Vad den gör? Ingen vet. Men den ser dyr ut. 💸' ]
+};
+var BAG_FUN_BALL = [ 'spelar nu med {club}. Lika lätta att tappa bort som de gamla, men betydligt snyggare. ⚪', 'har bytt boll till {club}. Dammarna på banan gnuggar händerna. 🦆' ];
+var BAG_FUN_MANY = [ 'har vänt ut och in på bagen: {list}. Stort grattis till plånboken. 💸', 'har gjort storstädning i bagen: {list}. Säsongen kan börja – eller i alla fall shoppingen. 🛍️' ];
+function bagFunPick(arr, seed) { return arr[Math.abs(seed) % arr.length]; }
+function bagChangePost(username, oldBag, newBag) {
+  try {
+    var u = findUser(username); if(!u || !currentClubId()) return;
+    var key = function(c){ return [c.type, c.maker, c.model].map(function(x){ return String(x || '').trim().toLowerCase(); }).join('|'); };
+    var had = {}; ((oldBag && oldBag.clubs) || []).forEach(function(c){ had[key(c)] = 1; });
+    var news = (newBag.clubs || []).filter(function(c){ return (c.maker || c.model) && !had[key(c)]; });
+    var label = function(c){ return [c.maker, c.model].filter(Boolean).join(' '); };
+    var ballNew = newBag.ball && String(newBag.ball).trim() && String(newBag.ball).trim() !== String((oldBag && oldBag.ball) || '').trim();
+    if(!news.length && !ballNew) return;
+    var f = String(u.name || u.username).split(' ')[0], seed = Date.now(), text;
+    var typeWord = { 'Driver': 'ny driver', 'Fairwayträ': 'nytt fairwayträ', 'Hybrid': 'ny hybrid', 'Järn': 'nya järn', 'Wedge': 'ny wedge', 'Putter': 'ny putter', 'Annat': 'nytt i bagen' };
+    var types = news.map(function(c){ return c.type || 'Annat'; }).filter(function(x, i, a){ return a.indexOf(x) === i; });
+    if(types.length + (ballNew ? 1 : 0) >= 3) {
+      var list = types.map(function(t){ return typeWord[t] || 'nytt i bagen'; }).concat(ballNew ? ['ny boll'] : []);
+      text = bagFunPick(BAG_FUN_MANY, seed).replace('{list}', list.slice(0, -1).join(', ') + ' och ' + list[list.length - 1]);
+    } else if(news.length) {
+      var c0 = news[0], arr = BAG_FUN[c0.type] || BAG_FUN['Annat'];
+      var clubs = news.filter(function(c){ return c.type === c0.type; }).map(label).filter(function(x, i, a){ return a.indexOf(x) === i; }).join(' + ');
+      text = bagFunPick(arr, seed).replace('{club}', clubs);
+      if(types.length > 1 || ballNew) text += ' Dessutom: ' + types.slice(1).map(function(t){ return typeWord[t]; }).concat(ballNew ? ['ny boll (' + newBag.ball + ')'] : []).join(' och ') + '.';
+    } else text = bagFunPick(BAG_FUN_BALL, seed).replace('{club}', String(newBag.ball).trim());
+    text = text.replace(/\{f\}/g, f);
+    ACTIVITY_FEED_COL.add({ tourId: clubCasualFeedId(), clubhouse: currentClubId(), category: 'bagupdate', playerUsername: u.username, playerName: u.name || u.username,
+      text: text, img: newBag.img || null, createdAt: Date.now(), likes: {} }).catch(function(e){ console.warn('bagupdate', e); });
+  } catch(e) { console.warn('bagChangePost', e); }
+}
 // Release 486: tour- och deltävlingsnamn på väggen är klickbara och öppnar touren.
 function wallTourLink(it, label) {
   var tid = it && it.tourId, ok = tid && (S.tours || []).some(function(t){ return t.id === tid; });
@@ -16317,6 +16591,7 @@ function renderHomeActivityFeed(items) {
     var avatar = img
       ? '<img src="'+img+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0">'
       : '<div class="avatar-ph" style="width:36px;height:36px;font-size:13px;flex-shrink:0">'+ini(it.playerName)+'</div>';
+    avatar = wallAvatarLink(it.playerUsername, avatar); // release 646
     var likes = flattenLikes(it.likes || {});
     var likeCount = Object.keys(likes).length;
     var iLiked = currentUser && !!likes[currentUser.username];
@@ -16360,6 +16635,8 @@ function renderHomeActivityFeed(items) {
         ? esc(it.playerName)+' plockar hem hela potten på '+it.pot+' kr'
         : esc(it.playerName)+' vinner äran';
       lineHtml = sideBetEmoji(it.sideBetType)+'<b>'+esc(it.playerName)+'</b> '+actionText+courseText+', '+winText;
+    } else if(it.category === 'bagupdate') {
+      lineHtml = '🏌️ <b>'+esc(it.playerName)+'</b> '+esc(it.text||'')+' <a href="#" class="feed-trophy-link" onclick="event.preventDefault();event.stopPropagation();wallOpenProfile(\''+esc(it.playerUsername||'').replace(/'/g,'&#39;')+'\')"><i class="ti ti-golf"></i> Kika i bagen ›</a>';
     } else if(it.category === 'wallpost') {
       lineHtml = '<b>'+esc(it.playerName)+'</b><div style="font-size:14px;line-height:1.45;margin-top:2px;white-space:pre-wrap;overflow-wrap:anywhere">'+esc(it.text||'')+'</div>';
     } else if(it.category === 'chatpost') {
@@ -16378,6 +16655,8 @@ function renderHomeActivityFeed(items) {
       var meta = ACTIVITY_FEED_CATEGORY_META[it.category] || { text: 'gjorde ett bra resultat', color: 'var(--text-2)', bg: 'var(--surface2)' };
       lineHtml = '<b>'+esc(it.playerName)+'</b> <span style="background:'+meta.bg+';color:'+meta.color+';font-weight:700;padding:1px 7px;border-radius:10px;font-size:12px">'+meta.text+'</span> på hål '+it.hole+' <span style="color:var(--text-3)">(par '+it.par+')</span>';
     }
+    // Release 646: spelarens namn blir en länk till profilen
+    if(it.playerUsername && it.playerName) lineHtml = lineHtml.replace('<b>'+esc(it.playerName)+'</b>', wallPlayerLink(it.playerUsername, it.playerName));
     // Undertexten visar deltävlingens namn om det finns, annars tourens namn
     // (t.ex. för säsongsmästare utan final, som inte hör till en specifik deltävling).
     var subtitleName = it.eventName ? esc(it.eventName) : (it.tourName ? esc(it.tourName) : '');
@@ -16387,6 +16666,8 @@ function renderHomeActivityFeed(items) {
     if(it.category === 'eventwinner') {
       if(it.winnerImg) extraBanner += '<img src="'+it.winnerImg+'" style="width:140px;border-radius:8px;display:block;margin-top:6px" alt="">';
       if(it.story) extraBanner += '<div style="background:var(--surface2);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--text-2);margin-top:6px;max-width:320px;white-space:pre-wrap">'+esc(it.story)+'</div>';
+    } else if(it.category === 'bagupdate' && it.img) {
+      extraBanner += '<img src="'+esc(it.img)+'" onclick="event.stopPropagation();openImageLightbox(\''+esc(it.img)+'\')" loading="lazy" style="width:84px;height:110px;object-fit:cover;border-radius:8px;display:block;margin-top:6px;cursor:zoom-in" alt="">';
     } else if(it.category === 'chatpost' && it.img) {
       extraBanner += '<img src="'+esc(it.img)+'" onload="fitFeedImage(this)" onclick="openImageLightbox(\''+esc(it.img)+'\')" style="width:150px;height:150px;object-fit:cover;border-radius:8px;display:block;margin-top:6px;cursor:pointer" alt="">';
     }
@@ -17132,7 +17413,7 @@ function setSideBetWinner(ei, betId, val) {
 // Samlar in hål-för-hål slag+puttar per spelare för en deltävling, från alla
 // tillgängliga källor. Returnerar en Promise (behöver hämta livescoring async).
 function collectEventHoleData(t, e) {
-  var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase()===(e.course||'').trim().toLowerCase(); });
+  var course = eventCourse(e);
   var holePars = course ? course.holePars : null;
   var totalHoles = holePars ? holePars.length : 18;
   var byPi = {};
@@ -19561,7 +19842,7 @@ function openResults(i) {
   // Stableford-poängen alltid räknas ut automatiskt från SHCP, hål-index och
   // bruttoslag per hål - istället för att admin manuellt ska räkna ut och
   // skriva in totalsumman. Samma bana-uppslag som livescoringen använder.
-  var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase() === (e.course||'').trim().toLowerCase(); });
+  var course = eventCourse(e);
   var rows=regs.map(function(pi){
     var ex=e.results?e.results.find(function(r){return r.pi===pi;}):null;
     var sub=(e.scoreSubmissions||[]).find(function(s){return s.pi===pi;});
@@ -20249,7 +20530,7 @@ function afterSubmissionCorrection(t, e) {
 // Hämtar bollarnas livescoring och för över rättade slag till scorekorten -
 // fångar rättningar som gjordes innan release 411.
 function pullLiveCorrectionsForEvent(t, e) {
-  var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase() === (e.course||'').trim().toLowerCase(); });
+  var course = eventCourse(e);
   var promises = (e.teeGroups||[]).map(function(g){
     return LIVE_SCORING_COL.doc(liveScoringDocId(e.id, ensureTeeGroupId(g))).get().catch(function(){ return null; });
   });
@@ -21715,10 +21996,12 @@ function saveBagEdit() {
   };
   // Release 542: Mina banor sparas i samma objekt – behåll dem
   ['favCourse','dreamCourse','dreamWhy','dreamImg','favImg'].forEach(function(k){ if(u.bag && u.bag[k] != null) bagData[k] = u.bag[k]; });
+  var oldBag = u.bag ? JSON.parse(JSON.stringify(u.bag)) : null; // release 646
   uploadImageToStorage(newImg, 'bag-photos/'+savedUsername+'.jpg').then(function(url){
     bagData.img = url;
     u.bag = bagData;
     save();
+    bagChangePost(savedUsername, oldBag, bagData);
     closeModal();
     _editingBag = null;
     // Om profilsidan för den här spelaren är öppen, rita om den så bagen syns direkt.
@@ -22270,8 +22553,8 @@ function _renderCasualWizard() {
     // gäst
     h += '<div class="card" style="padding:12px 14px;margin-bottom:12px">'+
       '<div style="font-weight:700;font-size:13px;margin-bottom:6px"><i class="ti ti-user-plus"></i> Lägg till gäst</div>'+
-      '<div style="display:flex;gap:6px;flex-wrap:wrap"><input id="cw-guestname" type="text" placeholder="Namn" style="flex:1;min-width:140px;margin:0">'+
-      '<input id="cw-guestshcp" type="number" step="1" placeholder="SHCP" style="width:76px;margin:0">'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap"><input id="cw-guestname" type="text" placeholder="Namn" autocomplete="off" autocapitalize="words" enterkeyhint="next" style="flex:1;min-width:140px;margin:0" onkeydown="if(event.key===\'Enter\'){event.preventDefault();var n=document.getElementById(\'cw-guestshcp\');if(n)n.focus();}">'+
+      '<input id="cw-guestshcp" type="text" inputmode="decimal" enterkeyhint="done" placeholder="SHCP" style="width:76px;margin:0" onkeydown="if(event.key===\'Enter\'){event.preventDefault();casualAddGuest();}">'+
       '<button class="btn btn-sm" onclick="casualAddGuest()"><i class="ti ti-plus"></i> Lägg till</button></div>'+
       '<p style="font-size:11px;color:var(--text-3);margin:6px 0 0">Gäster syns i ronden men sparas aldrig i statistiken.</p></div>';
     h += '<div style="display:flex;gap:8px"><button class="btn" onclick="_cw.step=2;renderCasualWizard()"><i class="ti ti-arrow-left"></i> Tillbaka</button>'+
@@ -22332,10 +22615,17 @@ function casualCourseRowHTML(c, extra) {
       (img?'':'<i class="ti ti-golf"></i>')+
       '<button type="button" title="'+(fav?'Ta bort favorit':'Lägg till som favorit')+'" onclick="toggleCasualFavorite(\''+c.id+'\', event)" class="cw-cstar'+(fav?' on':'')+'"><i class="ti '+(fav?'ti-star-filled':'ti-star')+'"></i></button>'+
     '</div>'+
-    '<div class="cw-ctx"><div class="cw-cname">'+esc(c.name)+'</div>'+
+    '<div class="cw-ctx">'+cwNameHTML(c.name)+''+
       (extra?'<div class="cw-cextra">'+extra+'</div>':'')+
       '<div class="cw-cmeta" style="color:'+(ok?'var(--green-dark)':'#B45309')+'">'+(ok?'<i class="ti ti-check"></i> '+c.holePars.length+' hål · par '+par:'<i class="ti ti-alert-circle"></i> Scorekort saknas')+'</div>'+
     '</div></div>';
+}
+// Release 650: banor på samma anläggning ("Bro Hof Slott GC - Castle Course") – anläggningen på en egen liten rad
+// och själva banan i fetstil på upp till två rader, så att man ser skillnaden direkt
+function cwNameHTML(name) {
+  var n = String(name || ''), m = n.match(/^(.+?)\s+[-–—:]\s+(.+)$/);
+  if(!m) return '<div class="cw-cname cw-c2">' + esc(n) + '</div>';
+  return '<div class="cw-cclub">' + esc(m[1]) + '</div><div class="cw-cname cw-c2">' + esc(m[2]) + '</div>';
 }
 // Release 473: senast spelade banor för den inloggade (sällskapsronder + tourrundor).
 var _cwRecentMap = null;
@@ -24817,7 +25107,7 @@ function openLiveScoring(eid, gIdx) {
     }
   }
 
-  var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase() === (e.course||'').trim().toLowerCase(); });
+  var course = eventCourse(e);
   if(!course || !course.holePars || !course.holePars.length) {
     alert('Banan "'+(e.course||'Okänd')+'" saknar scorekortsdata (par per hål) i Bandatabasen. Lägg till det under Inställningar innan livescoring kan startas.');
     return;
@@ -24902,6 +25192,9 @@ function subscribeLiveScoring(ref) {
     // hål-inmatningen. Ändras inte igen förrän man själv trycker "Ändra SHCP".
     if(_liveScoring.mode === null) {
       _liveScoring.mode = _liveScoring.data.shcpConfirmed ? 'grid' : 'shcp';
+      // Release 649: kontrollera scorekortet innan första slaget (bara om inga slag är inmatade än)
+      var _d0 = _liveScoring.data, _any = Object.keys(_d0.scores || {}).some(function(k){ return Object.keys((_d0.scores || {})[k] || {}).length; });
+      if(!_d0.courseChecked && !_any && (_d0.holePars || []).length) _liveScoring.mode = 'coursecheck';
     }
     // Första gången datan laddas: hoppa till rätt hål (där bollen ligger),
     // inte alltid hål 1. Ändras inte igen av snapshot-uppdateringar efteråt -
@@ -24926,6 +25219,8 @@ function _renderLiveScoringView() {
   else if(_liveScoring.mode === 'puttPicker') renderLivePuttPickerHTML();
   else if(_liveScoring.mode === 'sidebetPrompt') renderSideBetPromptHTML();
   else if(_liveScoring.mode === 'roundComplete') renderRoundCompleteHTML();
+  else if(_liveScoring.mode === 'holefix') renderLiveHoleFixHTML(); // release 649
+  else if(_liveScoring.mode === 'coursecheck') renderLiveCourseCheckHTML(); // release 649
   else renderLiveGridHTML();
 }
 
@@ -25114,6 +25409,7 @@ function renderLiveGridHTML() {
       '<div style="text-align:center;flex:1">'+
         '<div style="font-weight:800;font-size:26px;line-height:1.1">Hål '+hole+'</div>'+
         '<div style="font-size:16px;color:var(--text-2);font-weight:600;margin-top:2px">Par '+par+' &nbsp;·&nbsp; Index '+idxHcp+'</div>'+
+        '<button type="button" onclick="liveHoleFixOpen()" style="background:none;border:none;padding:2px 6px;margin-top:2px;font-size:12px;color:#B45309;text-decoration:underline;cursor:pointer"><i class="ti ti-alert-circle"></i> Stämmer inte?</button>'+ // release 649
       '</div>'+
       '<button class="btn" style="padding:18px 20px;font-size:20px" onclick="liveGridChangeHole(1)" '+(hole>=totalHoles?'disabled':'')+'><i class="ti ti-chevron-right"></i></button>'+
     '</div>'+
@@ -27004,7 +27300,7 @@ function computePlayerHoleStats(username, sim) {
     var pi = players.findIndex(function(p){ return p && p.username===username; });
     if(pi < 0) return;
     (t.events||[]).forEach(function(e){
-      var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase()===(e.course||'').trim().toLowerCase(); });
+      var course = eventCourse(e);
       if(!course || !course.holePars) return;
       var entry = getApprovedHolesForPlayerInEvent(e, pi);
       if(!entry) return;
@@ -27022,7 +27318,7 @@ function computePlayerHoleCategoryLeaders(categoryKey) {
   clubTours().forEach(function(t){ if(isSimTour(t)) return; // simulatorgolf räknas aldrig in i statistik
     var players = getPlayersForTour(t);
     (t.events||[]).forEach(function(e){
-      var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase()===(e.course||'').trim().toLowerCase(); });
+      var course = eventCourse(e);
       if(!course || !course.holePars) return;
       players.forEach(function(p, pi){
         if(!p) return;
@@ -27536,7 +27832,7 @@ function collectPlayerScorecards(username) {
       if(res && !e.closed && !sub) res = null;
       var rec = res || sub; if(!rec) return;
       var holes = (rec.holes && rec.holes.length) ? rec.holes : null;
-      var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase() === (e.course||'').trim().toLowerCase(); });
+      var course = eventCourse(e);
       var brutto = null, vsPar = null;
       if(holes) {
         brutto = 0; var parPl = 0, hasPar = !!(course && course.holePars);
@@ -27674,7 +27970,7 @@ function openPastScorecardModal(pi, eventId, tourId) {
     alert('Inget hål-för-hål-scorekort sparat för den här rundan (troligen inmatat innan den funktionen fanns).');
     return;
   }
-  var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase() === (e.course||'').trim().toLowerCase(); });
+  var course = eventCourse(e);
   var holePars = course && course.holePars ? course.holePars : r.holes.map(function(){ return null; });
   var holeHcpIndex = course && course.holeHcpIndex ? course.holeHcpIndex : [];
   var totalHoles = holePars.length || r.holes.length;
@@ -28162,7 +28458,7 @@ function computeTourWinnings(t) {
 // Låter oss återanvända exakt samma resultattavla (+/-, brutto, netto, poäng, hål)
 // för den slutgiltiga "Slutresultat"-vyn som redan används i "Följ live".
 function buildFinalResultRows(t, finalEv) {
-  var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase() === (finalEv.course||'').trim().toLowerCase(); });
+  var course = eventCourse(finalEv);
   var holePars = (course && course.holePars) ? course.holePars : [];
   var holeHcpIndex = (course && course.holeHcpIndex) ? course.holeHcpIndex : [];
   var totalHoles = holePars.length || 18;
@@ -28627,8 +28923,9 @@ function openCourseProfile(courseId) {
   if(_c) h += '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:14px">' +
     '<button class="btn" onclick="openYardageBookFor(\''+_cE+'\')"><i class="ti ti-notebook"></i> Yardage book</button>' +
     ymeBtnHTML(_c.name, 1, 'btn') + (function(){ var s3 = _ym[gbKey(_c.name)]; return s3 && ymIsManual(s3.data) ? '<span style="align-self:center">' + ymManualTag(s3.data) + '</span>' : ''; })() + '</div>';
+  if(_c) h += cfProfileHTML(_c); // release 649
   h += '<div class="row" style="justify-content:flex-end;margin-top:14px">'+
-    (isAdmin()?'<button class="btn" onclick="closeModal();openEditCourse(\''+courseId+'\')"><i class="ti ti-edit"></i> Redigera</button>':'')+
+    (isAdmin()?'<button class="btn" onclick="_afterModalClose=null;closeModal();openEditCourse(\''+courseId+'\')"><i class="ti ti-edit"></i> Redigera</button>':'')+
     '<button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>';
   showModal(h, true);
 }
@@ -30697,10 +30994,21 @@ function haversineKm(lat1, lng1, lat2, lng2) {
 var _nearbyUserPos = null;   // { lat, lng } när geolokalisering lyckats
 var _nearbyRadiusKm = null;  // null = visa alla, annars 25/50/100
 
+// Release 648: stängknapp även överst
+function nearbyShellHTML() {
+  return '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><h3 style="margin:0"><i class="ti ti-map-pin-search"></i> Banor nära mig</h3>' +
+    '<button class="btn btn-sm" onclick="closeModal()" aria-label="Stäng" style="flex-shrink:0"><i class="ti ti-x"></i> Stäng</button></div>' +
+    '<div id="nearby-content"><p style="font-size:13px;color:var(--text-2)">Hämtar din plats...</p></div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>';
+}
+// Release 648: tryck på en bana öppnar banprofilen; Stäng där tar dig tillbaka till listan (utan att leta upp platsen igen)
+function nearbyOpenCourse(id) {
+  var keepPos = _nearbyUserPos, keepR = _nearbyRadiusKm;
+  openCourseProfile(id);
+  _afterModalClose = function(){ setTimeout(function(){ _nearbyUserPos = keepPos; _nearbyRadiusKm = keepR; showModal(nearbyShellHTML(), true, true); renderNearbyResults(); }, 30); };
+}
 function openNearbyCourses() {
-  var h = '<h3><i class="ti ti-map-pin-search"></i> Banor nära mig</h3>';
-  h += '<div id="nearby-content"><p style="font-size:13px;color:var(--text-2)">Hämtar din plats...</p></div>';
-  h += '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>';
+  var h = nearbyShellHTML();
   showModal(h, true, true);
   _nearbyUserPos = null;
   _nearbyRadiusKm = null;
@@ -30755,12 +31063,13 @@ function renderNearbyResults() {
     h += '<div style="display:flex;flex-direction:column;gap:2px">';
     filtered.forEach(function(x, idx){
       var img = getCourseImage(x.course.name);
-      h += '<div class="row" style="gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)">'+
+      h += '<div class="row" onclick="nearbyOpenCourse(\''+esc(x.course.id)+'\')" style="cursor:pointer;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)">'+
         (idx===0?'<span class="badge badge-gold" style="flex-shrink:0">Närmast</span>':'<span style="width:8px;flex-shrink:0"></span>')+
         (img?'<img src="'+img+'" style="width:44px;height:30px;object-fit:cover;border-radius:5px;flex-shrink:0">':'')+
         '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px">'+esc(x.course.name)+'</div>'+
         (x.course.district?'<div style="font-size:11px;color:var(--text-3)">'+esc(x.course.district)+'</div>':'')+'</div>'+
         '<div style="font-size:13px;font-weight:700;color:var(--green-dark);flex-shrink:0">'+x.km.toFixed(1)+' km</div>'+
+        '<i class="ti ti-chevron-right" style="color:var(--text-3);flex-shrink:0"></i>'+
       '</div>';
     });
     h += '</div>';
@@ -30802,7 +31111,7 @@ function openTourCourseOverview() {
   h += '<p style="font-size:12px;color:var(--text-2);margin-bottom:14px">Vilken bana som används i respektive deltävling – bra att ha samlat när ni t.ex. ska komplettera scorekort.</p>';
   h += '<div style="display:flex;flex-direction:column;gap:2px;margin-bottom:14px">';
   (t.events||[]).forEach(function(e){
-    var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase()===(e.course||'').trim().toLowerCase(); });
+    var course = eventCourse(e);
     var hasScorecard = !!(course && course.holePars && course.holePars.length);
     var statusBadge = !e.course ? ''
       : !course ? '<span style="color:#dc2626;font-size:11px"><i class="ti ti-alert-triangle"></i> Ej i Bandatabasen</span>'
@@ -31767,6 +32076,52 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '12 december 2026 (652)',
+    items: [
+      { type: 'improved', text: 'Scorekortet: varje spelare har en liten profilbild ovanför namnet (initialer för gäster och lag). Har två spelare samma förnamn står efternamnets initial med, t.ex. "Andreas J." och "Andreas W.".' }
+    ]
+  },
+  {
+    date: '12 december 2026 (651)',
+    items: [
+      { type: 'fixed', text: 'Mobil: fältet du skriver i hålls nu synligt ovanför tangentbordet – sidan hoppade tidigare så att man inte såg vart man skrev, t.ex. när man lade till en gäst i Ny rond. Labbet-skylten döljs medan tangentbordet är uppe.' },
+      { type: 'improved', text: 'Ny rond – Lägg till gäst: SHCP-fältet får siffertangentbordet, Nästa på tangentbordet hoppar från namn till SHCP och Klar lägger till gästen direkt.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (650)',
+    items: [
+      { type: 'improved', text: 'Ny rond – Välj bana: när en anläggning har flera banor (t.ex. Bro Hof Slott GC - Castle Course och Stadium Course) står anläggningen på en liten rad och banans namn i fetstil under, på upp till två rader. Långa namn kapas inte längre efter en rad.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (649)',
+    items: [
+      { type: 'new', text: 'Live scoring: under "Par 4 · Index 7" finns länken Stämmer inte?. Välj rätt par och index (som på Trackman-skärmen eller scorekortet) – poängen räknas om direkt för alla i bollen och inget nollställs. Väljer man ett index som ett annat hål har byter hålen index med varandra.' },
+      { type: 'new', text: 'Live scoring: innan första slaget visas hela scorekortet med par och index att jämföra. Rätta med ett tryck per hål och tryck Stämmer ✓. Appen varnar om summan av par inte stämmer eller om ett index saknas eller finns två gånger.' },
+      { type: 'new', text: 'Trackman-version av banor: rättningar som görs i en simulator-tour sparas som banans Trackman-version och används bara i simulator-tourer – den riktiga banan ändras inte, och tvärtom. Banprofilen visar om en Trackman-version finns och på vilka hål den skiljer sig, och admin kan skapa, ändra eller ta bort den där.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (648)',
+    items: [
+      { type: 'improved', text: 'Banor nära mig: tryck på en bana för att öppna banprofilen – Stäng där tar dig tillbaka till listan. Listan har också fått en Stäng-knapp överst.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (647)',
+    items: [
+      { type: 'improved', text: 'Ryder Cup-tavlan: statusen på passen (Uppställning, Redo, Pågår, Klart) och låsikonen har mörkare färger och en tonad etikett, så att de syns tydligt mot den beige tavlan.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (646)',
+    items: [
+      { type: 'new', text: 'Väggen: spelarnas namn och profilbilder är klickbara och öppnar spelarens profil.' },
+      { type: 'new', text: 'Väggen: byter någon klubba eller boll i "What\'s in the bag" postas ett kort och lite skämtsamt inlägg, t.ex. "har petat in en ny driver i bagen … Fairways i hela Mälardalen – ni har blivit varnade 🚀", med länken Kika i bagen. Bara nya klubbor räknas – byter man bara skaft eller grepp blir det inget inlägg.' }
+    ]
+  },
   {
     date: '11 december 2026 (645)',
     items: [
