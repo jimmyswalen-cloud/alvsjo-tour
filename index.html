@@ -834,8 +834,10 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 #yme .yme-opts{display:flex;gap:6px;flex-wrap:wrap;padding:0 4px 6px}#yme .yme-opts:empty{display:none}
 #yme .yme-opts button{border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;border-radius:16px;padding:5px 11px;font-size:12px}
 #yme .yme-opts button.on{background:#fff;color:#0E1A12}#yme .yme-opts button.ok{background:#2F9E5B;border-color:#2F9E5B}#yme .yme-opts button:disabled{opacity:.4}
-#yme .yme-tools{display:grid;grid-template-columns:repeat(6,1fr);gap:3px}
-#yme .yme-tools button{border:none;background:rgba(255,255,255,.08);color:#fff;border-radius:9px;padding:6px 0 5px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:8.5px}
+#yme .yme-tools{display:grid;grid-template-columns:repeat(8,1fr);gap:3px}
+body:has(#yme) #lab-banner{display:none}
+#yme .yme-tools button{border:none;background:rgba(255,255,255,.08);color:#fff;border-radius:9px;padding:6px 0 5px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:8.5px;overflow:hidden}
+#yme .yme-tools button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #yme .yme-tools button i{font-size:18px}#yme .yme-tools button.on{background:#FFE14D;color:#1A1A1A}
 .yme-num{background:#fff;color:#0E1A12;border-radius:50%;font:800 11px/20px -apple-system,sans-serif;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.5);opacity:.8}.yme-num.on{background:#FFE14D;opacity:1}
 .wall-plink{color:inherit;font-weight:700;text-decoration:none;border-bottom:1px dotted rgba(0,0,0,.35)}.wall-plink:active{color:var(--green-dark)}
@@ -974,7 +976,7 @@ html.v-upd body{background:#2A150A}
 .scb-t td{text-align:center;padding:0;height:34px;border-bottom:1px solid #E3D6B5;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .scb-t td+td{border-left:1px solid #EFE4C8}
 .scb-t tr.scb-h td{background:#1F4D33;color:#F4EAD0;height:28px;font-size:11.5px;font-weight:700;letter-spacing:.02em}
-.scb-hc{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 1px 3px;line-height:1.1}.scb-hc span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.scb-hc{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 1px 3px;line-height:1.1}.scb-hc span{letter-spacing:.06em}.scb-hc span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .scb-av{width:26px;height:26px;border-radius:50%;object-fit:cover;border:1.5px solid #F0CF7E;display:block;flex-shrink:0;background:#2E6B48}.scb-av-i{display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#F4EAD0}
 .scb-t tr.scb-h td.pen{background:#2E6B48;box-shadow:inset 0 -3px 0 #F0CF7E}
 .scb-t td.ix{color:#8A7A5A;font-weight:500;font-size:11px}
@@ -2471,6 +2473,39 @@ function bulkImgUpload() {
   next();
 }
 
+// Release 659: stående banbild för startsidans kort (kommande tävling) – sparas på banan i bildbanken
+function getCourseImageP(name) { var key = courseKey(name); var en = key && courseBank[key]; return (en && en.urlP) || null; }
+function saveCourseImageP(name, imgData, cb) {
+  var key = courseKey(name); if(!COURSE_BANK_REF || !key || !imgData) { if(cb) cb(null); return; }
+  uploadImageToStorage(imgData, 'course-images/' + key + '-p.jpg').then(function(url){
+    if(!url) { if(cb) cb(null); return; }
+    var up = {}; up[key] = { displayName: (name || '').trim(), urlP: url };
+    COURSE_BANK_REF.set(up, { merge: true }).then(function(){ if(courseBank[key]) courseBank[key].urlP = url; else courseBank[key] = { displayName: name, urlP: url }; if(cb) cb(url); }).catch(function(e){ console.warn('saveCourseImageP', e); if(cb) cb(null); });
+  });
+}
+function removeCourseImageP(name, cb) {
+  var key = courseKey(name); if(!COURSE_BANK_REF || !key) return;
+  var up = {}; up[key] = { urlP: firebase.firestore.FieldValue.delete() };
+  COURSE_BANK_REF.set(up, { merge: true }).then(function(){ if(courseBank[key]) delete courseBank[key].urlP; if(cb) cb(); }).catch(function(e){ console.warn(e); });
+}
+function pickCourseImageP(name, after) {
+  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = function(){ var f = inp.files && inp.files[0]; if(!f) return;
+    compressImage(f, 900, 1600, 0.9, function(d){ showCropModal(d, 1.7, function(cropped){ try { showPushToast('Laddar upp bilden', name); } catch(e) {} saveCourseImageP(name, cropped, function(url){ try { showPushToast(url ? 'Stående bild sparad' : 'Kunde inte spara bilden', name); } catch(e) {} if(after) after(url); try { renderHomeNextRoundWidget(); } catch(e) {} }); }); }); };
+  inp.click();
+}
+// Stående bild som fyller hela kortets bildyta
+function homeTilePortraitHTML(img, gray, posX) {
+  return '<div style="width:96px;flex-shrink:0;position:relative;overflow:hidden;background:#0E1411"><img src="' + img + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:' + (posX == null ? 50 : posX) + '% 50%;display:block' + (gray ? ';filter:grayscale(60%)' : '') + '"></div>';
+}
+// Release 660: utan egen stående bild görs ett automatiskt stående utsnitt av banans vanliga bild.
+// Var utsnittet hamnar i sidled (0–100 %) kan justeras per bana i banprofilen.
+function getCourseCropX(name) { var key = courseKey(name), en = key && courseBank[key]; var v = en && en.px; return v == null || isNaN(+v) ? 50 : Math.max(0, Math.min(100, +v)); }
+function saveCourseCropX(name, v, cb) {
+  var key = courseKey(name); if(!COURSE_BANK_REF || !key) return;
+  v = Math.max(0, Math.min(100, Math.round(+v))); var up = {}; up[key] = { px: v };
+  COURSE_BANK_REF.set(up, { merge: true }).then(function(){ if(courseBank[key]) courseBank[key].px = v; else courseBank[key] = { px: v }; if(cb) cb(); try { renderHomeNextRoundWidget(); } catch(e) {} }).catch(function(e){ console.warn('saveCourseCropX', e); });
+}
 function saveCourseImage(name, imgData, cb) {
   if(!COURSE_BANK_REF) { if(cb) cb(null); return; }
   var key = courseKey(name);
@@ -5194,10 +5229,11 @@ var SC_GEO = { ar: 941 / 1672, top: .095, bot: .292, plate: { l: .264, r: .735, 
 function scHeadHTML(W, title, sub, back) {
   var img = roomImg('scorecard'); if(!img) return '';
   var g = SC_GEO, IH = W / g.ar, H = Math.round((g.bot - g.top) * IH), X = function(f){ return f * W; }, Y = function(f){ return (f - g.top) * IH; }, p = g.plate;
-  var pw = X(p.r) - X(p.l), fs = Math.max(10, Math.min(19, Math.round(pw / Math.max(9, (title || '').length) * 1.22)));
+  var pw = X(p.r) - X(p.l), tm = String(title || '').match(/^(.+?)\s+[-–—:]\s+(.+)$/), tl = tm ? Math.max(tm[1].length, tm[2].length) : (title || '').length; // release 658
+  var fs = Math.max(10, Math.min(19, Math.round(pw / Math.max(9, tl) * 1.22)));
   return '<div class="sch-head" style="height:' + H + 'px"><div class="sch-img" style="top:' + (-g.top * IH) + 'px;height:' + IH + 'px;background-image:url(&quot;' + img + '&quot;)"></div>' +
     (back ? '<button type="button" class="sch-back" onclick="' + back + '"><i class="ti ti-chevron-left"></i> Hem</button>' : '') +
-    '<div class="sch-plate" style="left:' + X(p.l) + 'px;top:' + Y(p.t) + 'px;width:' + pw + 'px;height:' + (Y(p.b) - Y(p.t)) + 'px"><b style="font-size:' + fs + 'px">' + esc(title || '') + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div></div>';
+    '<div class="sch-plate" style="left:' + X(p.l) + 'px;top:' + Y(p.t) + 'px;width:' + pw + 'px;height:' + (Y(p.b) - Y(p.t)) + 'px"><b style="font-size:' + fs + 'px">' + (tm ? esc(tm[1]) + '<br>' + esc(tm[2]) : esc(title || '')) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div></div>';
 }
 function scDecorLive() {
   var body = document.getElementById('live-scoring-modal-body'); if(!body || !roomImg('scorecard')) return;
@@ -5359,10 +5395,12 @@ function ymFetchOsm(cdb) {
 function ymBuild(els, cdb) {
   var la0 = +cdb.lat, ln0 = +cdb.lng, KY = 111320, KX = 111320 * Math.cos(la0 * Math.PI / 180);
   var P = function(p){ return [(p.lon - ln0) * KX, (p.lat - la0) * KY]; };
-  var holes = [], feats = [], areas = [], marks = [];
+  var holes = [], feats = [], areas = [], marks = [], spots = [];
   els.forEach(function(e){
     var t = e.tags || {};
     // Release 642: egna märken (t.ex. bäck, layup) från ritverktyget – en punkt per märke, knuten till ett hål
+    // Release 655: träd och stenar är punkter med en radie (ritas i appen eller finns i OpenStreetMap)
+    if(t.natural === 'tree' || t.natural === 'stone' || t.natural === 'rock') { var gp = e.geometry && e.geometry.length ? e.geometry[0] : (e.lat != null ? { lat: e.lat, lon: e.lon } : null); if(gp) spots.push({ t: t.natural === 'tree' ? 'tree' : 'rock', g: P(gp), r: Math.max(.8, Math.min(20, parseFloat(t.r) || (t.natural === 'tree' ? 4 : 1.5))), ref: parseInt(t.ref, 10) || 0 }); return; }
     if(t.golf === 'mark') { if(e.geometry && e.geometry.length) marks.push({ ref: parseInt(t.ref, 10), n: String(t.name || '').slice(0, 24), g: P(e.geometry[0]) }); return; }
     if(t.leisure === 'golf_course') {
       if(e.type === 'way' && e.geometry) areas.push([e.geometry.map(P)]);
@@ -5374,10 +5412,12 @@ function ymBuild(els, cdb) {
     if(t.golf === 'hole') { var ref = parseInt(t.ref, 10); if(ref > 0 && ref <= 36) holes.push({ ref: ref, par: parseInt(t.par, 10) || null, g: g }); return; }
     var k = null;
     if(t.golf === 'fairway' || t.golf === 'green' || t.golf === 'bunker' || t.golf === 'tee') k = t.golf;
+    else if(t.golf === 'waste' || t.golf === 'waste_area') k = 'waste'; // release 657
     else if(t.golf === 'water_hazard' || t.golf === 'lateral_water_hazard' || t.natural === 'water') k = 'water';
     else if(t.golf === 'path' || t.golf === 'cartpath') k = 'path';
     else if(t.natural === 'wood' || t.landuse === 'forest') k = 'wood';
-    if(k) feats.push({ t: k, g: g, ref: parseInt(t.ref, 10) || 0 }); // release 643: ref = hålet ytan ritades på i appen
+    else if(t.building) k = 'building'; // release 655
+    if(k) feats.push({ t: k, g: g, ref: parseInt(t.ref, 10) || 0, k: k === 'tee' ? ymTeeKey(t.tee || t.colour || t.color) : (k === 'path' ? (/asphalt|paved|concrete/i.test(t.surface || '') ? 'a' : (t.surface ? 'g' : '')) : '') }); // release 643/657
   });
   var base = { v: YM_VER, at: Date.now(), src: 'osm', chk: 2 };
   if(!holes.length) { base.none = true; return base; }
@@ -5428,10 +5468,11 @@ function ymBuild(els, cdb) {
       g.forEach(function(q){ if(!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) >= 2.5) { s.push(q); prev = q; } });
       if(s.length < (closed ? 3 : 2)) return;
       var own = (f.t === 'fairway' || f.t === 'green' || f.t === 'bunker' || f.t === 'tee') ? (mine || (!f.ref && dmin < 24) ? 1 : 0) : 1;
-      fs.push({ t: f.t, o: own, g: s.map(function(p){ return Math.round(p[0]) + ',' + Math.round(p[1]); }).join(' ') });
+      var fo = { t: f.t, o: own, g: s.map(function(p){ return Math.round(p[0]) + ',' + Math.round(p[1]); }).join(' ') }; if(f.k) fo.k = f.k; fs.push(fo);
     });
+    spots.forEach(function(sp){ var mine2 = sp.ref && sp.ref === +ref; if(!mine2 && dLine(sp.g, L) > 60) return; var r = Rt(sp.g); if(Math.abs(r[0]) > BX || r[1] < BY0 || r[1] > BY1) return; fs.push({ t: sp.t, o: 1, r: Math.round(sp.r * 10) / 10, g: Math.round(r[0]) + ',' + Math.round(r[1]) }); });
     marks.forEach(function(m){ if(m.ref !== +ref) return; var r = Rt(m.g); fs.push({ t: 'mark', o: 1, n: m.n, g: Math.round(r[0]) + ',' + Math.round(r[1]) }); });
-    var ord = { wood: 0, water: 1, fairway: 2, path: 3, tee: 4, green: 5, bunker: 6, mark: 7 };
+    var ord = { wood: 0, water: 1, waste: 2, fairway: 3, path: 4, building: 5, tee: 5, green: 6, bunker: 7, rock: 8, tree: 9, mark: 10 };
     fs.sort(function(x, y){ return (ord[x.t] - ord[y.t]) || (x.o - y.o); });
     out[ref] = { p: h.par, len: Math.round(len), xr: Math.round(xr), y0: y0, y1: Math.round(y1), l: line.map(function(p){ return Math.round(p[0]) + ',' + Math.round(p[1]); }).join(' '), f: fs };
   });
@@ -5456,7 +5497,10 @@ function ymClip(poly, x0, x1, y0, y1) {
 // Ritar ett hål som SVG i yardage book-stil
 // Release 627: teer och greenavstånd. OpenStreetMap anger sällan teefärg, så teerna längs hålets linje
 // sorteras bakifrån: bakersta = vit, mittersta = gul, främsta = röd (en enda tee gäller alla tre).
-var YM_TEES = { vit: { n: 'Vit', c: '#FFFFFF' }, gul: { n: 'Gul', c: '#F2C230' }, rod: { n: 'Röd', c: '#D7262E' } };
+// Release 657: fler teefärger – svart och blå (och orange) för banor med fler än tre tees
+var YM_TEES = { svart: { n: 'Svart', c: '#1E1E1E' }, vit: { n: 'Vit', c: '#FFFFFF' }, bla: { n: 'Blå', c: '#2563EB' }, gul: { n: 'Gul', c: '#F2C230' }, rod: { n: 'Röd', c: '#D7262E' }, orange: { n: 'Orange', c: '#F07F1D' } };
+var YM_TEE_ORDER = ['svart', 'vit', 'bla', 'gul', 'rod', 'orange'];
+function ymTeeKey(v) { v = String(v || '').toLowerCase().trim(); var m = { black: 'svart', svart: 'svart', white: 'vit', vit: 'vit', blue: 'bla', 'blå': 'bla', bla: 'bla', yellow: 'gul', gul: 'gul', red: 'rod', 'röd': 'rod', rod: 'rod', orange: 'orange' }; return m[v] || ''; }
 function ymTee() { try { var t = localStorage.getItem('ymTee'); return YM_TEES[t] ? t : 'gul'; } catch(e) { return 'gul'; } }
 function ymSetTee(t) { try { localStorage.setItem('ymTee', t); } catch(e) {} ymRender(); }
 function ymGeo(h, tee) {
@@ -5465,11 +5509,19 @@ function ymGeo(h, tee) {
   var cum = [0], tot = 0; for(var i = 1; i < L.length; i++) { tot += Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]); cum.push(tot); }
   var proj = function(p){ var best = { d: 1e9, a: 0 }; for(var i = 1; i < L.length; i++) { var A = L[i - 1], B = L[i], dx = B[0] - A[0], dy = B[1] - A[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / l2)), q = [A[0] + t * dx, A[1] + t * dy], d = Math.hypot(q[0] - p[0], q[1] - p[1]); if(d < best.d) best = { d: d, a: cum[i - 1] + t * Math.sqrt(l2) }; } return best; };
   var F = h.f || [], ts = [];
-  F.forEach(function(f){ if(f.t !== 'tee') return; var g = pts(f.g); if(!g.length) return; var c = [0, 0]; g.forEach(function(p){ c[0] += p[0]; c[1] += p[1]; }); c = [c[0] / g.length, c[1] / g.length]; var pr = proj(c); if(pr.d < 60 && pr.a < tot * .6) ts.push({ c: c, a: pr.a }); });
+  F.forEach(function(f){ if(f.t !== 'tee') return; var g = pts(f.g); if(!g.length) return; var c = [0, 0]; g.forEach(function(p){ c[0] += p[0]; c[1] += p[1]; }); c = [c[0] / g.length, c[1] / g.length]; var pr = proj(c); if(pr.d < 60 && pr.a < tot * .6) ts.push({ c: c, a: pr.a, k: ymTeeKey(f.k) }); });
   ts.sort(function(x, y){ return x.a - y.a; });
-  var tees = []; ts.forEach(function(t){ if(!tees.length || t.a - tees[tees.length - 1].a > 6) tees.push(t); });
+  var tees = []; ts.forEach(function(t){ var last = tees[tees.length - 1]; if(!tees.length || t.a - last.a > 6 || (t.k && last.k && t.k !== last.k)) tees.push(t); else if(t.k && !last.k) last.k = t.k; });
   if(!tees.length) tees = [{ c: L[0], a: 0 }];
-  var n = tees.length, idx = { vit: 0, gul: n >= 3 ? Math.round((n - 1) / 2) : 0, rod: n - 1 }, sel = tees[idx[tee || 'gul']];
+  var n = tees.length, idx = { vit: 0, gul: n >= 3 ? Math.round((n - 1) / 2) : 0, rod: n - 1 }, avail = ['vit', 'gul', 'rod'];
+  // Release 657: har teerna färg (ritade i appen eller i OpenStreetMap) används färgerna i stället för ordningen
+  if(tees.some(function(t){ return t.k; })) {
+    idx = {}; tees.forEach(function(t, i){ if(t.k && idx[t.k] == null) idx[t.k] = i; });
+    avail = YM_TEE_ORDER.filter(function(k){ return idx[k] != null; });
+    YM_TEE_ORDER.forEach(function(k, oi){ if(idx[k] != null) return; var best = null; avail.forEach(function(a){ var d = Math.abs(YM_TEE_ORDER.indexOf(a) - oi); if(best == null || d < best.d) best = { d: d, i: idx[a] }; }); idx[k] = best ? best.i : 0; });
+  }
+  var want = tee || 'gul'; if(idx[want] == null) want = avail[Math.min(1, avail.length - 1)] || 'vit';
+  var sel = tees[idx[want]] || tees[0];
   var end = L[L.length - 1], mid = tot - sel.a;
   // Greenens fram- och bakkant längs sista delen av linjen
   var A = L[L.length - 2], dl = Math.hypot(end[0] - A[0], end[1] - A[1]) || 1, ux = (end[0] - A[0]) / dl, uy = (end[1] - A[1]) / dl, front = null, back = null;
@@ -5497,11 +5549,11 @@ function ymGeo(h, tee) {
   F.forEach(function(f){ if(f.t !== 'mark') return; var p = pts(f.g)[0]; if(!p) return;
     mk.push({ n: f.n || 'Märke', p: p, d: Math.round(Math.hypot(p[0] - sel.c[0], p[1] - sel.c[1])), rem: Math.round(Math.hypot(p[0] - end[0], p[1] - end[1])) }); });
   mk.sort(function(x, y){ return x.d - y.d; });
-  return { L: L, cum: cum, tot: tot, tees: tees, idx: idx, sel: sel, len: Math.round(mid), front: Math.round(mid + front), mid: Math.round(mid), back: Math.round(mid + back), n: n, bk: bk, mk: mk };
+  return { L: L, cum: cum, tot: tot, tees: tees, idx: idx, avail: avail, tk: want, sel: sel, len: Math.round(mid), front: Math.round(mid + front), mid: Math.round(mid), back: Math.round(mid + back), n: n, bk: bk, mk: mk };
 }
-function ymTeeBar() {
-  var t = ymTee();
-  return '<div class="ym-tees">' + ['vit', 'gul', 'rod'].map(function(k){ return '<button type="button" class="' + (k === t ? 'on' : '') + '" onclick="ymSetTee(\'' + k + '\')"><i style="background:' + YM_TEES[k].c + '"></i>' + YM_TEES[k].n + '</button>'; }).join('') + '</div>';
+function ymTeeBar(G) {
+  var t = G && G.tk ? G.tk : ymTee(), list = G && G.avail ? G.avail : ['vit', 'gul', 'rod'];
+  return '<div class="ym-tees">' + list.map(function(k){ return '<button type="button" class="' + (k === t ? 'on' : '') + '" onclick="ymSetTee(\'' + k + '\')"><i style="background:' + YM_TEES[k].c + '"></i>' + YM_TEES[k].n + '</button>'; }).join('') + '</div>';
 }
 function ymGreenLine(G, compact) {
   if(!G) return '';
@@ -5576,13 +5628,18 @@ var YME_TOOLS = [
   { k: 'bunker', l: 'Bunker', i: 'ti-beach', h: 'Tryck på varje bunker. Välj storlek, eller Rita form för exakt form.' },
   { k: 'bend', l: 'Brytpunkt', i: 'ti-route', h: 'Doglegs: tryck där spellinjen svänger. Punkterna går att dra.' },
   { k: 'water', l: 'Vatten', i: 'ti-droplet', h: 'Tryck runt vattnet, minst tre punkter, och tryck Klar.' },
-  { k: 'fairway', l: 'Fairway', i: 'ti-road', h: 'Valfritt: tryck runt fairwayn och tryck Klar.' },
+  { k: 'fairway', l: 'Fairway', i: 'ti-brand-planetscale', h: 'Valfritt: tryck runt fairwayn och tryck Klar.' },
+  { k: 'waste', l: 'Waste', i: 'ti-grain', h: 'Waste area: tryck runt ytan, minst tre punkter, och tryck Klar.' },
+  { k: 'path', l: 'Väg', i: 'ti-road', h: 'Väg: välj Asfalt eller Grus, tryck längs vägen och tryck Klar.' },
+  { k: 'tree', l: 'Träd', i: 'ti-tree', h: 'Tryck där trädet står. Välj storlek på kronan. Skogspartier ritas med Rita form.' },
+  { k: 'rock', l: 'Sten', i: 'ti-mountain', h: 'Tryck där stenen ligger. Välj storlek.' },
+  { k: 'building', l: 'Hus', i: 'ti-home', h: 'Tryck där huset står för en ruta i vald storlek, eller Rita form och tryck runt husets hörn.' },
   { k: 'mark', l: 'Märke', i: 'ti-map-pin', h: 'Tryck där du vill mäta till, t.ex. framkant bäck eller en layup-punkt, och ge märket ett namn. Hålkartan visar avståndet från tee och vad som är kvar till green.' },
   { k: 'edit', l: 'Ändra', i: 'ti-vector', h: 'Tryck på en green eller bunker. Dra punkterna ut till kanten, tryck + för fler punkter eller ändra storleken. Dubbeltryck på en punkt tar bort den.' },
   { k: 'del', l: 'Radera', i: 'ti-eraser', h: 'Tryck på en yta eller brytpunkt för att ta bort den.' }
 ];
-var YME_COL = { tee: '#E8F5D8', green: '#5BC26A', bunker: '#F3E3B5', water: '#4A90D9', fairway: '#8FD07B' };
-var YME_SIZE = { green: [9, 12, 15], bunker: [4, 7, 11], tee: [4, 4, 4] };
+var YME_COL = { waste: '#E3D2A8', path: '#9A9CA1', tee: '#E8F5D8', green: '#5BC26A', bunker: '#F3E3B5', water: '#4A90D9', fairway: '#8FD07B', tree: '#2F6B2A', rock: '#9A968C', building: '#C2AE8C', wood: '#3F6B2F' };
+var YME_SIZE = { green: [9, 12, 15], bunker: [4, 7, 11], tee: [4, 4, 4], tree: [3, 5, 8], rock: [1, 2, 3.5], building: [5, 8, 13] };
 
 function ymeOpen(course, hole, ok) {
   if(!isAdmin()) return;
@@ -5665,12 +5722,17 @@ function ymeTool(k) {
 function ymeOpts() {
   var el = document.getElementById('yme-opts'); if(!el) return;
   var k = _yme.tool, h = '';
-  if(k === 'green' || k === 'bunker') {
-    h += ['Liten', 'Mellan', 'Stor'].map(function(l, i){ return '<button type="button" class="' + (!_yme.shape && _yme.size === i ? 'on' : '') + '" onclick="_yme.size=' + i + ';_yme.shape=false;_yme.tmp=[];ymeOpts();ymeDraw()">' + l + '</button>'; }).join('') +
-      '<button type="button" class="' + (_yme.shape ? 'on' : '') + '" onclick="_yme.shape=true;_yme.tmp=[];ymeOpts();ymeDraw()"><i class="ti ti-polygon"></i> Rita form</button>';
+  if(k === 'tee') { // release 657: teefärg
+    var tc = _yme.teeCol || 'gul';
+    h += YM_TEE_ORDER.map(function(c){ return '<button type="button" class="' + (tc === c ? 'on' : '') + '" onclick="_yme.teeCol=\'' + c + '\';ymeOpts()"><i style="display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:-1px;margin-right:4px;border:1px solid #888;background:' + YM_TEES[c].c + '"></i>' + YM_TEES[c].n + '</button>'; }).join('');
   }
-  if((k === 'water' || k === 'fairway' || ((k === 'green' || k === 'bunker') && _yme.shape))) {
-    h += '<button type="button" class="ok" onclick="ymeFinish()"' + (_yme.tmp.length < 3 ? ' disabled' : '') + '><i class="ti ti-check"></i> Klar (' + _yme.tmp.length + ')</button>';
+  if(k === 'path') { var sf = _yme.pathSurf || 'a'; h += '<button type="button" class="' + (sf === 'a' ? 'on' : '') + '" onclick="_yme.pathSurf=\'a\';ymeOpts()">Asfalt</button><button type="button" class="' + (sf === 'g' ? 'on' : '') + '" onclick="_yme.pathSurf=\'g\';ymeOpts()">Grus</button>'; }
+  if(k === 'green' || k === 'bunker' || k === 'tree' || k === 'rock' || k === 'building') {
+    h += ['Liten', 'Mellan', 'Stor'].map(function(l, i){ return '<button type="button" class="' + (!_yme.shape && _yme.size === i ? 'on' : '') + '" onclick="_yme.size=' + i + ';_yme.shape=false;_yme.tmp=[];ymeOpts();ymeDraw()">' + l + '</button>'; }).join('') +
+      (k === 'rock' ? '' : '<button type="button" class="' + (_yme.shape ? 'on' : '') + '" onclick="_yme.shape=true;_yme.tmp=[];ymeOpts();ymeDraw()"><i class="ti ti-polygon"></i> Rita form</button>');
+  }
+  if((k === 'water' || k === 'fairway' || k === 'waste' || k === 'path' || ((k === 'green' || k === 'bunker' || k === 'tree' || k === 'building') && _yme.shape))) {
+    h += '<button type="button" class="ok" onclick="ymeFinish()"' + (_yme.tmp.length < (k === 'path' ? 2 : 3) ? ' disabled' : '') + '><i class="ti ti-check"></i> Klar (' + _yme.tmp.length + ')</button>';
   }
   if(k === 'edit') {
     var sf = ymeSelF();
@@ -5708,7 +5770,7 @@ function ymeTap(ll) {
   var p = [+ll.lat.toFixed(7), +ll.lng.toFixed(7)], k = _yme.tool, h = _yme.hole, d = _yme.d;
   if(k === 'del') return;
   if(k === 'edit') { if(_yme.sel) { _yme.sel = null; ymeOpts(); ymeDraw(); } return; }
-  var outline = k === 'water' || k === 'fairway' || ((k === 'green' || k === 'bunker') && _yme.shape);
+  var outline = k === 'water' || k === 'fairway' || k === 'waste' || k === 'path' || ((k === 'green' || k === 'bunker' || k === 'tree' || k === 'building') && _yme.shape);
   if(outline) { _yme.tmp.push(p); ymeOpts(); ymeDraw(); return; }
   ymeSnap();
   if(k === 'mark') {
@@ -5718,15 +5780,17 @@ function ymeTap(ll) {
   else if(k === 'bend') { d.holes[h] = d.holes[h] || {}; (d.holes[h].bends = d.holes[h].bends || []).push(p); }
   else {
     if(k === 'green') d.f = d.f.filter(function(f){ return !(f.h === h && f.t === 'green'); }); // en green per hål
-    d.f.push({ id: uid(), t: k, h: h, g: ymeCircle(p, YME_SIZE[k][_yme.size], k === 'tee' ? 8 : 14) });
+    if(k === 'tree' || k === 'rock') d.f.push({ id: uid(), t: k, h: h, g: [p], r: YME_SIZE[k][_yme.size] });
+    else if(k === 'building') { var cm = ymeM(p), hw = YME_SIZE.building[_yme.size], hh2 = hw * .7; d.f.push({ id: uid(), t: k, h: h, g: [[-hw, -hh2], [hw, -hh2], [hw, hh2], [-hw, hh2]].map(function(o2){ return ymeLL([cm[0] + o2[0], cm[1] + o2[1]]); }) }); }
+    else { var nf = { id: uid(), t: k, h: h, g: ymeCircle(p, YME_SIZE[k][_yme.size], k === 'tee' ? 8 : 14) }; if(k === 'tee') nf.col = _yme.teeCol || 'gul'; d.f.push(nf); }
   }
   ymeDraw();
 }
 function ymeFinish() {
-  if(_yme.tmp.length < 3) return; ymeSnap();
+  if(_yme.tmp.length < (_yme.tool === 'path' ? 2 : 3)) return; ymeSnap();
   var k = _yme.tool, h = _yme.hole;
   if(k === 'green') _yme.d.f = _yme.d.f.filter(function(f){ return !(f.h === h && f.t === 'green'); });
-  _yme.d.f.push({ id: uid(), t: k, h: h, g: _yme.tmp.slice() }); _yme.tmp = []; ymeOpts(); ymeDraw();
+  var nf2 = { id: uid(), t: k === 'tree' ? 'wood' : k, h: k === 'tree' ? null : h, g: _yme.tmp.slice() }; if(k === 'tree') nf2.mine = 1; if(k === 'path') nf2.surf = _yme.pathSurf || 'a'; _yme.d.f.push(nf2); _yme.tmp = []; ymeOpts(); ymeDraw();
 }
 function ymeClearHole() {
   var h = _yme.hole; if(!confirm('Ta bort allt du ritat på hål ' + h + '?')) return; ymeSnap();
@@ -5736,10 +5800,18 @@ function ymeDraw() {
   if(!_yme || !_yme.layer) return;
   var lay = _yme.layer, d = _yme.d, h = _yme.hole, del = _yme.tool === 'del';
   lay.clearLayers();
-  var ord = { fairway: 0, water: 1, tee: 2, green: 3, bunker: 4 };
-  d.f.filter(function(f){ return f.t !== 'wood'; }).sort(function(a, b){ return (ord[a.t] || 0) - (ord[b.t] || 0); }).forEach(function(f){
+  var ord = { wood: 0, waste: 1, fairway: 2, water: 3, path: 4, building: 5, tee: 6, green: 7, bunker: 8, rock: 9, tree: 10 };
+  d.f.filter(function(f){ return f.t !== 'wood' || f.mine; }).sort(function(a, b){ return (ord[a.t] || 0) - (ord[b.t] || 0); }).forEach(function(f){
+    if(f.t === 'tree' || f.t === 'rock') { // release 655
+      var cur0 = f.h === h || f.h == null, ci = L.circle(f.g[0], { radius: f.r || 4, color: '#fff', weight: cur0 ? 1.2 : .8, fillColor: YME_COL[f.t], fillOpacity: cur0 ? .85 : .4, interactive: del });
+      if(del) ci.on('click', function(e){ L.DomEvent.stop(e); ymeSnap(); d.f = d.f.filter(function(x){ return x !== f; }); ymeDraw(); });
+      ci.addTo(lay); return;
+    }
     var cur = f.h === h || f.h == null, col = YME_COL[f.t] || '#fff';
     var edit = _yme.tool === 'edit', isSel = edit && _yme.sel === f.id;
+    if(f.t === 'tee' && f.col && YM_TEES[f.col]) col = YM_TEES[f.col].c; // release 657
+    if(f.t === 'path') { var pl = L.polyline(f.g, { color: f.surf === 'g' ? '#CDB78C' : '#7C7E83', weight: cur ? 6 : 4, opacity: cur ? .95 : .55, interactive: del });
+      if(del) pl.on('click', function(e){ L.DomEvent.stop(e); ymeSnap(); d.f = d.f.filter(function(x){ return x !== f; }); ymeDraw(); }); pl.addTo(lay); return; }
     var pg = L.polygon(f.g, { color: isSel ? '#FFE14D' : (cur ? '#fff' : col), weight: isSel ? 2.5 : (cur ? 1.6 : 1), fillColor: col, fillOpacity: cur ? .62 : .28, opacity: cur ? .95 : .5, interactive: del || edit });
     if(del) pg.on('click', function(e){ L.DomEvent.stop(e); ymeSnap(); d.f = d.f.filter(function(x){ return x !== f; }); ymeDraw(); });
     if(edit) pg.on('click', function(e){ L.DomEvent.stop(e); _yme.sel = f.id; ymeOpts(); ymeDraw(); });
@@ -5838,7 +5910,7 @@ function ymeAfterLoad(msg) {
 function ymeImportOsm() {
   var st = document.getElementById('yme-st'); if(st) st.textContent = 'Hämtar det som finns i OpenStreetMap…';
   var c = _yme.cdb, ar = '(around:1800,' + (+c.lat) + ',' + (+c.lng) + ')';
-  var q = '[out:json][timeout:45];(way["golf"~"^(hole|tee|green|bunker|fairway|water_hazard|lateral_water_hazard)$"]' + ar + ';way["natural"="water"]' + ar + ';way["natural"="wood"]' + ar + ';way["landuse"="forest"]' + ar + ';);out tags geom;';
+  var q = '[out:json][timeout:45];(way["golf"~"^(hole|tee|green|bunker|fairway|water_hazard|lateral_water_hazard|path|cartpath)$"]' + ar + ';way["natural"="water"]' + ar + ';way["natural"="wood"]' + ar + ';way["landuse"="forest"]' + ar + ';way["building"]' + ar + ';node["natural"="tree"]' + ar + ';);out tags geom;';
   var hosts = ['https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter'];
   var tryH = function(i){
     if(i >= hosts.length) return Promise.reject(new Error('ingen server'));
@@ -5851,19 +5923,22 @@ function ymeImportOsm() {
     if(!_yme) return;
     var d = { v: 1, holes: {}, f: [] }, lines = {};
     (j.elements || []).forEach(function(e){
-      var t = e.tags || {}; if(!e.geometry || e.geometry.length < 2) return;
+      var t = e.tags || {};
+      if(e.type === 'node' && t.natural === 'tree' && e.lat != null) { d.f.push({ id: uid(), t: 'tree', h: null, g: [[+e.lat.toFixed(7), +e.lon.toFixed(7)]], r: 4 }); return; }
+      if(!e.geometry || e.geometry.length < 2) return;
       var g = e.geometry.map(function(p){ return [+p.lat.toFixed(7), +p.lon.toFixed(7)]; });
       if(t.golf === 'hole') { var r = parseInt(t.ref, 10); if(r > 0 && r <= 36 && !lines[r]) { lines[r] = g; d.holes[r] = { par: parseInt(t.par, 10) || null, a: g[0], b: g[g.length - 1], bends: g.slice(1, -1) }; } return; }
-      var k = (t.golf === 'water_hazard' || t.golf === 'lateral_water_hazard' || t.natural === 'water') ? 'water' : ((t.natural === 'wood' || t.landuse === 'forest') ? 'wood' : t.golf);
+      var k = (t.golf === 'water_hazard' || t.golf === 'lateral_water_hazard' || t.natural === 'water') ? 'water' : ((t.natural === 'wood' || t.landuse === 'forest') ? 'wood' : (t.building ? 'building' : t.golf));
+      if(t.golf === 'path' || t.golf === 'cartpath') { d.f.push({ id: uid(), t: 'path', h: null, surf: /asphalt|paved|concrete/i.test(t.surface || '') ? 'a' : 'g', g: g }); return; }
       if(g.length < 3) return;
       if(k === 'wood') g = g.map(function(p){ return [+p[0].toFixed(6), +p[1].toFixed(6)]; });
       if(g.length > 4 && ymeDist(g[0], g[g.length - 1]) < 1) g = g.slice(0, -1);
-      d.f.push({ id: uid(), t: k, h: null, g: g });
+      var nf3 = { id: uid(), t: k, h: null, g: g }; if(k === 'tee' && ymTeeKey(t.tee || t.colour)) nf3.col = ymTeeKey(t.tee || t.colour); d.f.push(nf3);
     });
     // knyt ytorna till närmaste hål så att de hör till rätt hål när man ritar vidare
     var dseg = function(p, a, b){ var P = ymeM(p), A = ymeM(a), B = ymeM(b), dx = B[0] - A[0], dy = B[1] - A[1], l2 = dx * dx + dy * dy || 1, tt = Math.max(0, Math.min(1, ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy) / l2)); return Math.hypot(A[0] + tt * dx - P[0], A[1] + tt * dy - P[1]); };
     d.f.forEach(function(f){
-      if(f.t === 'wood' || f.t === 'water') { f.h = null; return; }
+      if(f.t === 'wood' || f.t === 'water' || f.t === 'building' || f.t === 'tree' || f.t === 'path') { f.h = null; return; }
       var c0 = ymeCent(f.g), best = null, bd = 60;
       Object.keys(lines).forEach(function(r){ var L0 = lines[r]; for(var i = 1; i < L0.length; i++) { var dd = dseg(c0, L0[i - 1], L0[i]); if(dd < bd) { bd = dd; best = +r; } } });
       f.h = best;
@@ -5891,9 +5966,12 @@ function ymeSave() {
   var ex = _ym[_yme.ck], exN = ex && ex.data && ex.data.holes ? Object.keys(ex.data.holes).length : 0;
   if(exN > n && !confirm('Den sparade hålkartan har ' + exN + ' hål, men din ritning har bara ' + n + ' klara hål. Ersätta den sparade kartan ändå?')) return;
   d.f.forEach(function(f){
+    if((f.t === 'tree' || f.t === 'rock') && f.g && f.g.length) { els.push({ type: 'node', tags: { natural: f.t === 'tree' ? 'tree' : 'stone', r: String(f.r || ''), ref: f.h ? String(f.h) : '' }, geometry: g2([f.g[0]]) }); return; }
+    if(f.t === 'path') { if(f.g && f.g.length >= 2) els.push({ type: 'way', tags: { golf: 'path', surface: f.surf === 'g' ? 'gravel' : 'asphalt', ref: f.h ? String(f.h) : '' }, geometry: g2(f.g) }); return; }
     if(!f.g || f.g.length < 3) return;
-    var tag = f.t === 'water' ? { golf: 'water_hazard' } : (f.t === 'wood' ? { natural: 'wood' } : { golf: f.t });
+    var tag = f.t === 'water' ? { golf: 'water_hazard' } : (f.t === 'wood' ? { natural: 'wood' } : (f.t === 'building' ? { building: 'yes' } : { golf: f.t }));
     if(f.h && f.t !== 'wood') tag.ref = String(f.h);
+    if(f.t === 'tee' && f.col) tag.tee = f.col;
     els.push({ type: 'way', tags: tag, geometry: g2(f.g.concat([f.g[0]])) });
   });
   (d.marks || []).forEach(function(m){ if(m.h && ymeLine(m.h)) els.push({ type: 'node', tags: { golf: 'mark', ref: String(m.h), name: m.n }, geometry: g2([m.p]) }); });
@@ -6112,15 +6190,46 @@ function cfEditorRemoveTm() {
   if(!confirm('Ta bort Trackman-versionen? Simulator-tourer använder då den riktiga banans par och index igen.')) return;
   delete c.tm; saveCourseDb(); var id = _cfEd.id; _cfEd = null; closeModal(); setTimeout(function(){ openCourseProfile(id); }, 60);
 }
+// Release 654: hämta (eller hämta om) banans koordinater direkt från banprofilen
+function cfCoordsHTML(c) {
+  var has = c.lat != null && c.lng != null && !isNaN(+c.lat);
+  var h = '<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--text-2)" id="cf-coords-' + esc(c.id) + '">' +
+    (has ? '<span><i class="ti ti-map-pin" style="color:var(--green-dark)"></i> ' + (+c.lat).toFixed(5) + ', ' + (+c.lng).toFixed(5) + ' · <a href="https://www.openstreetmap.org/?mlat=' + (+c.lat) + '&mlon=' + (+c.lng) + '#map=15/' + (+c.lat) + '/' + (+c.lng) + '" target="_blank" rel="noopener">Visa på karta</a></span>'
+         : '<span style="color:#B45309"><i class="ti ti-map-pin-off"></i> Banan saknar koordinater – behövs för kartor, hålkartor och Nära mig.</span>');
+  if(isAdmin()) h += '<button class="btn btn-sm" onclick="cfFetchCoords(\'' + esc(c.id) + '\')"><i class="ti ti-current-location"></i> ' + (has ? 'Hämta om koordinater' : 'Hämta koordinater') + '</button>';
+  return h + '</div>';
+}
+async function cfFetchCoords(id) {
+  var c = (courseDb || []).find(function(x){ return x.id === id; }); if(!c || !isAdmin()) return;
+  var box = document.getElementById('cf-coords-' + id); if(box) box.innerHTML = '<span><i class="ti ti-loader-2"></i> Letar upp ' + esc(c.name) + ' på kartan…</span>';
+  var co = null; try { co = await geocodeOneCourse(c); } catch(e) {}
+  if(!co) { if(box) box.innerHTML = '<span style="color:#B45309"><i class="ti ti-alert-triangle"></i> Hittade inte banan på kartan. Kontrollera namnet, eller skriv in koordinaterna under Redigera.</span>'; return; }
+  var had = c.lat != null && !isNaN(+c.lat), dist = had ? haversineKm(+c.lat, +c.lng, co.lat, co.lng) : 0;
+  if(had && dist > 3 && !confirm('Nya koordinater ligger ' + dist.toFixed(1) + ' km från de gamla. Använda de nya?')) { openCourseProfile(id); return; }
+  c.lat = co.lat; c.lng = co.lng; saveCourseDb();
+  try { delete _ym[gbKey(c.name)]; } catch(e) {}
+  try { showPushToast('Koordinater sparade', c.name); } catch(e) {}
+  openCourseProfile(id);
+}
 function cfProfileHTML(c) {
-  if(!c || !c.holePars || !c.holePars.length) return '';
-  var h = '';
+  if(!c) return '';
+  var h = cfCoordsHTML(c);
+  // Release 659: stående bild för startsidan
+  var ip = getCourseImageP(c.name), cn = esc(c.name).replace(/'/g, '&#39;'), li = getCourseImage(c.name), cx = getCourseCropX(c.name);
+  if(ip || li || isAdmin()) h += '<div class="row" style="gap:10px;align-items:center;margin-top:10px">' + (ip ? '<img src="' + ip + '" style="width:44px;height:74px;object-fit:cover;border-radius:7px;border:1px solid var(--border)">' : (li ? '<img id="cf-crop-prev" src="' + li + '" style="width:44px;height:74px;object-fit:cover;object-position:' + cx + '% 50%;border-radius:7px;border:1px solid var(--border)">' : '')) +
+    '<div style="flex:1;font-size:12px;color:var(--text-2)">' + (ip ? 'Stående bild för startsidan' : (li ? 'Automatiskt utsnitt för startsidan' : 'Ingen stående bild för startsidan')) +
+    (!ip && li && isAdmin() ? '<div class="row" style="gap:6px;align-items:center;margin-top:4px"><i class="ti ti-arrows-horizontal" style="color:var(--text-3)"></i><input type="range" min="0" max="100" step="1" value="' + cx + '" style="flex:1;margin:0" oninput="var p=document.getElementById(\'cf-crop-prev\');if(p)p.style.objectPosition=this.value+\'% 50%\'" onchange="saveCourseCropX(\'' + cn + '\',this.value,function(){try{showPushToast(\'Utsnitt sparat\',\'' + cn + '\')}catch(e){}})"></div>' : '') +
+    (isAdmin() ? '<div class="row" style="gap:6px;margin-top:4px"><button class="btn btn-sm" onclick="pickCourseImageP(\'' + cn + '\',function(){openCourseProfile(\'' + esc(c.id) + '\')})"><i class="ti ti-photo-up"></i> ' + (ip ? 'Byt' : 'Lägg till') + '</button>' + (ip ? '<button class="btn btn-sm" style="color:#dc2626" onclick="if(confirm(\'Ta bort den stående bilden?\'))removeCourseImageP(\'' + cn + '\',function(){openCourseProfile(\'' + esc(c.id) + '\')})"><i class="ti ti-trash"></i></button>' : '') + '</div>' : '') + '</div></div>';
+  if(!c.holePars || !c.holePars.length) return h;
   if(c.tm && c.tm.holePars) {
     var diff = c.holePars.map(function(p, i){ return (+p !== +c.tm.holePars[i] || +((c.holeHcpIndex || [])[i]) !== +((c.tm.holeHcpIndex || [])[i])) ? i + 1 : 0; }).filter(Boolean);
     h += '<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:#EEF4FA;border:1px solid #BBD0E6;font-size:12px;color:#24425E"><b><i class="ti ti-device-desktop"></i> Trackman-version finns</b> – används i simulator-tourer' +
       (diff.length ? '. Skiljer sig på hål ' + diff.join(', ') + '.' : ', men är likadan som banan.') + (c.tm.by ? ' Rättad av ' + esc(c.tm.by) + '.' : '') + '</div>';
   }
   if(c.fixLog && c.fixLog.length) { var l = c.fixLog[c.fixLog.length - 1]; h += '<div style="font-size:11px;color:var(--text-3);margin-top:6px"><i class="ti ti-history"></i> Senast rättad ' + new Date(l.at).toLocaleDateString('sv-SE') + (l.by ? ' av ' + esc(l.by) : '') + (l.sim ? ' (Trackman)' : '') + (l.note ? ' – ' + esc(l.note) : '') + '</div>'; }
+  // Release 654: utfyllt scorekort (alla hål samma par och index 1, 2, 3 …) – varna
+  var _same = c.holePars.every(function(p){ return +p === +c.holePars[0]; }), _seq = (c.holeHcpIndex || []).length === c.holePars.length && c.holeHcpIndex.every(function(v, i){ return +v === i + 1; });
+  if(_same && _seq) h += '<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:#FFF1E0;border:1px solid #F0B37A;font-size:12px;color:#8A3A00"><i class="ti ti-alert-triangle"></i> Scorekortet ser ut att vara utfyllnad – alla hål är par ' + c.holePars[0] + ' och index går 1, 2, 3 … Rätta det med Kontrollera scorekort innan banan spelas.</div>';
   if(isAdmin()) h += '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-sm" onclick="cfEditorOpen(\'' + esc(c.id) + '\',\'base\')"><i class="ti ti-list-numbers"></i> Kontrollera scorekort</button>' +
     '<button class="btn btn-sm" onclick="cfEditorOpen(\'' + esc(c.id) + '\',\'tm\')"><i class="ti ti-device-desktop"></i> ' + (c.tm ? 'Ändra Trackman-version' : 'Skapa Trackman-version') + '</button></div>';
   return h;
@@ -6246,13 +6355,24 @@ function ymSVG(h, w, par, opt) {
   var o = [];
   var F = h.f || [];
   F.forEach(function(f){
+    // Release 655: träd (krona med skugga och ljus), stenar och hus
+    if(f.t === 'tree' || f.t === 'rock') {
+      var c0 = pts(f.g)[0]; if(!c0) return; var q0 = T(c0), rr = Math.max(1, +f.r || 4);
+      if(f.t === 'tree') o.push('<circle cx="' + f1(q0[0] + rr * .25) + '" cy="' + f1(q0[1] + rr * .3) + '" r="' + f1(rr) + '" fill="#000" opacity=".16"/><circle cx="' + f1(q0[0]) + '" cy="' + f1(q0[1]) + '" r="' + f1(rr) + '" fill="#3F6B2F" stroke="#2A4A1F" stroke-width="' + px(.8) + '"/><circle cx="' + f1(q0[0] - rr * .3) + '" cy="' + f1(q0[1] - rr * .3) + '" r="' + f1(rr * .45) + '" fill="#6C9A4C" opacity=".75"/>');
+      else o.push('<path d="M' + f1(q0[0] - rr) + ',' + f1(q0[1] + rr * .2) + ' L' + f1(q0[0] - rr * .4) + ',' + f1(q0[1] - rr * .8) + ' L' + f1(q0[0] + rr * .6) + ',' + f1(q0[1] - rr * .6) + ' L' + f1(q0[0] + rr) + ',' + f1(q0[1] + rr * .3) + ' L' + f1(q0[0] + rr * .1) + ',' + f1(q0[1] + rr * .8) + 'Z" fill="#9A968C" stroke="#5E5A52" stroke-width="' + px(.8) + '"/>');
+      return;
+    }
     var g = pts(f.g); if(g.length < 2) return; var op = f.o ? 1 : .35;
+    if(f.t === 'building') { o.push('<path d="' + 'M' + g.map(function(p){ var q = T(p); return f1(q[0]) + ',' + f1(q[1]); }).join(' L') + 'Z" fill="#C2AE8C" stroke="#6B5A44" stroke-width="' + px(1.1) + '"/>'); return; }
     if(f.t === 'wood') o.push('<path d="' + sm(g, true) + '" fill="#5F7D4C" opacity=".42"/>');
     else if(f.t === 'water') o.push('<path d="' + sm(g, true) + '" fill="#8FC0DE" stroke="#4F88AD" stroke-width="' + px(1.2) + '"/>');
     else if(f.t === 'fairway') o.push('<path d="' + sm(g, true) + '" fill="url(#ymfw)" stroke="#3E7A36" stroke-width="' + px(1.6) + '" opacity="' + op + '"/>');
     else if(f.t === 'green') o.push('<path d="' + sm(g, true) + '" fill="#6DB35A" stroke="#2F6A28" stroke-width="' + px(1.6) + '" opacity="' + op + '"/>');
     else if(f.t === 'bunker') o.push('<path d="' + sm(g, true) + '" fill="#F1E2B6" stroke="#B0915A" stroke-width="' + px(1.2) + '" opacity="' + op + '"/>');
     else if(f.t === 'tee') o.push('<path d="' + sm(g, g.length > 3) + '" fill="#86C273" stroke="#2F6A28" stroke-width="' + px(1.2) + '" opacity="' + op + '"/>');
+    else if(f.t === 'waste') o.push('<path d="' + sm(g, true) + '" fill="url(#ymws)" stroke="#B9A06A" stroke-width="' + px(1) + '" stroke-dasharray="' + px(2) + ' ' + px(2) + '"/>'); // release 657
+    else if(f.t === 'path' && f.k === 'a') o.push('<path d="' + sm(g, false) + '" fill="none" stroke="#5F6166" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/><path d="' + sm(g, false) + '" fill="none" stroke="#8A8C91" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>');
+    else if(f.t === 'path' && f.k === 'g') o.push('<path d="' + sm(g, false) + '" fill="none" stroke="#B49A6C" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/><path d="' + sm(g, false) + '" fill="none" stroke="#DCC9A2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="' + px(1.5) + ' ' + px(1.5) + '"/>');
     else if(f.t === 'path') o.push('<path d="' + sm(g, false) + '" fill="none" stroke="#B9A887" stroke-width="' + px(1.4) + '" stroke-dasharray="' + px(3) + ' ' + px(3) + '" opacity=".6"/>');
   });
   // Saknas fairway i OpenStreetMap ritas en ungefärlig fairway längs spellinjen (streckad kant = uppskattad)
@@ -6298,11 +6418,33 @@ function ymSVG(h, w, par, opt) {
   var g0 = T(L[L.length - 1]);
   if(!hasGr) o.push('<ellipse cx="' + f1(g0[0]) + '" cy="' + f1(g0[1]) + '" rx="15" ry="13" fill="#6DB35A" opacity=".85" stroke="#2F6A28" stroke-width="' + px(1.4) + '" stroke-dasharray="' + px(3) + ' ' + px(2.5) + '"/>');
   // Avståndsmarkeringar till mitten av green, som på banan: vit 200, gul 150, röd 100
+  // Release 656: ligger prickens punkt på spellinjen utanför fairway (t.ex. ett dogleg utan brytpunkt)
+  // flyttas den till fairwayns mitt, på samma avstånd till greenens mitt
+  var fwP = F.filter(function(f){ return f.t === 'fairway' && f.o; }).map(function(f){ return pts(f.g); }).filter(function(g){ return g.length > 2; });
+  var inP = function(pt, poly){ var c = false; for(var i = 0, j = poly.length - 1; i < poly.length; j = i++) { var a = poly[i], b = poly[j]; if(((a[1] > pt[1]) !== (b[1] > pt[1])) && (pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0])) c = !c; } return c; };
+  var gcx = L[L.length - 1];
+  var fwMidAt = function(y, nearX){
+    var best = null;
+    fwP.forEach(function(poly){ var xs = []; for(var i = 0, j = poly.length - 1; i < poly.length; j = i++) { var a = poly[i], b = poly[j]; if((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); }
+      xs.sort(function(p1, p2){ return p1 - p2; }); for(var k = 0; k + 1 < xs.length; k += 2) { var mx = (xs[k] + xs[k + 1]) / 2; if(best == null || Math.abs(mx - nearX) < Math.abs(best - nearX)) best = mx; } });
+    return best;
+  };
+  var markerPt = function(D){
+    var p0 = at(tot - D); if(!fwP.length || fwP.some(function(poly){ return inP(p0, poly); })) return p0;
+    var prev = null, found = null;
+    for(var y = gcx[1] - 5; y >= Math.max(0, gcx[1] - D - 60); y -= 1) {
+      var lx = at(Math.max(0, Math.min(tot, y)))[0], mx = fwMidAt(y, lx); if(mx == null) { prev = null; continue; }
+      var dd = Math.hypot(mx - gcx[0], y - gcx[1]);
+      if(prev && prev.d < D && dd >= D) { var t2 = (D - prev.d) / ((dd - prev.d) || 1); found = [prev.x + t2 * (mx - prev.x), prev.y + t2 * (y - prev.y)]; break; }
+      prev = { x: mx, y: y, d: dd };
+    }
+    return found || p0;
+  };
   [[200, '#FFFFFF'], [150, '#F2C230'], [100, '#D7262E']].forEach(function(m){
-    if(G.mid > m[0] + 20) { var z = T(at(tot - m[0])); o.push('<circle cx="' + f1(z[0]) + '" cy="' + f1(z[1]) + '" r="' + px(dotR(6.5)) + '" fill="' + m[1] + '" stroke="#1E1E1E" stroke-width="' + px(1.5) + '"/>'); }
+    if(G.mid > m[0] + 20) { var z = T(markerPt(m[0])); o.push('<circle cx="' + f1(z[0]) + '" cy="' + f1(z[1]) + '" r="' + px(dotR(6.5)) + '" fill="' + m[1] + '" stroke="#1E1E1E" stroke-width="' + px(1.5) + '"/>'); }
   });
   // Teerna: färgade prickar, vald tee störst med ring
-  var tcol = function(i){ var c = []; ['vit', 'gul', 'rod'].forEach(function(kk){ if(G.idx[kk] === i) c.push(YM_TEES[kk].c); }); return c; };
+  var tcol = function(i){ var c = []; if(G.tees[i] && G.tees[i].k && YM_TEES[G.tees[i].k]) return [YM_TEES[G.tees[i].k].c]; (G.avail || ['vit', 'gul', 'rod']).forEach(function(kk){ if(G.idx[kk] === i) c.push(YM_TEES[kk].c); }); return c; };
   G.tees.forEach(function(t, i){ var z = T(t.c), cs = tcol(i), isSel = t === sel; if(!cs.length) cs = ['#9A9A9A'];
     var r0 = dotR(isSel ? 7.5 : 4.5);
     o.push('<circle cx="' + f1(z[0]) + '" cy="' + f1(z[1]) + '" r="' + px(r0) + '" fill="' + cs[0] + '" stroke="#1E1E1E" stroke-width="' + px(isSel ? 1.8 : 1.1) + '"/>' + (isSel ? '<circle cx="' + f1(z[0]) + '" cy="' + f1(z[1]) + '" r="' + px(r0 + 3.5) + '" fill="none" stroke="#1E1E1E" stroke-width="' + px(1) + '" opacity=".6"/>' : ''));
@@ -6315,7 +6457,7 @@ function ymSVG(h, w, par, opt) {
   o.push('<g stroke="#4A3B22" stroke-width="' + px(1.6) + '"><line x1="' + f1(sx) + '" y1="' + f1(sy) + '" x2="' + f1(sx + sl) + '" y2="' + f1(sy) + '"/><line x1="' + f1(sx) + '" y1="' + f1(sy - 5 * k) + '" x2="' + f1(sx) + '" y2="' + f1(sy + 5 * k) + '"/><line x1="' + f1(sx + sl) + '" y1="' + f1(sy - 5 * k) + '" x2="' + f1(sx + sl) + '" y2="' + f1(sy + 5 * k) + '"/></g><text x="' + f1(sx + sl / 2) + '" y="' + f1(sy - 8 * k) + '" text-anchor="middle" font-size="' + px(12) + '" font-weight="700" font-family="Georgia,serif" fill="#4A3B22">50 m</text>');
   var est = (!hasFw && P >= 4 && tot > 200) || !hasGr;
   var sw0 = Math.round(w || 330), sh0 = Math.round(sw0 * VH / VW);
-  return '<svg class="ym-svg" width="' + sw0 + '" height="' + sh0 + '" viewBox="0 0 ' + VW.toFixed(0) + ' ' + VH.toFixed(0) + '" preserveAspectRatio="xMidYMid meet" style="overflow:hidden"><defs><pattern id="ymfw" width="' + px(12) + '" height="' + px(12) + '" patternUnits="userSpaceOnUse" patternTransform="rotate(-8)"><rect width="' + px(12) + '" height="' + px(12) + '" fill="#9FCC82"/><rect width="' + px(6) + '" height="' + px(12) + '" fill="#8EC171"/></pattern></defs>' + o.join('') + '</svg>' +
+  return '<svg class="ym-svg" width="' + sw0 + '" height="' + sh0 + '" viewBox="0 0 ' + VW.toFixed(0) + ' ' + VH.toFixed(0) + '" preserveAspectRatio="xMidYMid meet" style="overflow:hidden"><defs><pattern id="ymfw" width="' + px(12) + '" height="' + px(12) + '" patternUnits="userSpaceOnUse" patternTransform="rotate(-8)"><rect width="' + px(12) + '" height="' + px(12) + '" fill="#9FCC82"/><rect width="' + px(6) + '" height="' + px(12) + '" fill="#8EC171"/></pattern><pattern id="ymws" width="' + px(7) + '" height="' + px(7) + '" patternUnits="userSpaceOnUse"><rect width="100%" height="100%" fill="#E8DAB2"/><circle cx="' + px(1.5) + '" cy="' + px(1.5) + '" r="' + px(.7) + '" fill="#A88F5A"/><circle cx="' + px(5) + '" cy="' + px(4.5) + '" r="' + px(.6) + '" fill="#7E8F55"/></pattern></defs>' + o.join('') + '</svg>' +
     (est && !HZ && !opt.fitH ? '<div class="ym-est">Streckad kant = ungefärlig, finns inte inritad i OpenStreetMap</div>' : '');
 }
 // Hålets uppslag: kartan, lagets tips och bläddring mellan hålen
@@ -6351,7 +6493,7 @@ function ymBookHTML(course, hole, n, st, hd, par, len, cE) {
     '<div class="ymb-img" style="left:' + ox + 'px;top:' + oy + 'px;width:' + IW + 'px;height:' + IH + 'px;background-image:url(&quot;' + roomImg('ymBook') + '&quot;)"></div>' +
     '<button type="button" class="ymb-x" onclick="gbClose()" aria-label="Stäng" style="top:' + Math.max(8, Y(.02)) + 'px;right:' + Math.max(8, vw - X(.97)) + 'px"><i class="ti ti-x"></i></button>' +
     '<div class="ymb-top" style="left:' + (X(tp.l) + 8) + 'px;top:' + (Y(tp.t) + 6) + 'px;width:' + (pw - 16) + 'px;height:' + (ph - 12) + 'px">' +
-      '<div class="ymb-h" style="height:' + hdH + 'px"><b style="font-size:' + Math.max(15, Math.min(21, Math.round(pw / 17))) + 'px">Hål ' + hole + (par ? ' · Par ' + par : '') + ' · ' + (G ? G.len : (len || '–')) + ' m</b><small>' + esc(course) + (ymIsManual(st.data) ? ' · ' + ymManualTag(st.data, true) : ' · kartdata © OpenStreetMap') + (isAdmin() && st.state !== 'loading' ? ' · <a href="#" onclick="ymRefetch(\'' + cE + '\');return false">Hämta om</a> · <a href="#" onclick="ymeOpen(\'' + cE + '\',' + hole + ');return false">Rita</a>' : '') + '</small>' + (G ? '<div class="ymb-row">' + ymTeeBar() + ymGreenLine(G, true) + '</div>' + ymBunkerLine(G, true) + ymMarkLine(G, true) : '') + '</div>' +
+      '<div class="ymb-h" style="height:' + hdH + 'px"><b style="font-size:' + Math.max(15, Math.min(21, Math.round(pw / 17))) + 'px">Hål ' + hole + (par ? ' · Par ' + par : '') + ' · ' + (G ? G.len : (len || '–')) + ' m</b><small>' + esc(course) + (ymIsManual(st.data) ? ' · ' + ymManualTag(st.data, true) : ' · kartdata © OpenStreetMap') + (isAdmin() && st.state !== 'loading' ? ' · <a href="#" onclick="ymRefetch(\'' + cE + '\');return false">Hämta om</a> · <a href="#" onclick="ymeOpen(\'' + cE + '\',' + hole + ');return false">Rita</a>' : '') + '</small>' + (G ? '<div class="ymb-row">' + ymTeeBar(G) + ymGreenLine(G, true) + '</div>' + ymBunkerLine(G, true) + ymMarkLine(G, true) : '') + '</div>' +
       '<div class="ymb-mapbox" style="height:' + mapH + 'px">' + map + '</div>' +
       '</div>' +
     '<div class="ymb-bot" style="left:' + X(bp.l) + 'px;top:' + btop + 'px;width:' + (X(bp.r) - X(bp.l)) + 'px;height:' + (Y(bp.b) - btop) + 'px;padding-left:' + padL + 'px;--L:' + L.toFixed(2) + 'px;--fs:' + fs + 'px">' +
@@ -6381,7 +6523,7 @@ function ymRender() {
   var html = '<div class="ym-page">' +
     '<div class="gb-card-h">' + (roomImg('ymBook') ? '<button type="button" class="ym-back" onclick="_ymBig=false;ymRender()"><i class="ti ti-chevron-left"></i> Blocket</button>' : '<span><i class="ti ti-notebook"></i> Yardage book</span>') + '<button type="button" onclick="gbClose()" aria-label="Stäng"><i class="ti ti-x"></i></button></div>' +
     '<h3 class="ym-t">Hål ' + hole + (par ? ' · Par ' + par : '') + ' · ' + (G ? G.len : (len || '–')) + ' m</h3><div class="ym-s">' + esc(course) + '</div>' +
-    ymTeeBar() + ymGreenLine(G) + ymBunkerLine(G) + ymMarkLine(G) +
+    ymTeeBar(G) + ymGreenLine(G) + ymBunkerLine(G) + ymMarkLine(G) +
     '<div class="ym-map">' + map + '</div>' +
     '<div class="ym-tips"><b>Gängets tips</b>' + (tips.length ? tips.map(gbTipHTML).join('') : '<p class="empty">Inga tips för hålet ännu.</p>') + '</div>' +
     '<div class="ym-foot">' + nav(-1) + '<button type="button" class="btn btn-primary btn-sm" onclick="gbOpenWrite(\'' + cE + '\',' + hole + ')"><i class="ti ti-pencil"></i> Skriv tips</button>' + nav(1) + '</div>' +
@@ -6405,6 +6547,10 @@ function scbMark(v, par) {
 // Release 652: spelarkolumnerna får en liten profilbild ovanför namnet, och spelare med samma förnamn
 // skiljs åt med efternamnets initial ("Andreas J." / "Andreas W.")
 function scbNames(cols) {
+  // Release 658: spelarna visas med initialer (JS, AW …) – krockar två blir det t.ex. JiS och JoS. Lag behåller namnet.
+  var ini = function(n, long){ var p = String(n || '?').trim().split(/\s+/), f = p[0] || '?', l = p.length > 1 ? p[p.length - 1] : ''; return (long ? f.charAt(0).toUpperCase() + f.charAt(1).toLowerCase() : f.charAt(0).toUpperCase()) + (l ? l.charAt(0).toUpperCase() : ''); };
+  var ic = {}; cols.forEach(function(c){ if(!c.team) { var k = ini(c.name); ic[k] = (ic[k] || 0) + 1; } });
+  if(cols.some(function(c){ return !c.team; })) return cols.map(function(c){ if(c.team) return scbShort(c.name); var k = ini(c.name); return ic[k] > 1 ? ini(c.name, true) : k; });
   var first = function(n){ return String(n || '?').trim().split(/\s+/)[0]; }, cnt = {};
   cols.forEach(function(c){ var f = first(c.name).toLowerCase(); cnt[f] = (cnt[f] || 0) + 1; });
   return cols.map(function(c){
@@ -6457,7 +6603,7 @@ function scbCasualHTML(r, h, edit) {
     var miss = units.find(function(u){ return typeof (sc[u.key] || {})[h] !== 'number'; });
     _scbPen = (miss || units[0] || {}).key; _scbPenHole = h;
   }
-  var cols = units.map(function(u){ var pl = (r.players || []).find(function(x){ return x.key === u.key; }); return { key: u.key, name: u.name || cfName(r, u.key), user: pl && !pl.guest ? pl.username : null, sc: sc[u.key], pt: pt[u.key] }; });
+  var cols = units.map(function(u){ var pl = (r.players || []).find(function(x){ return x.key === u.key; }); return { key: u.key, name: u.name || cfName(r, u.key), user: pl && !pl.guest ? pl.username : null, team: !pl, sc: sc[u.key], pt: pt[u.key] }; });
   var out = scbCardHTML({ n: n, pars: r.holePars, idx: r.holeHcpIndex || [], cols: cols, cur: h, pen: edit ? _scbPen : null, noPutts: noPutts,
     rerender: 'renderCasualRound()', tap: edit ? function(key, hh){ return 'scbCasualTap(\'' + key + '\',' + hh + ')'; } : null });
   return out;
@@ -11591,7 +11737,7 @@ function rcMyNextSession() {
 function renderHomeRyderWidget() {
   var el = document.getElementById('home-ryder-widget'); if(!el) return;
   var x = rcMyNextSession(); if(!x) { el.innerHTML = ''; return; }
-  var t = x.t, s = x.s, A = rcTeam(t, 'A'), B = rcTeam(t, 'B'), my = rcTeam(t, x.team), img = t.tileImg || t.img, p = rcPoints(t);
+  var t = x.t, s = x.s, A = rcTeam(t, 'A'), B = rcTeam(t, 'B'), my = rcTeam(t, x.team), img = t.tileImg || (s && s.course && getCourseImageP(s.course)) || t.img || (s && s.course && getCourseImage(s.course)), p = rcPoints(t); // release 659/660
   var body = '';
   if(x.m) {
     var mySide = x.m.a.indexOf(currentUser.username) >= 0 ? 'a' : 'b', other = mySide === 'a' ? 'b' : 'a';
@@ -11643,6 +11789,9 @@ function renderHomeNextRoundWidget() {
   if(!info) { el.innerHTML = ''; return; }
   var t = info.tour, e = info.event;
   var img = (t && t.tileImg) || getEventImage(e); // egen bild för kommande tävling (t.tileImg) har företräde
+  var imgP = !(t && t.tileImg) && e ? getCourseImageP(e.course) : null; // release 659: stående banbild
+  var autoCrop = !(t && t.tileImg) && !imgP && img && e; // release 660: banbilden beskärs automatiskt till stående
+  var tileHTML = function(gray){ return imgP ? homeTilePortraitHTML(imgP, gray) : (autoCrop ? homeTilePortraitHTML(img, gray, getCourseCropX(e.course)) : homeTileImgHTML(img, gray)); };
   var dateLabel = formatSvDateFull(info.date);
 
   if(info.declined) {
@@ -11653,7 +11802,7 @@ function renderHomeNextRoundWidget() {
     el.innerHTML =
       '<div class="card" style="margin-bottom:20px;padding:0;overflow:hidden;border:1px solid var(--border)">'+
         '<div style="display:flex;align-items:stretch">'+
-          (img ? homeTileImgHTML(img, true) : '<div style="width:88px;background:var(--surface2);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-user-x" style="font-size:28px;color:var(--text-3)"></i></div>')+
+          (img || imgP ? tileHTML(true) : '<div style="width:88px;background:var(--surface2);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-user-x" style="font-size:28px;color:var(--text-3)"></i></div>')+
           '<div style="padding:12px 14px;flex:1;min-width:0">'+
             '<div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px"><i class="ti ti-user-x"></i> Deltar ej</div>'+
             '<div style="font-weight:700;font-size:15px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(e.name)+'</div>'+
@@ -11681,7 +11830,7 @@ function renderHomeNextRoundWidget() {
     el.innerHTML =
       '<div class="card" style="margin-bottom:20px;padding:0;overflow:hidden;cursor:pointer;border:1px solid #F3D19E" onclick="goToMyRegistration(\''+t.id+'\','+info.eventIndex+')">'+
         '<div style="display:flex;align-items:stretch">'+
-          (img ? homeTileImgHTML(img) : '<div style="width:88px;background:var(--gold-light);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-alert-circle" style="font-size:28px;color:var(--gold)"></i></div>')+
+          (img || imgP ? tileHTML(false) : '<div style="width:88px;background:var(--gold-light);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-alert-circle" style="font-size:28px;color:var(--gold)"></i></div>')+
           '<div style="padding:12px 14px;flex:1;min-width:0">'+
             '<div style="font-size:11px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px">Glöm inte anmäla dig</div>'+
             '<div style="font-weight:700;font-size:15px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(e.name)+'</div>'+
@@ -11707,7 +11856,7 @@ function renderHomeNextRoundWidget() {
   el.innerHTML =
     '<div class="card' + (done ? ' home-done' : '') + '" style="margin-bottom:20px;padding:0;overflow:hidden;cursor:pointer" onclick="goToEventOnTourPage(\''+t.id+'\',\''+e.id+'\')">'+
       '<div style="display:flex;align-items:stretch">'+
-        (img ? (done ? '<div style="position:relative;display:flex;flex-shrink:0">' + homeTileImgHTML(img, true) + '<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:rgba(29,158,117,.92);color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;box-shadow:0 2px 8px rgba(0,0,0,.4)"><i class="ti ti-check"></i></span></div>' : homeTileImgHTML(img)) : '<div style="width:88px;background:var(--surface2);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-golf" style="font-size:28px;color:var(--text-3)"></i></div>')+
+        (img || imgP ? (done ? '<div style="position:relative;display:flex;flex-shrink:0">' + tileHTML(true) + '<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:rgba(29,158,117,.92);color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;box-shadow:0 2px 8px rgba(0,0,0,.4)"><i class="ti ti-check"></i></span></div>' : tileHTML(false)) : '<div style="width:88px;background:var(--surface2);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-golf" style="font-size:28px;color:var(--text-3)"></i></div>')+
         '<div style="padding:12px 14px;flex:1;min-width:0">'+
           '<div style="font-size:11px;font-weight:700;color:var(--green-dark);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px">'+eyebrow+'</div>'+
           '<div style="font-weight:700;font-size:15px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(e.name)+'</div>'+
@@ -13234,6 +13383,12 @@ function wizStep2() {
   h += ' <span style="font-size:11px;color:var(--text-3)">eller klistra in (Ctrl+V)</span>';
   h += '<input type="file" id="w-ev-file-inp" accept="image/*" style="display:none">';
   h += '</div>';
+  // Release 659: stående bild för startsidans kort – sparas på banan
+  if(ev.course) { var _ip = getCourseImageP(ev.course);
+    h += '<div class="field"><label>Stående bild för startsidan (valfritt)</label><div class="row" style="gap:10px;align-items:center">' +
+      (_ip ? '<img src="' + _ip + '" style="width:54px;height:92px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">' : '<div style="width:54px;height:92px;border-radius:8px;border:1px dashed var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-3)"><i class="ti ti-photo"></i></div>') +
+      '<div style="flex:1"><button type="button" class="btn btn-sm" onclick="wizStep2SaveCurrent();pickCourseImageP(\'' + esc(ev.course).replace(/'/g, '&#39;') + '\',function(){wizStep2()})"><i class="ti ti-photo-up"></i> ' + (_ip ? 'Byt stående bild' : 'Välj stående bild') + '</button>' +
+      '<p style="font-size:11px;color:var(--text-3);margin:4px 0 0">Visas i kortet Kommande runda på startsidan, där bildytan är smal och hög. Sparas på banan, så den används varje gång banan spelas.</p></div></div></div>'; }
   if(!ev.isFinal) {
     h += '<div class="field" style="background:var(--gold-light);border-radius:10px;padding:10px 12px;margin-top:6px">';
     h += '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;font-weight:600;color:var(--gold)"><input type="checkbox" id="w-ev-major" '+(ev.isMajor?'checked':'')+' style="width:auto;margin:0"> <i class="ti ti-star"></i> Major</label>';
@@ -14332,10 +14487,14 @@ function rcRenderLive() {
   var statusTxt = (fin && !ms.decided) ? (fin.w === 'H' ? 'Delad match (AS)' : esc((fin.w === 'A' ? A : B).name) + ' vann ' + esc(fin.m || '1UP')) : ms.decided ? (ms.w === 'H' ? 'Delad match (AS)' : esc((ms.w === 'A' ? A : B).name) + ' vann ' + esc(ms.label))
     : (ms.played ? (ms.leader ? esc((ms.leader === 'A' ? A : B).name) + ' ' + esc(ms.label) : 'Lika (AS)') + ' efter ' + ms.played : 'Matchen har inte börjat');
   var nameOf = function(k){ return k === 'A' || k === 'B' ? m[k === 'A' ? 'a' : 'b'].map(rcShortName).join(' & ') : rcShortName(k); };
+  // Release 653: lagets spelare på var sin rad i stället för att kapas med "…"
+  var nameLines = function(k){ var arr = k === 'A' || k === 'B' ? m[k === 'A' ? 'a' : 'b'].map(rcShortName) : [rcShortName(k)];
+    return arr.map(function(n, i){ return '<div style="overflow-wrap:anywhere">' + (i ? '<span style="color:var(--text-3);font-weight:600">&amp; </span>' : '') + esc(n) + '</div>'; }).join(''); };
+  var teamTitle = function(arr){ return arr.map(function(n){ return '<span style="white-space:nowrap">' + esc(rcShortName(n)) + '</span>'; }).join(' &amp; '); };
   var row = function(k){
     var side = rcKeySide(m, k), tm = side === 'A' ? A : B, sr = computeHcpStrokesForHole(ms.st.recv[k], info.idx, ms.n), v = g[k];
     return '<div class="row" style="justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;margin-bottom:8px;background:var(--surface2);border-left:5px solid ' + esc(tm.color) + '">' +
-      '<div style="min-width:0;flex:1"><div style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(nameOf(k)) + '</div>' +
+      '<div style="min-width:0;flex:1"><div style="font-weight:700;font-size:15px;line-height:1.25">' + nameLines(k) + '</div>' +
         '<div style="font-size:12px;color:var(--text-3)">' + (sr > 0 ? '<span style="color:var(--gold);font-weight:700">' + '●'.repeat(Math.min(sr, 3)) + '</span> ' + sr + ' slag på hålet' : 'Inget slag på hålet') + '</div></div>' +
       (can ? '<div class="row" style="gap:6px;align-items:center;flex-shrink:0">' +
           '<button class="btn" style="width:46px;height:46px;font-size:22px;justify-content:center;padding:0" onclick="rcStep(\'' + esc(k) + '\',-1)">−</button>' +
@@ -14357,7 +14516,7 @@ function rcRenderLive() {
   var hcpLine = keys.map(function(k){ return esc(nameOf(k)) + ' ' + (ms.st.recv[k] || 0); }).join(' · ');
   var html = '<div id="rc-live-root"></div><div style="text-align:center;margin-bottom:10px">' +
       '<div style="font-size:11px;letter-spacing:.12em;font-weight:700;color:var(--gold)">PASS ' + (_rcLm.si + 1) + ' · ' + RC_FORMATS[s.format].label.toUpperCase() + ' · MATCH ' + (m.i + 1) + ((s.teeTimes || {})[m.i] ? ' · START ' + esc(s.teeTimes[m.i]) : '') + '</div>' +
-      '<div style="font-size:14px;margin-top:6px"><b style="color:' + rcInk(A.color) + '">' + esc(m.a.map(rcShortName).join(' & ')) + '</b> <span style="color:var(--text-3)">mot</span> <b style="color:' + rcInk(B.color) + '">' + esc(m.b.map(rcShortName).join(' & ')) + '</b></div>' +
+      '<div style="font-size:14px;margin-top:6px;line-height:1.35"><div><b style="color:' + rcInk(A.color) + '">' + teamTitle(m.a) + '</b></div><div style="color:var(--text-3);font-size:12px">mot</div><div><b style="color:' + rcInk(B.color) + '">' + teamTitle(m.b) + '</b></div></div>' +
       '<div style="display:inline-block;margin-top:8px;padding:6px 14px;border-radius:999px;font-weight:800;font-size:14px;background:' + (lcol ? esc(lcol) : 'var(--surface2)') + ';color:' + (lcol ? '#fff' : 'var(--text)') + '">' + statusTxt + '</div></div>' +
     (!course ? '<p style="font-size:12px;color:#8A5A00;background:#FFF4D6;border-radius:8px;padding:8px 10px;margin-bottom:10px">Passet saknar bana i bandatabasen – hålindex och par saknas, så handicapslagen läggs på hål 1, 2, 3… Sätt banan med ✏️ på passet.</p>' : '') +
     '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">' +
@@ -23242,7 +23401,7 @@ function _renderCasualRound() {
   setCasualTitle(casualTitleFor(r, finished));
   var out = '<div class="card" style="padding:12px 14px;margin-bottom:10px;display:flex;align-items:center;gap:10px">'+
     (getCourseImage(r.courseName)?'<img src="'+getCourseImage(r.courseName)+'" style="width:52px;height:38px;object-fit:cover;border-radius:6px">':'<i class="ti ti-golf" style="font-size:24px;color:#B45309"></i>')+
-    '<div style="flex:1;min-width:0"><div style="font-weight:700">'+esc(r.courseName)+(r.hidden?' <span class="badge" style="background:var(--surface2);color:var(--text-2)"><i class="ti ti-eye-off"></i> Dold</span>':(r.noNotify?' <span class="badge" style="background:var(--surface2);color:var(--text-2)"><i class="ti ti-bell-off"></i> Inga notiser</span>':''))+(r.sim?' <span class="badge" style="background:#F1EBFD;color:#6D28D9">Simulator</span>':'')+'</div>'+
+    '<div style="flex:1;min-width:0"><div style="font-weight:700">'+(function(){ var mm = String(r.courseName||'').match(/^(.+?)\s+[-–—:]\s+(.+)$/); return mm ? '<span style="display:block;font-size:12px;font-weight:600;color:var(--text-3)">'+esc(mm[1])+'</span>'+esc(mm[2]) : esc(r.courseName); })()+(r.hidden?' <span class="badge" style="background:var(--surface2);color:var(--text-2)"><i class="ti ti-eye-off"></i> Dold</span>':(r.noNotify?' <span class="badge" style="background:var(--surface2);color:var(--text-2)"><i class="ti ti-bell-off"></i> Inga notiser</span>':''))+(r.sim?' <span class="badge" style="background:#F1EBFD;color:#6D28D9">Simulator</span>':'')+'</div>'+
     '<div style="font-size:12px;color:var(--text-3)">'+hcpFmtDate(r.date)+' · '+(r.players||[]).length+' spelare · par '+r.holePars.reduce(function(a,b){return a+b;},0)+(finished?' · <strong>Avslutad</strong>':'')+'</div>'+
     (!casualFormat(r).legacy ? '<div style="font-size:12px;color:#B45309;font-weight:600;margin-top:2px"><i class="ti '+CF[casualFormat(r).primary].icon+'"></i> '+esc(cfLabel(casualFormat(r).primary))+(casualFormat(r).secondary?' <span style="color:#6D28D9">+ '+esc(cfLabel(casualFormat(r).secondary))+'</span>':'')+(r.roundType==='practice'?' · <span style="color:var(--text-3)">Träning</span>':'')+'</div>' : '')+'</div></div>';
   // Hålväljare
@@ -31458,6 +31617,9 @@ async function geocodeOneCourse(course) {
   if(dist) qs.push(nm + ', ' + dist);
   qs.push(/golf/i.test(nm) ? nm : nm + ' golf');
   qs.push(nm);
+  // Release 654: "Landeryds GK Classic" / "Bro Hof Slott GC - Castle Course" – prova även bara klubbens namn
+  var club = nm.replace(/\s+[-–—:]\s+.*$/, '').replace(/^(.*?\b(GK|GC|Golfklubb|Golf Club|G&CC|Golf & Country Club))\b.*$/i, '$1').trim();
+  if(club && club !== nm) { qs.push(club); if(!/golf/i.test(club)) qs.push(club + ' golf'); }
   qs = qs.filter(function(q, i){ return q && qs.indexOf(q) === i; });
   for(var i = 0; i < qs.length; i++) {
     try {
@@ -32076,6 +32238,58 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '12 december 2026 (660)',
+    items: [
+      { type: 'new', text: 'Startsidan: alla banor får automatiskt ett stående utsnitt av sin vanliga banbild i kortet Kommande runda (och Ryder Cup-kortet), så bilden fyller hela ytan utan att någon behöver ladda upp något. I banprofilen kan admin dra i reglaget för att flytta utsnittet i sidled, eller lägga in en egen stående bild som då används i stället.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (659)',
+    items: [
+      { type: 'new', text: 'Stående banbild för startsidan: lägg in en extra bild i porträttläge på banan (när du skapar eller ändrar en deltävling, eller i banprofilen). Den fyller hela bildytan i kortet Kommande runda och Ryder Cup-kortet i stället för att den liggande bilden krymps ihop. Bilden sparas på banan, så den används varje gång banan spelas.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (658)',
+    items: [
+      { type: 'improved', text: 'Scorekortet: spelarna visas med initialer under profilbilden (t.ex. JS och AW). Har två spelare samma initialer blir det t.ex. JiS och JoS. Håll fingret på rubriken för hela namnet.' },
+      { type: 'improved', text: 'Sällskapsronden: banor som "Bro Hof Slott GC - Stadium Course" står på två rader – anläggningen överst och banan under – både på mässingsskylten och i rondens rubrik.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (657)',
+    items: [
+      { type: 'new', text: 'Rita hålen: välj färg på teet du lägger ut – Svart, Vit, Blå, Gul, Röd eller Orange. Hålkartan visar då just de teefärger banan har (t.ex. Svart, Vit, Gul, Blå, Röd) och räknar avstånden från rätt tee.' },
+      { type: 'new', text: 'Rita hålen: nya verktyg Waste (waste area, ritas som sandig yta) och Väg (asfalt eller grus, ritas som en linje längs vägen).' }
+    ]
+  },
+  {
+    date: '12 december 2026 (656)',
+    items: [
+      { type: 'improved', text: 'Hålkartor: avståndsprickarna 200 (vit), 150 (gul) och 100 m (röd) till greenens mitt hamnar nu på fairway. Ligger spellinjen utanför fairway, t.ex. i ett dogleg utan brytpunkt, flyttas pricken till fairwayns mitt på samma avstånd till green.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (655)',
+    items: [
+      { type: 'new', text: 'Rita hålen: nya verktyg Träd, Sten och Hus. Tryck ut ett träd eller en sten i vald storlek, eller ett hus som en ruta – med Rita form ritar du skogspartier och husens exakta form. De syns i hålkartorna som trädkronor, stenar och hus. Träd och hus som finns i OpenStreetMap hämtas också.' },
+      { type: 'fixed', text: 'Rita hålen: Labbet-skylten döljs i ritverktyget så att den inte täcker storleksknapparna.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (654)',
+    items: [
+      { type: 'new', text: 'Banprofilen visar banans koordinater med länken Visa på karta. Admin kan trycka Hämta koordinater (eller Hämta om) så letas banan upp automatiskt – även banor med namn som "Landeryds GK Classic" hittas nu via klubbens namn.' },
+      { type: 'new', text: 'Banprofilen varnar när scorekortet ser ut att vara utfyllnad (alla hål samma par och index 1, 2, 3 …), så att det rättas innan banan spelas.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (653)',
+    items: [
+      { type: 'fixed', text: 'Ryder Cup-matchen: lagens namn kapas inte längre med "…". Spelarna står på var sin rad i inmatningen, och rubriken visar lagen på egna rader med "mot" emellan, utan att bryta mitt i ett namn.' }
+    ]
+  },
   {
     date: '12 december 2026 (652)',
     items: [
