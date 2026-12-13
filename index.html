@@ -29855,7 +29855,8 @@ function openEditCourse(id) {
     '</div>' +
     (courseIsUsed(c) ? '<div style="font-size:12px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1E40AF;border-radius:8px;padding:8px 10px;margin-top:8px"><i class="ti ti-shield-check"></i> <b>Banan används:</b> '+esc(courseUsageSummaryLines(c).join(' · '))+'. Byt hellre namn än att ta bort den.</div>' : '') +
     '<div class="row" style="justify-content:space-between;gap:8px;margin-top:8px">' +
-      '<button class="btn btn-danger" onclick="deleteCourse(\''+c.id+'\')"><i class="ti ti-trash"></i> Ta bort</button>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn btn-danger" onclick="deleteCourse(\''+c.id+'\')"><i class="ti ti-trash"></i> Ta bort</button>' +
+      '<button class="btn" onclick="cdbMergeOpen(\''+c.id+'\')" title="Slå ihop en dubblett in i den här banan"><i class="ti ti-git-merge"></i> Slå ihop</button></div>' + // release 681
       '<div class="row" style="gap:8px">' +
         '<button class="btn" onclick="closeModal()">Avbryt</button>' +
         '<button class="btn btn-primary" onclick="submitEditCourse(\''+c.id+'\')">Spara</button>' +
@@ -30082,6 +30083,53 @@ function deleteCourse(id) {
       '<button class="btn" onclick="openEditCourse(\'' + id + '\')">Avbryt</button>' +
       '<button class="btn btn-danger" id="cd-del-btn" disabled onclick="doDeleteCourse(\'' + id + '\')"><i class="ti ti-trash"></i> Ta bort ändå</button></div>';
   showModal(h);
+}
+// Release 681: SLÅ IHOP två banor (dubbletter efter t.ex. återställningen). Banan man står i behålls – namn, bild,
+// deltävlingar och allt den redan har. Från dubbletten hämtas det som saknas (scorekort, index, Trackman-version,
+// koordinater, land …). Sällskapsronder och tourer som pekar på dubbletten flyttas över, sedan tas dubbletten bort.
+var _cdbM = null;
+var CDB_MERGE_FIELDS = ['holePars', 'holeHcpIndex', 'holeLengths', 'tm', 'lat', 'lng', 'land', 'district', 'klubb', 'kommun', 'lan', 'arkitekt', 'website', 'phone', 'greenfee', 'historik'];
+function cdbMergeEmpty(v) { return v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length); }
+function cdbMergeOpen(keepId, srcId) {
+  if(!isAdmin()) return;
+  var keep = courseDb.find(function(x){ return x.id === keepId; }); if(!keep) return;
+  var words = String(keep.name || '').toLowerCase().split(/[^a-zåäöé0-9]+/).filter(function(w){ return w.length > 2 && !/^(golf|club|course|gk|gc|links?|the)$/.test(w); });
+  var score = function(c){ var n = String(c.name || '').toLowerCase(); return words.filter(function(w){ return n.indexOf(w) >= 0; }).length; };
+  var others = courseDb.filter(function(x){ return x.id !== keepId; }).sort(function(a, b){ return score(b) - score(a) || String(a.name).localeCompare(String(b.name), 'sv'); });
+  var src = srcId ? courseDb.find(function(x){ return x.id === srcId; }) : (others[0] && score(others[0]) ? others[0] : null);
+  _cdbM = { keepId: keepId, srcId: src ? src.id : '' };
+  var take = src ? CDB_MERGE_FIELDS.filter(function(k){ return cdbMergeEmpty(keep[k]) && !cdbMergeEmpty(src[k]); }) : [];
+  var lbl = { holePars: 'par per hål', holeHcpIndex: 'hålindex', holeLengths: 'hållängder', tm: 'Trackman-version', lat: 'koordinater', lng: '', land: 'land', district: 'distrikt', klubb: 'klubb', kommun: 'kommun', lan: 'län', arkitekt: 'arkitekt', website: 'webbplats', phone: 'telefon', greenfee: 'greenfee', historik: 'historik' };
+  var takeTxt = take.map(function(k){ return lbl[k]; }).filter(Boolean);
+  var h = '<h3 style="margin:0 0 4px"><i class="ti ti-git-merge"></i> Slå ihop banor</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 10px">Du behåller <b>' + esc(keep.name) + '</b> med namn, bild, deltävlingar och allt den redan har. Välj dubbletten som ska slås in i den och sedan tas bort.</p>' +
+    '<div class="field"><label>Dubblett som tas bort</label><select onchange="cdbMergeOpen(\'' + keepId + '\',this.value)" style="width:100%">' +
+      '<option value="">– välj bana –</option>' + others.map(function(c){ return '<option value="' + esc(c.id) + '"' + (src && c.id === src.id ? ' selected' : '') + '>' + esc(c.name) + ((c.holePars || []).length ? ' · scorekort' : '') + '</option>'; }).join('') + '</select></div>' +
+    (src ? '<div style="font-size:13px;background:var(--surface2);border-radius:8px;padding:10px;margin:8px 0">' +
+      '<div><b>Hämtas från ' + esc(src.name) + ':</b> ' + (takeTxt.length ? esc(takeTxt.join(', ')) : 'inget – den behållna banan har redan allt') + '</div>' +
+      ((src.holePars || []).length ? '<div style="margin-top:4px;color:var(--text-2)">Scorekort: par ' + src.holePars.reduce(function(a, b){ return a + (+b || 0); }, 0) + ' · ' + src.holePars.length + ' hål' + (cdbMergeEmpty(keep.holePars) ? '' : ' (behållna banan har redan ett scorekort, det behålls)') + '</div>' : '') +
+      '<div style="margin-top:4px;color:var(--text-2)">Sällskapsronder, deltävlingar och statistik som pekar på "' + esc(src.name) + '" flyttas till "' + esc(keep.name) + '".</div></div>' : '') +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:10px"><button class="btn" onclick="_cdbM=null;openEditCourse(\'' + keepId + '\')">Tillbaka</button>' +
+    '<button class="btn btn-primary"' + (src ? '' : ' disabled') + ' onclick="cdbMergeDo()"><i class="ti ti-git-merge"></i> Slå ihop</button></div>';
+  showModal(h, true, true);
+}
+function cdbMergeDo() {
+  if(!_cdbM || !isAdmin()) return;
+  var keep = courseDb.find(function(x){ return x.id === _cdbM.keepId; }), src = courseDb.find(function(x){ return x.id === _cdbM.srcId; });
+  if(!keep || !src || keep.id === src.id) return;
+  if(!confirm('Slå ihop "' + src.name + '" in i "' + keep.name + '"?\n\n"' + src.name + '" tas bort efteråt.')) return;
+  CDB_MERGE_FIELDS.forEach(function(k){ if(cdbMergeEmpty(keep[k]) && !cdbMergeEmpty(src[k])) keep[k] = JSON.parse(JSON.stringify(src[k])); });
+  if((keep.holePars || []).length) { keep.par = keep.holePars.reduce(function(a, b){ return a + (+b || 0); }, 0); keep.holes = keep.holePars.length; }
+  keep.fixLog = (keep.fixLog || []).concat([{ at: Date.now(), by: (currentUser && (currentUser.name || currentUser.username)) || '', note: 'Ihopslagen med ' + String(src.name).slice(0, 80) }]).slice(-10);
+  var oldName = src.name, srcId = src.id, newName = keep.name;
+  // Tourer m.m. (namn) – samma funktion som vid namnbyte
+  try { renameCourseEverywhere(keep, oldName, newName); } catch(e) { console.warn('merge rename', e); }
+  // Sällskapsronder – både namn och bana-id (läses från servern så att alla kommer med)
+  CASUAL_COL.where('courseName', '==', oldName).get().then(function(q){ q.forEach(function(d){ d.ref.update({ courseName: newName, courseId: keep.id }).catch(function(){}); }); }).catch(function(e){ console.warn('merge casual', e); });
+  CASUAL_COL.where('courseId', '==', srcId).get().then(function(q){ q.forEach(function(d){ d.ref.update({ courseName: newName, courseId: keep.id }).catch(function(){}); }); }).catch(function(){});
+  courseDbMarkDeleted(srcId); courseDb = courseDb.filter(function(x){ return x.id !== srcId; });
+  _courseUsage = null; _cdbM = null;
+  saveCourseDb().then(function(){ try { closeModal(); renderCourseDbSection(); } catch(e) {} try { showPushToast('Banorna är ihopslagna', newName); } catch(e) {} });
 }
 function doDeleteCourse(id) {
   if(!isAdmin()) return;
@@ -32667,6 +32715,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '13 december 2026 (681)',
+    items: [
+      { type: 'new', text: 'Bandata: Slå ihop banor. Öppna banan du vill behålla, tryck pennan och sedan Slå ihop, och välj dubbletten. Appen föreslår banor med liknande namn. Från dubbletten hämtas det som saknas, som scorekort, index, Trackman-version, koordinater och land. Sällskapsronder och tourer flyttas över och dubbletten tas bort.' }
+    ]
+  },
   {
     date: '13 december 2026 (680)',
     items: [
