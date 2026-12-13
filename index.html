@@ -2,6 +2,11 @@
 <html lang="sv">
 <head>
 <meta charset="UTF-8">
+<script>
+// Release 667: öppnas filen lokalt (file://) hämtas logotyper och bilder från appens adress på GitHub Pages,
+// så att den lokala kopian ser ut som den riktiga (annars saknas t.ex. loggan på inloggningssidan)
+if(location.protocol === 'file:') { var _lb = document.createElement('base'); _lb.href = 'https://jimmyswalen-cloud.github.io/alvsjo-tour/'; document.head.appendChild(_lb); }
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <script>
 // Release 501: appkänsla – sidan går inte att nyp-zooma (iPhone ignorerar user-scalable=no,
@@ -3194,14 +3199,23 @@ function initFirebaseSync(onFirstLoad) {
   }, function(err) {
     console.error('Tour cover labels listen failed', err);
   });
-  COURSE_DB_REF.onSnapshot(function(doc) {
-    courseDb = (doc.exists && doc.data() && doc.data().courses) ? doc.data().courses : [];
+  COURSE_DB_REF.onSnapshot({ includeMetadataChanges: true }, function(doc) {
+    // Release 672: en ögonblicksbild från telefonens cache (t.ex. dålig täckning ute på banan) kan sakna
+    // banorna helt. Den får aldrig tömma listan, och inget sparas förrän servern faktiskt har svarat –
+    // annars kunde en tom lista + den inbyggda importen skriva över hela bandatabasen (det som hände 13/12).
+    var fromCache = !!(doc.metadata && doc.metadata.fromCache);
+    var list = (doc.exists && doc.data() && Array.isArray(doc.data().courses)) ? doc.data().courses : null;
+    if(fromCache && (!list || !list.length)) return;
+    if(!fromCache) { _courseDbFromServer = true; _courseDbServerCount = list ? list.length : 0; }
+    courseDb = list || [];
     try { renderHomeCourseReviewWidget(); } catch(e) {}
+    if(fromCache) return;
     if(!courseDb.length && isAdmin()) seedCourseDb();
-    if(!_bulkCoursesAutoImported) {
+    if(!_bulkCoursesAutoImported && isAdmin()) {
       _bulkCoursesAutoImported = true;
       importBulkCourseDataSilent();
     }
+    try { cdbAdminAlert(); } catch(e) {}
   }, function(err) {
     console.error('Course DB listen failed', err);
   });
@@ -6078,7 +6092,71 @@ function cfIssues(pars, idx, coursePar) {
   if(miss.length && miss.length < n) out.push('Index ' + miss.join(', ') + ' saknas.');
   if(miss.length === n) out.push('Banan saknar index helt.');
   if(pars.some(function(p){ return !(+p >= 3 && +p <= 6); })) out.push('Något hål saknar par.');
+  if(cfSeqIdx(idx, n)) out.push('Index går 1, 2, 3 … i följd på hål 1–' + n + ' – scorekortet är troligen bara provisoriskt inmatat.'); // release 671
   return out;
+}
+// Release 673: banan saknar scorekort (eller finns inte alls i banlistan) – fyll i det direkt.
+// Förifylls från senaste live scoring på samma bana om en sådan finns. Sparas på banan (skapas om den saknas).
+var _cfm = null;
+function cfMissingCardOpen(e, then) {
+  var name = String((e && e.course) || '').trim(); if(!name) { alert('Deltävlingen saknar bana.'); return; }
+  var sim = false; try { sim = !!(e.id && isSimEventId(e.id)); } catch(x) {}
+  _cfm = { name: name, sim: sim, then: then, n: 18, pars: Array(18).fill(4), idx: Array(18).fill(0), src: '' };
+  cfMissingCardRender();
+  LIVE_SCORING_COL.where('courseName', '==', name).get().then(function(q){
+    var best = null;
+    q.forEach(function(d){ var x = d.data() || {}; var t = +(x.updatedAt || x.createdAt || 0); if((x.holePars || []).length >= 9 && (!best || t > best.t)) best = { t: t, x: x }; });
+    if(best && _cfm && _cfm.name === name && !_cfm.touched) {
+      var pp = best.x.holePars.map(Number), ii = pp.map(function(_, i){ return +((best.x.holeHcpIndex || [])[i]) || 0; });
+      _cfm.n = pp.length; _cfm.pars = pp; _cfm.idx = ii; _cfm.src = 'Förifyllt från en tidigare live scoring på banan – kontrollera mot ' + (sim ? 'Trackman-skärmen' : 'scorekortet') + '.';
+      cfMissingCardRender();
+    }
+  }).catch(function(err){ console.warn('cfMissing prefill', err); });
+}
+function cfMissingSet(i, k, v) {
+  if(!_cfm) return; _cfm.touched = true;
+  if(k === 'p') _cfm.pars[i] = v; else { var o = _cfm.idx.indexOf(v); if(o >= 0 && o !== i) _cfm.idx[o] = _cfm.idx[i]; _cfm.idx[i] = v; }
+  cfMissingCardRender();
+}
+function cfMissingHoles(n) { if(!_cfm) return; _cfm.n = n; _cfm.pars = Array(n).fill(4); _cfm.idx = Array(n).fill(0); _cfm.touched = true; _cfm.src = ''; cfMissingCardRender(); }
+function cfMissingCardRender() {
+  if(!_cfm) return;
+  var f = _cfm, tot = f.pars.reduce(function(a, b){ return a + (+b || 0); }, 0), missing = f.idx.filter(function(v){ return !v; }).length;
+  var issues = cfIssues(f.pars, f.idx, null).filter(function(x){ return !/saknar index/i.test(x) || !missing; });
+  var html = '<div id="cfm-body"><h3 style="margin:0 0 2px"><i class="ti ti-list-numbers"></i> Fyll i scorekortet</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px"><b>' + esc(f.name) + '</b> saknar scorekort i bandatabasen. Fyll i par och index ' + (f.sim ? 'från Trackman-skärmen' : 'från scorekortet') + ' – sedan startar live scoring.</p>' +
+    '<div class="row" style="gap:6px;margin-bottom:8px;align-items:center"><span style="font-size:12px;color:var(--text-2)">Antal hål:</span>' + [9, 18].map(function(n){ return '<button type="button" class="btn btn-sm' + (f.n === n ? ' btn-primary' : '') + '" onclick="cfMissingHoles(' + n + ')">' + n + '</button>'; }).join('') + '<span style="margin-left:auto;font-size:12px;font-weight:700">Par ' + tot + '</span></div>' +
+    (f.src ? '<div style="font-size:12px;color:#24425E;background:#EEF4FA;border:1px solid #BBD0E6;padding:6px 8px;border-radius:8px;margin-bottom:8px"><i class="ti ti-info-circle"></i> ' + esc(f.src) + '</div>' : '') +
+    (missing ? '<div style="font-size:12px;color:#8A3A00;margin-bottom:6px">' + missing + ' hål saknar index.</div>' : '') +
+    (issues.length && !missing ? '<div style="font-size:12px;color:#8A3A00;background:#FFF1E0;border:1px solid #F0B37A;padding:6px 8px;border-radius:8px;margin-bottom:8px">' + issues.map(esc).join('<br>') + '</div>' : '') +
+    '<div style="max-height:52vh;overflow:auto">' + cfGridHTML(f.pars, f.idx, 'cfMissingSet') + '</div>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px"><button class="btn" onclick="_cfm=null;closeModal()">Avbryt</button>' +
+    '<button class="btn btn-primary" onclick="cfMissingSave()"' + (missing ? ' disabled' : '') + '><i class="ti ti-check"></i> Spara och starta</button></div></div>';
+  var box = document.getElementById('cfm-body');
+  if(box) { var sc = box.querySelector('[style*="max-height"]'), top = sc ? sc.scrollTop : 0; box.outerHTML = html; var sc2 = document.querySelector('#cfm-body [style*="max-height"]'); if(sc2) sc2.scrollTop = top; }
+  else showModal(html, true, true);
+}
+function cfMissingSave() {
+  var f = _cfm; if(!f || f.idx.some(function(v){ return !v; })) return;
+  var nm = f.name.toLowerCase(), c = (courseDb || []).find(function(x){ return x.name.toLowerCase() === nm; });
+  var par = f.pars.reduce(function(a, b){ return a + b; }, 0), who = (currentUser && (currentUser.name || currentUser.username)) || '';
+  if(!c) { c = { id: uid(), name: f.name, par: par, holes: f.n, createdBy: (currentUser && currentUser.username) || '', createdAt: Date.now() }; courseDb.push(c); courseDb.sort(function(a, b){ return String(a.name).localeCompare(String(b.name), 'sv'); }); }
+  // Saknas banans vanliga scorekort sparas det som det (även för simulator) – annars som Trackman-version
+  if(!(c.holePars || []).length || !f.sim) { c.holePars = f.pars.slice(); c.holeHcpIndex = f.idx.slice(); c.par = par; c.holes = f.n; }
+  else c.tm = { holePars: f.pars.slice(), holeHcpIndex: f.idx.slice(), by: who, at: Date.now() };
+  c.fixLog = (c.fixLog || []).concat([{ at: Date.now(), by: who, sim: f.sim, note: 'Ifyllt vid rondstart' }]).slice(-10);
+  var then = f.then; _cfm = null; closeModal();
+  saveCourseDb();
+  if(then) setTimeout(then, 80);
+}
+// Release 671: index 1..n i följd på hål 1..n = provisoriskt inmatat scorekort
+function cfSeqIdx(idx, n) { n = n || (idx || []).length; return n > 2 && (idx || []).length >= n && idx.slice(0, n).every(function(v, i){ return +v === i + 1; }); }
+function cfProvisional(c) { return !!(c && c.holePars && c.holePars.length && cfSeqIdx(c.holeHcpIndex, c.holePars.length)); }
+function cfProvisionalHTML(c, compact) {
+  if(!cfProvisional(c)) return '';
+  return '<div onclick="event.stopPropagation()" style="margin:' + (compact ? '8px 0 0' : '10px 0 0') + ';padding:8px 10px;border-radius:9px;background:#FFF1E0;border:1px solid #F0B37A;font-size:12px;color:#8A3A00;display:flex;gap:8px;align-items:center">' +
+    '<i class="ti ti-alert-triangle" style="font-size:16px;flex-shrink:0"></i><div style="flex:1;min-width:0"><b>Provisoriskt scorekort</b> – index 1–' + c.holePars.length + ' ligger i följd' + (c._tm ? ' i Trackman-versionen' : '') + '. Kontrollera par och index innan ni ' + (c._tm ? 'startar simulatorn' : 'går ut') + '.</div>' +
+    '<button type="button" class="btn btn-sm" style="flex-shrink:0;padding:4px 8px;font-size:11px;color:#B45309;border-color:#F0B37A;background:#fff" onclick="event.stopPropagation();cfEditorOpen(\'' + esc(c.id) + '\',\'' + (c._tm ? 'tm' : 'base') + '\',\'home\')"><i class="ti ti-adjustments"></i> Rätta</button></div>';
 }
 // Spara rättningen i bandatabasen: Trackman-version för simulator, annars den riktiga banan
 function cfSaveCourse(courseName, sim, pars, idx, note) {
@@ -6090,7 +6168,7 @@ function cfSaveCourse(courseName, sim, pars, idx, note) {
     if(sim) c.tm = { holePars: pars.slice(), holeHcpIndex: idx.slice(), by: who, at: Date.now() };
     else { c.holePars = pars.slice(); c.holeHcpIndex = idx.slice(); c.par = pars.reduce(function(a, b){ return a + (+b || 0); }, 0); }
     c.fixLog = (c.fixLog || []).concat([log]).slice(-10);
-    if(isAdmin()) saveCourseDb(); else COURSE_DB_REF.set({ courses: courseDb }).catch(function(e){ console.warn('courseDb (spelare)', e); });
+    saveCourseDb(); // release 673: alltid säker sparning (aldrig hela listan rakt från telefonens minne)
   } catch(e) { console.warn('cfSaveCourse', e); }
 }
 function cfLiveSim() { try { return !!(_liveScoring && _liveScoring.data && (_liveScoring.data.simulator || isLiveSim())); } catch(e) { return false; } }
@@ -6154,12 +6232,13 @@ function renderLiveCourseCheckHTML() {
   var tot = cc.pars.reduce(function(a, b){ return a + (+b || 0); }, 0);
   el.innerHTML = '<h3 style="margin:0 0 2px"><i class="ti ti-list-check"></i> Stämmer scorekortet?</h3>' +
     '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px">' + esc(d.courseName || '') + ' · par ' + tot + (sim ? ' · <b>Trackman</b>' : '') + '. Jämför med ' + (sim ? 'Trackman-skärmen (par och index visas när ni står på tee)' : 'scorekortet') + ' och rätta med ett tryck.</p>' +
+    (issues.length && !d.courseChecked ? '<div style="font-size:12px;font-weight:700;color:#8A3A00;margin-bottom:4px">Appen tror att något inte stämmer i banans scorekort – kontrollera innan ni börjar.</div>' : '') +
     (sim && c && c.tm ? '<div style="font-size:11px;color:var(--green-dark);margin-bottom:8px"><i class="ti ti-device-desktop"></i> Banans Trackman-version används' + (c.tm.by ? ' (rättad av ' + esc(c.tm.by) + ')' : '') + '.</div>' : '') +
     (issues.length ? '<div style="font-size:12px;color:#8A3A00;background:#FFF1E0;border:1px solid #F0B37A;padding:8px 10px;border-radius:8px;margin-bottom:8px">' + issues.map(function(x){ return '<div><i class="ti ti-alert-triangle"></i> ' + esc(x) + '</div>'; }).join('') + '</div>' : '') +
     '<div style="max-height:52vh;overflow:auto">' + cfGridHTML(cc.pars, cc.idx, 'liveCcSet') + '</div>' +
     '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px">' +
       '<button class="btn" onclick="_liveScoring.cc=null;liveCourseCheckDone(false)">' + (d.courseChecked ? 'Avbryt' : 'Hoppa över') + '</button>' +
-      '<button class="btn btn-primary" onclick="liveCourseCheckDone(true)"' + (cc.idx.some(function(v){ return !v; }) && changed ? ' disabled' : '') + '><i class="ti ti-check"></i> ' + (changed ? 'Spara rättningarna' : 'Stämmer ✓') + '</button></div>';
+      '<button class="btn btn-primary" onclick="liveCourseCheckDone(true)"' + (cc.idx.some(function(v){ return !v; }) && changed ? ' disabled' : '') + '><i class="ti ti-check"></i> ' + (changed ? 'Spara rättningarna' : 'Stämmer') + '</button></div>';
 }
 function liveCcSet(i, k, v) {
   var cc = _liveScoring.cc; if(!cc) return;
@@ -6181,11 +6260,11 @@ function liveCourseCheckDone(save) {
 
 // ── 3) Admin: se och redigera banans Trackman-version (eller den riktiga) från banprofilen ──
 var _cfEd = null;
-function cfEditorOpen(courseId, which) {
-  if(!isAdmin()) return;
+function cfEditorOpen(courseId, which, from) {
+  if(!isAdmin() && from !== 'home') return; // release 671: spelare får rätta ett provisoriskt scorekort från startsidan
   var c = (courseDb || []).find(function(x){ return x.id === courseId; }); if(!c || !c.holePars || !c.holePars.length) { alert('Banan saknar scorekort.'); return; }
   var src = which === 'tm' && c.tm ? c.tm : c, n = c.holePars.length;
-  _cfEd = { id: courseId, which: which, pars: (src.holePars || c.holePars).slice(), idx: Array.from({ length: n }, function(_, i){ return +((src.holeHcpIndex || [])[i]) || 0; }) };
+  _cfEd = { from: from || '', id: courseId, which: which, pars: (src.holePars || c.holePars).slice(), idx: Array.from({ length: n }, function(_, i){ return +((src.holeHcpIndex || [])[i]) || 0; }) };
   _afterModalClose = null; cfEditorRender();
 }
 function cfEdSet(i, k, v) { if(!_cfEd) return; if(k === 'p') _cfEd.pars[i] = v; else { var o = _cfEd.idx.indexOf(v); if(o >= 0 && o !== i) _cfEd.idx[o] = _cfEd.idx[i]; _cfEd.idx[i] = v; } cfEditorRender(); }
@@ -6197,7 +6276,7 @@ function cfEditorRender() {
     (issues.length ? '<div style="font-size:12px;color:#8A3A00;background:#FFF1E0;border:1px solid #F0B37A;padding:8px 10px;border-radius:8px;margin-bottom:8px">' + issues.map(function(x){ return '<div><i class="ti ti-alert-triangle"></i> ' + esc(x) + '</div>'; }).join('') + '</div>' : '') +
     '<div style="max-height:55vh;overflow:auto">' + cfGridHTML(_cfEd.pars, _cfEd.idx, 'cfEdSet') + '</div>' +
     '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap">' +
-      (tm && c.tm ? '<button class="btn btn-sm" style="color:#dc2626" onclick="cfEditorRemoveTm()"><i class="ti ti-trash"></i> Ta bort Trackman-version</button>' : '<span></span>') +
+      (tm && c.tm && isAdmin() ? '<button class="btn btn-sm" style="color:#dc2626" onclick="cfEditorRemoveTm()"><i class="ti ti-trash"></i> Ta bort Trackman-version</button>' : '<span></span>') +
       '<span class="row" style="gap:8px"><button class="btn" onclick="_cfEd=null;closeModal()">Avbryt</button><button class="btn btn-primary" onclick="cfEditorSave()"><i class="ti ti-check"></i> Spara</button></span></div>';
   showModal(h, true, true);
 }
@@ -6205,8 +6284,9 @@ function cfEditorSave() {
   var c = (courseDb || []).find(function(x){ return x.id === _cfEd.id; }); if(!c) return;
   if(_cfEd.idx.some(function(v){ return !v; })) { alert('Alla hål behöver ett index.'); return; }
   cfSaveCourse(c.name, _cfEd.which === 'tm', _cfEd.pars, _cfEd.idx, 'Redigerat i banprofilen');
-  var id = _cfEd.id; _cfEd = null; closeModal();
+  var id = _cfEd.id, from = _cfEd.from; _cfEd = null; closeModal();
   try { showPushToast('Sparat', c.name); } catch(e) {}
+  if(from === 'home') { setTimeout(function(){ try { renderHomeNextRoundWidget(); } catch(e) {} }, 60); return; }
   setTimeout(function(){ try { openCourseProfile(id); } catch(e) {} }, 60);
 }
 function cfEditorRemoveTm() {
@@ -6253,7 +6333,7 @@ function cfProfileHTML(c) {
   if(c.fixLog && c.fixLog.length) { var l = c.fixLog[c.fixLog.length - 1]; h += '<div style="font-size:11px;color:var(--text-3);margin-top:6px"><i class="ti ti-history"></i> Senast rättad ' + new Date(l.at).toLocaleDateString('sv-SE') + (l.by ? ' av ' + esc(l.by) : '') + (l.sim ? ' (Trackman)' : '') + (l.note ? ' – ' + esc(l.note) : '') + '</div>'; }
   // Release 654: utfyllt scorekort (alla hål samma par och index 1, 2, 3 …) – varna
   var _same = c.holePars.every(function(p){ return +p === +c.holePars[0]; }), _seq = (c.holeHcpIndex || []).length === c.holePars.length && c.holeHcpIndex.every(function(v, i){ return +v === i + 1; });
-  if(_same && _seq) h += '<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:#FFF1E0;border:1px solid #F0B37A;font-size:12px;color:#8A3A00"><i class="ti ti-alert-triangle"></i> Scorekortet ser ut att vara utfyllnad – alla hål är par ' + c.holePars[0] + ' och index går 1, 2, 3 … Rätta det med Kontrollera scorekort innan banan spelas.</div>';
+  if(_seq) h += '<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:#FFF1E0;border:1px solid #F0B37A;font-size:12px;color:#8A3A00"><i class="ti ti-alert-triangle"></i> <b>Provisoriskt scorekort</b> – index går 1, 2, 3 … i följd på hål 1–' + c.holePars.length + '. Rätta det med Kontrollera scorekort innan banan spelas.</div>';
   if(isAdmin()) h += '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-sm" onclick="cfEditorOpen(\'' + esc(c.id) + '\',\'base\')"><i class="ti ti-list-numbers"></i> Kontrollera scorekort</button>' +
     '<button class="btn btn-sm" onclick="cfEditorOpen(\'' + esc(c.id) + '\',\'tm\')"><i class="ti ti-device-desktop"></i> ' + (c.tm ? 'Ändra Trackman-version' : 'Skapa Trackman-version') + '</button></div>';
   return h;
@@ -10711,28 +10791,7 @@ function openEditTour() {
   if(!_editTourDraft) _editTourDraft = { name: t.name, season: t.season||'', img: t.img||null, headerImg: t.headerImg||null, headerText: t.headerText||'auto', tileImg: t.tileImg||null };
   _editTourDraft.mode = 'edit';
 
-  var evRows = (t.events||[]).map(function(e,i){
-    return '<div class="row" style="gap:8px;padding:6px 0;border-bottom:1px solid var(--border);align-items:center" id="edit-ev-row-'+i+'">'+
-      '<div style="flex:1">'+
-        '<input type="text" id="edit-ev-name-'+i+'" value="'+esc(e.name)+'" style="margin:0 0 4px;width:100%">'+
-        '<div class="row" style="gap:6px">'+
-          '<input type="date" id="edit-ev-date-'+i+'" value="'+e.date+'" style="margin:0;flex:1">'+
-          '<select id="edit-ev-type-'+i+'" style="margin:0;width:120px">'+
-            '<option value="stableford"'+(e.type==='stableford'?' selected':'')+'>Stableford</option>'+
-            '<option value="slag"'+(!e.type||e.type==='slag'?' selected':'')+'>Slag</option>'+
-          '</select>'+
-          (e.isFinal?'<span class="badge badge-gold" style="white-space:nowrap">Final</span>':'')+
-        '</div>'+
-        '<div class="row" style="gap:6px;margin-top:4px;align-items:center">'+
-          '<span style="font-size:10px;color:var(--text-3);white-space:nowrap"><i class="ti ti-calendar-time"></i> Tillåten speltidsperiod:</span>'+
-          '<input type="date" id="edit-ev-pstart-'+i+'" value="'+(e.periodStart||e.date)+'" style="margin:0;flex:1;font-size:12px">'+
-          '<span style="font-size:11px;color:var(--text-3)">–</span>'+
-          '<input type="date" id="edit-ev-pend-'+i+'" value="'+(e.periodEnd||e.date)+'" style="margin:0;flex:1;font-size:12px">'+
-        '</div>'+
-      '</div>'+
-      '<button class="btn btn-sm btn-danger" onclick="removeEventFromTour('+i+')" title="Ta bort"><i class="ti ti-trash"></i></button>'+
-    '</div>';
-  }).join('');
+  var evRows = (t.events||[]).map(function(e,i){ return editEvRowHTML(e, i); }).join(''); // release 668
 
   var h = '<h3><i class="ti ti-edit"></i> Redigera tour</h3>';
   h += '<div class="field"><label>Tournamn</label><input id="edit-tour-name" type="text" value="'+esc(_editTourDraft.name)+'"></div>';
@@ -10749,7 +10808,9 @@ function openEditTour() {
   h += tourExtraImagesHTML();
   h += '<hr class="divider">';
   h += '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:8px">Deltävlingar</div>';
+  h += '<p style="font-size:12px;color:var(--text-3);margin:0 0 10px">Allt om varje deltävling går att ändra här. Ordningen ändras med pilarna.</p>';
   h += '<div id="edit-events-list">'+evRows+'</div>';
+  h += '<datalist id="edit-ev-courses">'+(courseDb||[]).map(function(c){ return '<option value="'+esc(c.name)+'">'; }).join('')+'</datalist>';
   h += '<button class="btn btn-sm" onclick="addEventToTour()" style="margin-top:8px"><i class="ti ti-plus"></i> Lägg till deltävling</button>';
   h += '<hr class="divider">';
   h += '<p style="font-size:12px;color:var(--text-3)"><i class="ti ti-info-circle"></i> När den första tävlingen stängs låses touren permanent.</p>';
@@ -10763,6 +10824,7 @@ function openEditTour() {
     var inp=document.getElementById('edit-tour-img-inp');
     if(inp) inp.onchange=function(){ if(this.files[0]) handleEditTourImg(this.files[0]); };
     wireTourSlotInputs();
+    renumberEditEv();
   }, 50);
 }
 
@@ -11082,7 +11144,65 @@ function saveRenameTour() {
   });
 }
 
+// ── Release 668: redigera deltävlingar – ett kort per deltävling med alla inställningar, staplat på höjden ──
+var _edEvNew = 0;
+function editEvRowHTML(e, i) {
+  var isNew = typeof i === 'string', key = isNew ? i : String(i), lbl = 'width:100%;min-width:0;box-sizing:border-box;margin:0';
+  var fld = function(label, inner){ return '<div style="margin-top:10px;min-width:0;overflow:hidden"><div style="font-size:11px;font-weight:700;color:var(--text-3);letter-spacing:.04em;text-transform:uppercase;margin-bottom:4px">' + label + '</div>' + inner + '</div>'; };
+  var img = (_editTourDraft && _editTourDraft.evImg && key in _editTourDraft.evImg) ? _editTourDraft.evImg[key] : (e.img || null), shown = img || (!isNew && e.course ? getCourseImage(e.course) : null);
+  return '<div class="ed-ev" id="edit-ev-row-' + key + '" data-i="' + key + '" style="border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:12px;background:var(--surface)">' +
+    '<div class="row" style="justify-content:space-between;align-items:center;gap:6px">' +
+      '<div style="font-weight:800;font-size:13px;color:var(--text-2)"><span class="ed-ev-no"></span>' + (e.isFinal ? ' <span class="badge badge-gold">Final</span>' : '') + (isNew ? ' <span class="badge" style="background:var(--green-light);color:var(--green-dark)">Ny</span>' : '') + '</div>' +
+      '<div class="row" style="gap:4px"><button type="button" class="btn btn-sm" onclick="moveEditEv(this,-1)" title="Flytta upp"><i class="ti ti-arrow-up"></i></button><button type="button" class="btn btn-sm" onclick="moveEditEv(this,1)" title="Flytta ner"><i class="ti ti-arrow-down"></i></button>' +
+      '<button type="button" class="btn btn-sm btn-danger" onclick="if(confirm(\'Ta bort deltävlingen?\'))this.closest(\'.ed-ev\').remove();renumberEditEv()" title="Ta bort"><i class="ti ti-trash"></i></button></div></div>' +
+    fld('Namn', '<input type="text" id="edit-ev-name-' + key + '" value="' + esc(e.name || '') + '" style="' + lbl + '">') +
+    fld('Bana', '<input type="text" id="edit-ev-course-' + key + '" value="' + esc(e.course || '') + '" list="edit-ev-courses" placeholder="Sök eller skriv bana" autocomplete="off" style="' + lbl + '">') +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+      fld('Ordinarie datum', '<input type="date" id="edit-ev-date-' + key + '" value="' + esc(e.date || '') + '" style="' + lbl + '">') +
+      fld('Spelform', '<select id="edit-ev-type-' + key + '" style="' + lbl + '"><option value="stableford"' + (e.type === 'stableford' ? ' selected' : '') + '>Stableford</option><option value="slag"' + (!e.type || e.type === 'slag' ? ' selected' : '') + '>Slag</option></select>') +
+    '</div>' +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+      fld('Spelperiod från', '<input type="date" id="edit-ev-pstart-' + key + '" value="' + esc(e.periodStart || e.date || '') + '" style="' + lbl + '">') +
+      fld('Spelperiod till', '<input type="date" id="edit-ev-pend-' + key + '" value="' + esc(e.periodEnd || e.date || '') + '" style="' + lbl + '">') +
+    '</div>' +
+    fld('Bollar', '<select id="edit-ev-boll-' + key + '" style="' + lbl + '"><option value="free"' + (sfMode(e) === 'free' ? ' selected' : '') + '>Spelarna går med i / skapar bollar själva</option><option value="admin"' + (sfMode(e) === 'admin' ? ' selected' : '') + '>Admin sätter bollar och starttider</option></select>') +
+    (e.isFinal ? '' : '<label style="display:flex;align-items:center;gap:8px;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--gold-light);cursor:pointer;font-weight:700;color:var(--gold)"><input type="checkbox" id="edit-ev-major-' + key + '"' + (e.isMajor ? ' checked' : '') + ' style="width:auto;margin:0"> ' + majorBadgeHTML() + '<span style="font-weight:400;font-size:12px;color:var(--text-2)">ger 1,5× OoM-poäng</span></label>') +
+    fld('Banbild', '<div class="row" style="gap:10px;align-items:center"><div id="edit-ev-imgp-' + key + '" style="width:110px;height:56px;border-radius:8px;flex-shrink:0;background:var(--surface2) center/cover no-repeat' + (shown ? ';background-image:url(\'' + shown + '\')' : '') + '"></div>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn btn-sm" onclick="editEvPickImg(\'' + key + '\')"><i class="ti ti-photo"></i> ' + (img ? 'Byt' : 'Egen bild') + '</button>' + (img ? '<button type="button" class="btn btn-sm" style="color:#dc2626" onclick="editEvClearImg(\'' + key + '\')"><i class="ti ti-trash"></i></button>' : '') + '</div></div>' +
+      '<div style="font-size:11px;color:var(--text-3);margin-top:4px">' + (img ? 'Egen bild för deltävlingen.' : 'Utan egen bild används banans bild.') + '</div>') +
+  '</div>';
+}
+function renumberEditEv() { var rows = document.querySelectorAll('#edit-events-list .ed-ev'); rows.forEach(function(r, k){ var n = r.querySelector('.ed-ev-no'); if(n) n.textContent = 'Deltävling ' + (k + 1); }); }
+function moveEditEv(btn, dir) {
+  var row = btn.closest('.ed-ev'); if(!row) return;
+  if(dir < 0 && row.previousElementSibling) row.parentNode.insertBefore(row, row.previousElementSibling);
+  else if(dir > 0 && row.nextElementSibling) row.parentNode.insertBefore(row.nextElementSibling, row);
+  renumberEditEv(); try { row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch(e) {}
+}
+function editEvPickImg(key) {
+  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = function(){ var f = inp.files && inp.files[0]; if(!f) return;
+    compressImage(f, 1100, 950, 0.92, function(d){ showCropModal(d, 0.32, function(cropped){
+      _editTourDraft.evImg = _editTourDraft.evImg || {}; _editTourDraft.evImg[key] = cropped;
+      var pv = document.getElementById('edit-ev-imgp-' + key); if(pv) pv.style.backgroundImage = 'url(\'' + cropped + '\')';
+    }); }); };
+  inp.click();
+}
+function editEvClearImg(key) {
+  _editTourDraft.evImg = _editTourDraft.evImg || {}; _editTourDraft.evImg[key] = null;
+  var pv = document.getElementById('edit-ev-imgp-' + key); if(pv) pv.style.backgroundImage = 'none';
+}
 function addEventToTour() {
+  if(!isAdmin()) return;
+  var t = getTour(), list = document.getElementById('edit-events-list'); if(!list) return;
+  var last = (t.events || [])[(t.events || []).length - 1] || {}, key = 'n' + (++_edEvNew), d = hcpTodayISO();
+  var wrap = document.createElement('div');
+  wrap.innerHTML = editEvRowHTML({ name: 'Ny deltävling', date: d, periodStart: d, periodEnd: d, type: last.type || 'stableford', course: '' }, key);
+  var row = wrap.firstChild, fin = list.querySelector('.ed-ev .badge-gold') ? Array.prototype.slice.call(list.querySelectorAll('.ed-ev')).find(function(r){ return r.querySelector('.badge-gold'); }) : null;
+  if(fin) list.insertBefore(row, fin); else list.appendChild(row); // nya deltävlingar läggs före finalen
+  renumberEditEv(); try { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch(e) {}
+}
+function _oldAddEventToTour() {
   if(!isAdmin()) return;
   var t = getTour();
   var n = (t.events||[]).length;
@@ -11110,6 +11230,7 @@ function removeEventFromTour(i) {
   if(!isAdmin()) return;
   var row = document.getElementById('edit-ev-row-'+i);
   if(row) row.remove();
+  renumberEditEv();
 }
 
 function saveEditTour() {
@@ -11122,42 +11243,33 @@ function saveEditTour() {
   var draftSnap = _editTourDraft;
   _editTourDraft = null;
 
-  // Rebuild events from modal rows
-  var newEvents = [];
-  var i = 0;
-  while(true) {
-    var nameInput = document.getElementById('edit-ev-name-'+i);
-    var dateInput = document.getElementById('edit-ev-date-'+i);
-    var typeInput = document.getElementById('edit-ev-type-'+i);
-    var pStartInput = document.getElementById('edit-ev-pstart-'+i);
-    var pEndInput = document.getElementById('edit-ev-pend-'+i);
-    if(!nameInput) break;
-    var row = document.getElementById('edit-ev-row-'+i);
-    if(row && row.parentNode) { // only if not removed
-      var existing = t.events[i] || {};
-      // Release 370: utgå från HELA den befintliga deltävlingen och skriv bara över det som
-      // går att ändra här (namn, datum, typ och spelperiod). Tidigare byggdes deltävlingen
-      // om från grunden med ett fåtal fält, så side bets, bollar/starttider, chatt,
-      // slagförsprång m.m. försvann på ALLA deltävlingar när man sparade.
-      var ev = JSON.parse(JSON.stringify(existing));
-      ev.id = existing.id || uid();
-      ev.name = nameInput.value.trim() || ('Del '+(newEvents.length+1));
-      ev.date = dateInput ? dateInput.value : existing.date;
-      ev.type = typeInput ? typeInput.value : (existing.type||'stableford');
-      ev.course = existing.course || '';
-      ev.periodStart = pStartInput ? pStartInput.value : (existing.periodStart || (dateInput?dateInput.value:''));
-      ev.periodEnd = pEndInput ? pEndInput.value : (existing.periodEnd || (dateInput?dateInput.value:''));
-      ev.periodStartAuto = false; ev.periodEndAuto = false;
-      ev.isFinal = !!existing.isFinal;
-      ev.isMajor = !!existing.isMajor;
-      ev.img = existing.img || null;
-      ev.registrations = existing.registrations || [];
-      ev.results = existing.results || [];
-      ev.closed = !!existing.closed;
-      newEvents.push(ev);
-    }
-    i++;
-  }
+  // Release 668: deltävlingarna byggs i den ordning de står i listan, med alla inställningar från korten
+  var newEvents = [], evImgs = (draftSnap && draftSnap.evImg) || {}, pendingImgs = [];
+  Array.prototype.slice.call(document.querySelectorAll('#edit-events-list .ed-ev')).forEach(function(row){
+    var key = row.getAttribute('data-i'), isNew = !/^\d+$/.test(key), existing = isNew ? {} : (t.events[+key] || {});
+    var g = function(f){ return document.getElementById('edit-ev-' + f + '-' + key); };
+    // Release 370: utgå från HELA den befintliga deltävlingen (side bets, bollar, chatt m.m. följer med)
+    var ev = JSON.parse(JSON.stringify(existing));
+    ev.id = existing.id || uid();
+    ev.name = (g('name') && g('name').value.trim()) || ('Del ' + (newEvents.length + 1));
+    var crs = g('course') ? g('course').value.trim() : (existing.course || '');
+    if(crs) { var hit = (courseDb || []).find(function(c){ return c.name.toLowerCase() === crs.toLowerCase(); }); if(hit) crs = hit.name; else { courseDb.push({ id: uid(), name: crs, par: 72 }); courseDb.sort(function(a, b){ return a.name.localeCompare(b.name, 'sv'); }); saveCourseDb(); } }
+    ev.course = crs;
+    ev.date = g('date') ? g('date').value : existing.date;
+    ev.type = g('type') ? g('type').value : (existing.type || 'stableford');
+    ev.periodStart = (g('pstart') && g('pstart').value) || ev.date;
+    ev.periodEnd = (g('pend') && g('pend').value) || ev.date;
+    if(ev.periodEnd < ev.periodStart) { var tmp = ev.periodStart; ev.periodStart = ev.periodEnd; ev.periodEnd = tmp; }
+    ev.periodStartAuto = false; ev.periodEndAuto = false;
+    ev.isFinal = !!existing.isFinal;
+    ev.isMajor = ev.isFinal ? false : !!(g('major') && g('major').checked);
+    var bm = g('boll') ? g('boll').value : null; if(bm) { if(bm === (ev.isFinal ? 'admin' : 'free')) delete ev.bollMode; else ev.bollMode = bm; }
+    if(key in evImgs) { if(evImgs[key]) pendingImgs.push({ ev: ev, data: evImgs[key] }); else ev.img = null; } else ev.img = existing.img || null;
+    ev.registrations = existing.registrations || [];
+    ev.results = existing.results || [];
+    ev.closed = !!existing.closed;
+    newEvents.push(ev);
+  });
   if(newEvents.length === 0) { alert('Touren måste ha minst en deltävling.'); return; }
   t.events = newEvents;
   document.getElementById('active-tour-name').textContent = t.name;
@@ -11173,6 +11285,8 @@ function saveEditTour() {
     });
   }).then(function(){
     return applyTourExtraImages(t, draftSnap);
+  }).then(function(){
+    return Promise.all(pendingImgs.map(function(pi){ return uploadImageToStorage(pi.data, 'event-images/' + t.id + '-' + pi.ev.id + '.jpg').then(function(u){ pi.ev.img = u || pi.data; }); })); // release 668
   }).then(function(){
     save();
     closeModal();
@@ -11901,6 +12015,7 @@ function renderHomeNextRoundWidget() {
         '</div>'+
       '</div>'+
       '<div id="home-submit-reminder"></div>'+
+      (e.course && !done ? (function(){ try { return cfProvisionalHTML(eventCourse(e), true); } catch(x) { return ''; } })() : '')+ // release 671
       '<div class="home-actions">'+ // release 442: en rad med lika breda knappar (ikon över text)
         (info.groupIndex != null && !done ? '<button class="btn btn-sm" style="background:#123A4D;border-color:#123A4D;color:#fff;padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap" onclick="event.stopPropagation();goToMyLiveScoring(\''+t.id+'\',\''+e.id+'\','+info.groupIndex+')"><i class="ti ti-broadcast"></i> Live scoring</button>' : '')+
         homeSignupBtnHTML(t, info.eventIndex)+
@@ -15904,7 +16019,7 @@ function openBulkScoreSubmission(eid, gIdx) {
   if(!g.playerPis || !g.playerPis.length) { alert('Bollen saknar spelare.'); return; }
   var course = eventCourse(e);
   if(!course || !course.holePars || !course.holePars.length) {
-    alert('Banan "'+(e.course||'Okänd')+'" saknar scorekortsdata (par per hål) i Bandatabasen. Lägg till det innan du kan registrera för hela bollen.');
+    cfMissingCardOpen(e, function(){ openBulkScoreSubmission(eid, gIdx); }); // release 673
     return;
   }
   showModal('<div id="bulk-score-modal-body"><p style="text-align:center;color:var(--text-3);padding:40px 0">Laddar…</p></div>', true, true);
@@ -22802,6 +22917,7 @@ function casualCourseRowHTML(c, extra) {
     var rp = _cwRecentMap[c.id];
     if(rp) extra = 'Senast spelad ' + sfDateLbl(rp.date) + (rp.n > 1 ? ' · ' + rp.n + ' rundor' : '');
   }
+  if(ok && cfProvisional(c)) extra = '<span style="color:#B45309">⚠️ Provisoriskt scorekort</span>' + (extra ? ' · ' + extra : ''); // release 671
   if(currentUser && _cw && casualCompetitionConflict(currentUser.username, c, _cw.date)) extra = '<span style="color:#C2410C">⚠️ Tävlingsbana idag</span>' + (extra ? ' · ' + extra : '');
   // Release 476 (förslag B): stora bankort med bild, två per rad
   var par = ok ? c.holePars.reduce(function(a,b){return a+b;},0) : 0;
@@ -23130,7 +23246,7 @@ function reviewCourseDelete(id) {
   var used = (_casualAll||[]).filter(function(r){ return r.courseId === id; }).length;
   var usedTour = (S.tours||[]).some(function(t){ return (t.events||[]).some(function(e){ return (e.course||'').trim().toLowerCase() === c.name.toLowerCase(); }); });
   if(!confirm('Ta bort banan "'+c.name+'" ur bandatabasen?'+(used||usedTour?'\n\nObs! Banan används i '+(used?used+' sällskapsrond(er)':'')+(used&&usedTour?' och ':'')+(usedTour?'tourtävlingar':'')+'. Ronderna finns kvar men tappar kopplingen till banans scorekort.':''))) return;
-  courseDb = courseDb.filter(function(x){ return x.id !== id; });
+  courseDbMarkDeleted(id); courseDb = courseDb.filter(function(x){ return x.id !== id; }); // release 672
   saveCourseDb(); renderHomeCourseReviewWidget();
 }
 function openCasualCourseForm(courseId) {
@@ -23308,6 +23424,8 @@ function openCasualRound(id) {
       _cr.hole = first;
     }
     renderCasualRound();
+    // Release 671: provisoriskt scorekort (index 1, 2, 3 … i följd) – be om kontroll innan första slaget
+    try { var _r0 = _cr.data; if(!_cr.ccfAsked && casualCanEdit(_r0) && _r0.status === 'active' && cfSeqIdx(_r0.holeHcpIndex, (_r0.holePars || []).length) && !Object.keys(_r0.scores || {}).some(function(k){ return Object.keys(_r0.scores[k] || {}).length; })) { _cr.ccfAsked = true; casualCardFixOpen(true); } } catch(x) {}
   }, function(e){ console.error(e); });
 }
 function casualGoHole(h) { _cr.hole = h; renderCasualRound(); }
@@ -23335,6 +23453,46 @@ function casualStep(key, field, delta) {
 // Tryck på spelarens scoreruta: steg 1 välj slag 1–10 (färg och etikett Birdie/Par/
 // Bogey …), steg 2 puttar 0–8 (frivilligt, hoppas över i simulator och lagformer).
 var _cpk = null;
+// Release 670: rätta par/index i en sällskapsrond mitt i ronden – inget nollställs, poängen räknas om
+var _ccf = null;
+function casualCardFixOpen(auto) {
+  var r = _cr && _cr.data; if(!r || !casualCanEdit(r) || r.status !== 'active') return;
+  var n = (r.holePars || []).length;
+  _ccf = { auto: !!auto, pars: r.holePars.slice(), idx: Array.from({ length: n }, function(_, i){ return +((r.holeHcpIndex || [])[i]) || 0; }) };
+  casualCardFixRender(false);
+}
+function casualCardFixSet(i, k, v) {
+  if(!_ccf) return;
+  if(k === 'p') _ccf.pars[i] = v; else { var o = _ccf.idx.indexOf(v); if(o >= 0 && o !== i) _ccf.idx[o] = _ccf.idx[i]; _ccf.idx[i] = v; }
+  casualCardFixRender(true);
+}
+function casualCardFixRender(update) {
+  var r = _cr && _cr.data; if(!r || !_ccf) return;
+  var c = (courseDb || []).find(function(x){ return x.name.toLowerCase() === String(r.courseName || '').toLowerCase(); });
+  var issues = cfIssues(_ccf.pars, _ccf.idx, r.sim ? null : (c && c.par));
+  var changed = JSON.stringify(_ccf.pars) !== JSON.stringify(r.holePars || []) || JSON.stringify(_ccf.idx) !== JSON.stringify((r.holeHcpIndex || []).map(Number));
+  var tot = _ccf.pars.reduce(function(a, b){ return a + (+b || 0); }, 0);
+  var html = '<div id="ccf-body"><h3 style="margin:0 0 2px"><i class="ti ti-list-check"></i> Rätta scorekortet</h3>' +
+    (_ccf.auto ? '<div style="font-size:12px;font-weight:700;color:#8A3A00;margin-bottom:4px">Banans scorekort ser provisoriskt ut – kontrollera par och index innan första slaget.</div>' : '') +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px">' + esc(r.courseName || '') + ' · par ' + tot + (r.sim ? ' · <b>Trackman</b>' : '') + '. Ändra det som inte stämmer med ' + (r.sim ? 'Trackman-skärmen' : 'scorekortet') + '. Slagen ligger kvar – poängen räknas om.</p>' +
+    (issues.length ? '<div style="font-size:12px;color:#8A3A00;background:#FFF1E0;border:1px solid #F0B37A;padding:8px 10px;border-radius:8px;margin-bottom:8px">' + issues.map(function(x){ return '<div><i class="ti ti-alert-triangle"></i> ' + esc(x) + '</div>'; }).join('') + '</div>' : '') +
+    '<div style="max-height:56vh;overflow:auto">' + cfGridHTML(_ccf.pars, _ccf.idx, 'casualCardFixSet') + '</div>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px">' +
+      '<button class="btn" onclick="_ccf=null;closeModal()">' + (_ccf.auto ? 'Senare' : 'Avbryt') + '</button>' +
+      '<button class="btn btn-primary" onclick="casualCardFixSave()"' + (!changed || _ccf.idx.some(function(v){ return !v; }) ? ' disabled' : '') + '><i class="ti ti-check"></i> Spara rättningarna</button></div></div>';
+  var box = update && document.getElementById('ccf-body');
+  if(box) { var sc = box.querySelector('[style*="max-height"]'), top = sc ? sc.scrollTop : 0; box.outerHTML = html; var sc2 = document.querySelector('#ccf-body [style*="max-height"]'); if(sc2) sc2.scrollTop = top; }
+  else showModal(html);
+}
+function casualCardFixSave() {
+  var r = _cr && _cr.data; if(!r || !_ccf) return;
+  var pars = _ccf.pars.slice(), idx = _ccf.idx.slice(); _ccf = null;
+  r.holePars = pars; r.holeHcpIndex = idx; closeModal(); renderCasualRound();
+  CASUAL_COL.doc(r.id).update({ holePars: pars, holeHcpIndex: idx, courseFixed: { at: Date.now(), by: (currentUser && currentUser.username) || '' }, updatedAt: Date.now() }).then(function(){
+    cfSaveCourse(r.courseName, !!r.sim, pars, idx, 'Rättat i sällskapsrond');
+    try { showPushToast('Scorekortet rättat', 'Poängen är omräknade' + (r.sim ? ' · sparat som Trackman-version' : ' · sparat på banan')); } catch(e) {}
+  }).catch(function(e){ alert('Kunde inte spara rättningen: ' + (e && e.message || e)); });
+}
 function casualOpenPicker(key) {
   var r = _cr.data; if(!r || !casualCanEdit(r) || r.status !== 'active') return;
   _cpk = key; casualRenderPicker(false);
@@ -23454,7 +23612,9 @@ function _renderCasualRound() {
   out += '<div class="card" style="padding:0;margin-bottom:10px;overflow:hidden">'+
     '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#FEF3E2;border-bottom:1px solid var(--border)">'+
       '<div style="font-size:18px;font-weight:800;color:#7A4100">Hål '+h+'</div>'+
-      '<div style="font-size:13px;color:#7A4100"><strong>Par '+par+'</strong> · Index '+idx+'</div></div>';
+      '<div style="display:flex;align-items:center;gap:8px"><div style="font-size:13px;color:#7A4100"><strong>Par '+par+'</strong> · Index '+idx+'</div>'+
+      (edit ? '<button type="button" onclick="casualCardFixOpen()" title="Rätta par och index" style="font:inherit;font-size:12px;font-weight:700;color:#B45309;background:#fff;border:1px solid #F0B37A;border-radius:8px;padding:4px 8px;cursor:pointer"><i class="ti ti-adjustments"></i> Rätta</button>' : '')+ // release 670
+      '</div></div>';
   try { out += '<div style="padding:8px 12px 0">' + gbHoleStripHTML(r.courseName, h, function(){ renderCasualRound(); }) + '</div>'; } catch(e) {}
   // Wolf: valet görs direkt i scoreinmatningen för hålet
   var fmtH = casualFormat(r);
@@ -23515,6 +23675,7 @@ function _renderCasualRound() {
   out += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">'+
     '<button class="btn btn-sm" onclick="showCasualScorecard()"><i class="ti ti-table"></i> Scorekort</button>'+
     (edit ? '<button class="btn btn-sm" onclick="openCasualShcpEdit()"><i class="ti ti-adjustments"></i> Ändra SHCP</button>' : '')+
+    (edit ? '<button class="btn btn-sm" onclick="casualCardFixOpen()"><i class="ti ti-list-numbers"></i> Rätta scorekortet</button>' : '')+ // release 670
     (finished && casualCanEdit(r) && !r.sharedToWall && !r.hidden ? '<button class="btn btn-sm btn-primary" onclick="shareCasualRoundToWall()"><i class="ti ti-messages"></i> Dela på '+esc(clubWallName())+'</button>' : '')+
     (finished && casualCanEdit(r) ? '<button class="btn btn-sm" onclick="reopenCasualRound()"><i class="ti ti-lock-open"></i> Öppna för ändring</button>' : '')+
     (isAdmin() ? '<button class="btn btn-sm" onclick="changeCasualRoundDate()" title="Ändra rondens datum"><i class="ti ti-calendar-event"></i> Ändra datum</button>' : '')+
@@ -25307,7 +25468,8 @@ function openLiveScoring(eid, gIdx) {
 
   var course = eventCourse(e);
   if(!course || !course.holePars || !course.holePars.length) {
-    alert('Banan "'+(e.course||'Okänd')+'" saknar scorekortsdata (par per hål) i Bandatabasen. Lägg till det under Inställningar innan livescoring kan startas.');
+    // Release 673: fyll i scorekortet direkt här i stället för att stoppa – startar live scoring när det är sparat
+    cfMissingCardOpen(e, function(){ openLiveScoring(eid, gIdx); });
     return;
   }
 
@@ -25391,8 +25553,10 @@ function subscribeLiveScoring(ref) {
     if(_liveScoring.mode === null) {
       _liveScoring.mode = _liveScoring.data.shcpConfirmed ? 'grid' : 'shcp';
       // Release 649: kontrollera scorekortet innan första slaget (bara om inga slag är inmatade än)
+      // Release 669: visas bara automatiskt om appen ser att något verkar fel – annars når man den via "Stämmer inte?"
       var _d0 = _liveScoring.data, _any = Object.keys(_d0.scores || {}).some(function(k){ return Object.keys((_d0.scores || {})[k] || {}).length; });
-      if(!_d0.courseChecked && !_any && (_d0.holePars || []).length) _liveScoring.mode = 'coursecheck';
+      var _iss = []; try { var _c0 = (courseDb || []).find(function(x){ return x.name.toLowerCase() === String(_d0.courseName || '').toLowerCase(); }); _iss = cfIssues((_d0.holePars || []).slice(), (_d0.holePars || []).map(function(_, i){ return +((_d0.holeHcpIndex || [])[i]) || 0; }), cfLiveSim() ? null : (_c0 && _c0.par)); } catch(x) {}
+      if(!_d0.courseChecked && !_any && (_d0.holePars || []).length && _iss.length) _liveScoring.mode = 'coursecheck';
     }
     // Första gången datan laddas: hoppa till rätt hål (där bollen ligger),
     // inte alltid hål 1. Ändras inte igen av snapshot-uppdateringar efteråt -
@@ -25607,7 +25771,7 @@ function renderLiveGridHTML() {
       '<div style="text-align:center;flex:1">'+
         '<div style="font-weight:800;font-size:26px;line-height:1.1">Hål '+hole+'</div>'+
         '<div style="font-size:16px;color:var(--text-2);font-weight:600;margin-top:2px">Par '+par+' &nbsp;·&nbsp; Index '+idxHcp+'</div>'+
-        '<button type="button" onclick="liveHoleFixOpen()" style="background:none;border:none;padding:2px 6px;margin-top:2px;font-size:12px;color:#B45309;text-decoration:underline;cursor:pointer"><i class="ti ti-alert-circle"></i> Stämmer inte?</button>'+ // release 649
+        '<button type="button" class="btn btn-sm" onclick="liveHoleFixOpen()" style="margin-top:6px;color:#B45309;border-color:#F0B37A;background:#FFF7ED"><i class="ti ti-adjustments"></i> Rätta par/index</button>'+ // release 670
       '</div>'+
       '<button class="btn" style="padding:18px 20px;font-size:20px" onclick="liveGridChangeHole(1)" '+(hole>=totalHoles?'disabled':'')+'><i class="ti ti-chevron-right"></i></button>'+
     '</div>'+
@@ -28892,12 +29056,151 @@ function saveBestRounds() {
   renderOOM();
 }
 
+// Release 672: bandatabasen sparas säkert. Tidigare skrev varje telefon hela listan från sitt eget minne
+// – en telefon med en ofullständig lista (t.ex. från cachen) kunde då radera andra banor. Nu:
+//  • inget sparas innan listan har laddats från servern,
+//  • sparandet sker i en transaktion som läser serverns lista och behåller banor som bara finns där
+//    (om de inte tagits bort med flit på den här telefonen),
+//  • sparandet stoppas om listan skulle krympa mer än det som tagits bort med flit,
+//  • en säkerhetskopia per veckodag (golfapp/courseDbBak0–6) skrivs första gången banorna sparas varje dag.
+var _courseDbFromServer = false, _courseDbServerCount = 0, _courseDbDeleted = {}, _courseDbSaving = null;
+function courseDbMarkDeleted(id) { if(id) _courseDbDeleted[id] = true; }
 function saveCourseDb() {
-  if(!COURSE_DB_REF) return;
-  COURSE_DB_REF.set({ courses: courseDb }).catch(function(err) {
+  if(!COURSE_DB_REF) return Promise.resolve();
+  if(!_courseDbFromServer) { console.warn('saveCourseDb: listan är inte laddad från servern – sparar inte'); try { showPushToast('Banorna sparades inte', 'Ingen kontakt med servern ännu – försök igen när du har täckning.'); } catch(e) {} return Promise.resolve(); }
+  var local = courseDb.slice(), deleted = Object.assign({}, _courseDbDeleted), backup = null;
+  var p = db.runTransaction(function(tx){
+    return tx.get(COURSE_DB_REF).then(function(snap){
+      var srv = (snap.exists && Array.isArray((snap.data() || {}).courses)) ? snap.data().courses : [];
+      var ids = {}, names = {};
+      local.forEach(function(c){ if(c) { ids[c.id] = 1; names[String(c.name || '').toLowerCase()] = 1; } });
+      var keep = srv.filter(function(c){ return c && !ids[c.id] && !deleted[c.id] && !names[String(c.name || '').toLowerCase()]; });
+      var merged = local.concat(keep);
+      var nDel = srv.filter(function(c){ return c && deleted[c.id]; }).length;
+      if(srv.length >= 20 && merged.length < srv.length - nDel - 2) throw new Error('GUARD:' + srv.length + '>' + merged.length);
+      if(keep.length) merged.sort(function(a, b){ return String(a.name).localeCompare(String(b.name), 'sv'); });
+      backup = srv;
+      tx.set(COURSE_DB_REF, { courses: merged });
+      return merged;
+    });
+  }).then(function(merged){
+    _courseDbDeleted = {};
+    if(merged && merged.length !== courseDb.length) courseDb = merged;
+    courseDbDailyBackup(backup);
+  }).catch(function(err) {
     console.error('Kunde inte spara bandatabasen:', err);
-    alert('Kunde inte spara. Försök igen.');
+    if(String(err && err.message || '').indexOf('GUARD:') === 0) {
+      try { db.collection('dataGuardLog').add({ at: Date.now(), what: 'courseDb', blocked: err.message, by: (currentUser && currentUser.username) || '' }); } catch(e) {}
+      alert('Banorna sparades inte: din telefon har en ofullständig banlista och hade annars raderat banor. Starta om appen och försök igen.');
+    } else alert('Kunde inte spara banorna. Försök igen.');
   });
+  _courseDbSaving = p; return p;
+}
+function courseDbDailyBackup(srv) {
+  if(!srv || srv.length < 20) return;
+  var d = new Date(), key = 'courseDbBak' + d.getDay(), today = d.toISOString().slice(0, 10), ref = db.collection('golfapp').doc(key);
+  ref.get().then(function(s){
+    if(s.exists && (s.data() || {}).date === today) return;
+    return ref.set({ date: today, at: Date.now(), n: srv.length, courses: srv });
+  }).catch(function(e){ console.warn('courseDb-backup', e); });
+}
+// Release 672: admin – varna på startsidan om banlistan ser ut att ha nollställts (bara den inbyggda listan finns kvar)
+function cdbLooksReset() {
+  if(!courseDb.length) return true;
+  var bulk = {}; (BULK_GOLF_COURSES || []).forEach(function(c){ bulk[c.name.toLowerCase()] = 1; });
+  var extra = courseDb.filter(function(c){ return !bulk[String(c.name || '').toLowerCase()]; }).length;
+  var cards = courseDb.filter(function(c){ return c.holePars && c.holePars.length; }).length;
+  return extra < 3 && cards < 3;
+}
+var _cdbAlerted = false;
+function cdbAdminAlert() {
+  if(_cdbAlerted || !isAdmin() || !cdbLooksReset()) return;
+  _cdbAlerted = true;
+  setTimeout(function(){ if(confirm('Banlistan ser ut att ha nollställts – bara den inbyggda listan finns kvar och nästan inga scorekort.\n\nVill du öppna Återställ banor nu?')) cdbRestoreOpen(); }, 1500);
+}
+// Release 672: ÅTERSTÄLL BANOR – bygger upp banlistan igen från allt som finns sparat på andra ställen:
+// säkerhetskopior, sällskapsronder, live scoring, tourernas deltävlingar, banbilder, hålkartor,
+// banrecensioner och kön med kompletta scorekort. Visar först vad som hittas – sparar bara efter OK.
+var _cdbR = null;
+function cdbRestoreOpen() {
+  if(!isAdmin()) return;
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-database-import"></i> Återställ banor</h3><p id="cdbr-st" style="font-size:13px;color:var(--text-2)">Letar efter banor i säkerhetskopior, ronder, tourer, bilder och hålkartor…</p>');
+  var found = {}, bak = null;
+  var key = function(n){ return String(n || '').trim().toLowerCase(); };
+  var add = function(name, src, x){
+    name = String(name || '').trim(); if(!name || name.length < 3) return;
+    var k = key(name), f = found[k] || (found[k] = { name: name, src: {}, cards: [], tm: [], ids: {}, at: 0 });
+    f.src[src] = (f.src[src] || 0) + 1;
+    if(x) {
+      if(x.id) f.ids[x.id] = (f.ids[x.id] || 0) + 1;
+      var pars = (x.holePars || []).map(Number), idx = (x.holeHcpIndex || []).map(Number);
+      if(pars.length >= 9 && pars.every(function(p){ return p >= 3 && p <= 6; }) && idx.length === pars.length && idx.every(function(v){ return v >= 1; })) {
+        (x.sim ? f.tm : f.cards).push({ pars: pars, idx: idx, at: +x.at || 0, prov: cfSeqIdx(idx, pars.length) });
+      }
+      if(x.at > f.at) f.at = x.at;
+    }
+  };
+  var tsOf = function(d){ var t = d.updatedAt || d.createdAt || d.at || 0; if(!t && d.date) t = Date.parse(d.date) || 0; return +t || 0; };
+  var jobs = [];
+  for(var i = 0; i < 7; i++) jobs.push(db.collection('golfapp').doc('courseDbBak' + i).get().then(function(s){ var d = s.exists ? s.data() : null; if(d && Array.isArray(d.courses) && (!bak || (d.n || 0) > (bak.n || 0))) bak = d; }).catch(function(){}));
+  jobs.push(CASUAL_COL.get().then(function(q){ q.forEach(function(d){ var x = d.data() || {}; add(x.courseName, 'sällskapsronder', { id: x.courseId, holePars: x.holePars, holeHcpIndex: x.holeHcpIndex, sim: !!x.sim, at: tsOf(x) }); }); }).catch(function(e){ console.warn('restore casual', e); }));
+  jobs.push(LIVE_SCORING_COL.get().then(function(q){ q.forEach(function(d){ var x = d.data() || {}; var sim = false; try { sim = !!(x.eventId && isSimEventId(x.eventId)); } catch(e) {} add(x.courseName, 'live scoring', { holePars: x.holePars, holeHcpIndex: x.holeHcpIndex, sim: sim, at: tsOf(x) }); }); }).catch(function(e){ console.warn('restore live', e); }));
+  jobs.push(YM_COL.get().then(function(q){ q.forEach(function(d){ var x = d.data() || {}; add(x.course, 'hålkartor'); }); }).catch(function(e){ console.warn('restore holemaps', e); }));
+  jobs.push(db.collection('courseReviews').get().then(function(q){ q.forEach(function(d){ var x = d.data() || {}; add(x.courseName, 'recensioner', { id: x.courseId }); }); }).catch(function(){}));
+  Promise.all(jobs).then(function(){
+    (S.tours || []).forEach(function(t){ (t.events || []).forEach(function(e){ add(e.course, 'tourer'); }); });
+    Object.keys(courseBank || {}).forEach(function(k){ var b = courseBank[k] || {}; if(b.displayName) add(b.displayName, 'banbilder'); });
+    (BULK_PENDING_COURSES || []).forEach(function(c){ add(c.name, 'kön med scorekort', { holePars: c.holePars, holeHcpIndex: c.holeHcpIndex || c.hcpIndex, at: 1 }); });
+    _cdbR = { found: found, bak: bak };
+    cdbRestoreRender();
+  });
+}
+function cdbRestorePlan() {
+  var R = _cdbR, plan = { add: [], fill: [], fromBak: 0 }, have = {};
+  courseDb.forEach(function(c){ have[String(c.name || '').toLowerCase()] = c; });
+  var best = function(list){ var l = list.filter(function(c){ return !c.prov; }); if(!l.length) l = list; return l.sort(function(a, b){ return b.at - a.at; })[0] || null; };
+  if(R.bak) R.bak.courses.forEach(function(c){ var k = String(c.name || '').toLowerCase(); if(!have[k]) { plan.add.push({ course: c, why: 'säkerhetskopia ' + R.bak.date }); plan.fromBak++; have[k] = c; } else if(!(have[k].holePars || []).length && (c.holePars || []).length) plan.fill.push({ course: have[k], from: c, why: 'säkerhetskopia' }); });
+  Object.keys(R.found).forEach(function(k){
+    var f = R.found[k], card = best(f.cards), tm = best(f.tm), ex = have[k];
+    if(!ex) {
+      var b = (BULK_PENDING_COURSES || []).find(function(c){ return c.name.toLowerCase() === k; }) || {};
+      var bulk = (BULK_GOLF_COURSES || []).find(function(c){ return c.name.toLowerCase() === k; });
+      var ids = Object.keys(f.ids).sort(function(a, b){ return f.ids[b] - f.ids[a]; });
+      var c = { id: ids[0] || uid(), name: f.name, par: (card || tm) ? (card || tm).pars.reduce(function(a, b){ return a + b; }, 0) : (b.par || 72), holes: (card || tm) ? (card || tm).pars.length : (b.holes || 18) };
+      if(card || tm) { c.holePars = (card || tm).pars; c.holeHcpIndex = (card || tm).idx; }
+      if(card && tm && JSON.stringify(card) !== JSON.stringify(tm)) c.tm = { holePars: tm.pars, holeHcpIndex: tm.idx, at: Date.now(), by: 'återställd' };
+      if(b.lat != null) { c.lat = b.lat; c.lng = b.lng; } else if(bulk) { c.lat = bulk.lat; c.lng = bulk.lng; }
+      if(b.land || bulk) c.land = b.land || 'Sverige';
+      if(b.district) c.district = b.district;
+      c.restored = { at: Date.now(), from: Object.keys(f.src) };
+      plan.add.push({ course: c, why: Object.keys(f.src).join(', ') });
+    } else if(!(ex.holePars || []).length && (card || tm)) {
+      plan.fill.push({ course: ex, from: { holePars: (card || tm).pars, holeHcpIndex: (card || tm).idx, tm: card && tm ? { holePars: tm.pars, holeHcpIndex: tm.idx } : null }, why: Object.keys(f.src).join(', ') });
+    }
+  });
+  return plan;
+}
+function cdbRestoreRender() {
+  var plan = cdbRestorePlan(), R = _cdbR;
+  var noCoord = plan.add.filter(function(a){ return a.course.lat == null; }).length;
+  var li = function(a){ var c = a.course; return '<div style="padding:5px 0;border-bottom:1px solid var(--border);font-size:12px"><b>' + esc(c.name) + '</b> <span style="color:var(--text-3)">· ' + ((c.holePars || []).length ? 'scorekort par ' + c.holePars.reduce(function(x, y){ return x + y; }, 0) + (c.tm ? ' + Trackman' : '') : 'utan scorekort') + ' · ' + esc(a.why) + '</span></div>'; };
+  var h = '<h3 style="margin:0 0 6px"><i class="ti ti-database-import"></i> Återställ banor</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px">Nu finns ' + courseDb.length + ' banor. ' + (R.bak ? 'Säkerhetskopia från ' + esc(R.bak.date) + ' med ' + R.bak.n + ' banor hittades.' : 'Ingen säkerhetskopia fanns (de börjar skrivas från och med nu).') + '</p>' +
+    '<div style="font-size:13px;margin-bottom:6px"><b>' + plan.add.length + '</b> banor läggs tillbaka · <b>' + plan.fill.length + '</b> befintliga får tillbaka sitt scorekort</div>' +
+    (noCoord ? '<div style="font-size:12px;color:#8A3A00;background:#FFF1E0;border:1px solid #F0B37A;padding:6px 8px;border-radius:8px;margin-bottom:6px">' + noCoord + ' av banorna saknar koordinater – kör Verktyg → Geokoda saknade efteråt. Land, bilder och hålkartor ligger kvar separat.</div>' : '') +
+    '<div style="max-height:46vh;overflow:auto;border-top:1px solid var(--border)">' + plan.add.map(li).join('') + plan.fill.map(function(a){ return li({ course: { name: a.course.name, holePars: a.from.holePars, tm: a.from.tm }, why: 'fyller i scorekort · ' + a.why }); }).join('') + (plan.add.length + plan.fill.length ? '' : '<p class="empty">Inget mer att återställa.</p>') + '</div>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px"><button class="btn" onclick="_cdbR=null;closeModal()">Stäng</button>' +
+    (plan.add.length + plan.fill.length ? '<button class="btn btn-primary" onclick="cdbRestoreApply()"><i class="ti ti-check"></i> Återställ ' + (plan.add.length + plan.fill.length) + '</button>' : '') + '</div>';
+  showModal(h);
+}
+function cdbRestoreApply() {
+  if(!_cdbR || !isAdmin()) return;
+  var plan = cdbRestorePlan();
+  plan.add.forEach(function(a){ courseDb.push(a.course); });
+  plan.fill.forEach(function(a){ var c = a.course; c.holePars = a.from.holePars.slice(); c.holeHcpIndex = a.from.holeHcpIndex.slice(); c.par = c.holePars.reduce(function(x, y){ return x + y; }, 0); c.holes = c.holePars.length; if(a.from.tm && !c.tm) c.tm = { holePars: a.from.tm.holePars, holeHcpIndex: a.from.tm.holeHcpIndex, at: Date.now(), by: 'återställd' }; });
+  courseDb.sort(function(a, b){ return String(a.name).localeCompare(String(b.name), 'sv'); });
+  var n = plan.add.length, m = plan.fill.length; _cdbR = null; closeModal();
+  saveCourseDb().then(function(){ alert(n + ' banor återställda och ' + m + ' scorekort ifyllda.'); try { renderCourseDbSection(); } catch(e) {} });
 }
 
 
@@ -29735,7 +30038,7 @@ function deleteCourse(id) {
 }
 function doDeleteCourse(id) {
   if(!isAdmin()) return;
-  courseDb = courseDb.filter(function(x){ return x.id!==id; });
+  courseDbMarkDeleted(id); courseDb = courseDb.filter(function(x){ return x.id!==id; }); // release 672
   _courseUsage = null;
   saveCourseDb();
   closeModal();
@@ -31736,6 +32039,7 @@ function renderCourseDbSection(targetId) {
     (courseDb.length-withCoords ? tool('geocodeMissingCourses()', 'ti-map-pin-search', 'Geokoda saknade', (courseDb.length-withCoords)+' banor saknar koordinater') : '')+
     tool('openCourseDistanceTool()', 'ti-ruler-2', 'Avstånd mellan banor', '')+
     (pendingCount ? tool('importPendingCourses()', 'ti-golf', 'Importera väntande banor', pendingCount+' st i kön') : '')+
+    tool('cdbRestoreOpen()', 'ti-database-import', 'Återställ banor', 'Bygger upp listan igen från säkerhetskopior, ronder, tourer, bilder och hålkartor')+ // release 672
     tool('importBulkCourseData()', 'ti-map-plus', 'Importera bandata', BULK_GOLF_COURSES.length+' banor i den inbyggda listan')+
     tool('importCoursesFromTours()', 'ti-download', 'Importera från tourer', 'Banor som spelats men saknas här')+
     tool('ymPrepOpen()', 'ti-map-2', 'Hålkartor för tourernas banor', 'Ritar upp banorna i förväg och visar vilka som saknar bunkrar')+
@@ -32277,6 +32581,56 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '13 december 2026 (673)',
+    items: [
+      { type: 'new', text: 'Saknar banan scorekort, eller finns den inte alls i banlistan, kan man nu fylla i par och index direkt när man startar live scoring eller registrerar för hela bollen. Formuläret förifylls från en tidigare live scoring på samma bana om det finns en. Banan sparas eller skapas, och sedan startar live scoringen. Tidigare stoppade appen med ett felmeddelande.' },
+      { type: 'fixed', text: 'En spelare som rättade ett hål sparade hela banlistan rakt från sin telefon. Nu går det också via den säkra sparningen.' }
+    ]
+  },
+  {
+    date: '13 december 2026 (672)',
+    items: [
+      { type: 'fixed', text: 'Bandatabasen kunde skrivas över av en telefon med dålig täckning. Om appen startade utan kontakt med servern blev banlistan tom, och den inbyggda importen sparade då bara sina 103 svenska banor över hela listan (det som hände under tävlingen 13/12). Nu används aldrig en tom lista från cachen, inget sparas förrän servern har svarat, och den automatiska importen körs bara för admin.' },
+      { type: 'improved', text: 'Banorna sparas säkert: sparandet läser först serverns lista och behåller banor som bara finns där. Om listan skulle krympa mer än det som tagits bort med flit stoppas sparandet och loggas i dataGuardLog.' },
+      { type: 'new', text: 'Säkerhetskopia av bandatabasen varje dag (en per veckodag, golfapp/courseDbBak0–6).' },
+      { type: 'new', text: 'Admin: Verktyg → Återställ banor bygger upp banlistan igen från säkerhetskopior, sällskapsronder, live scoring (scorekort och Trackman-versioner), tourernas deltävlingar, banbilder, hålkartor och recensioner. Du ser först vad som hittas och sparar sedan. Admin får också en fråga på startsidan om listan ser nollställd ut.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (671)',
+    items: [
+      { type: 'improved', text: 'Provisoriska scorekort flaggas tidigt: när en banas index går 1, 2, 3 … i följd på hål 1–18 räknas scorekortet som provisoriskt inmatat.' },
+      { type: 'new', text: 'Startsidan: kortet för din nästa rond varnar för provisoriskt scorekort redan innan ni går ut eller startar simulatorn, med knappen Rätta. För simulatortävlingar gäller det banans Trackman-version.' },
+      { type: 'new', text: 'Sällskapsronder: banlistan märker banor med provisoriskt scorekort, och när ronden öppnas kommer rättningen upp direkt innan första slaget.' },
+      { type: 'improved', text: 'Live scoring och banprofilen använder samma regel, så kontrollen kommer upp automatiskt vid rondstart för sådana banor.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (670)',
+    items: [
+      { type: 'improved', text: 'Live scoring: tydlig knapp "Rätta par/index" under hålnumret i stället för de små länkarna. Där rättar du hålet – eller väljer Hela scorekortet.' },
+      { type: 'new', text: 'Sällskapsronder: rätta scorekortet mitt i ronden. Tryck "Rätta" i hålets rubrik eller "Rätta scorekortet" längst ner. Slagen ligger kvar och poängen räknas om, och rättningen sparas på banan (Trackman-version för simulatorronder).' }
+    ]
+  },
+  {
+    date: '12 december 2026 (669)',
+    items: [
+      { type: 'improved', text: 'Live scoring: kontrollen "Stämmer scorekortet?" visas inte längre vid varje rondstart – bara om appen ser att något verkar fel (t.ex. fel summa par, index som saknas eller dubbletter, eller ett utfyllt scorekort). Annars når man den när man vill via "Hela scorekortet" bredvid "Stämmer inte?" på varje hål.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (668)',
+    items: [
+      { type: 'improved', text: 'Redigera tour: varje deltävling har ett eget kort där allt får plats på skärmen – namn, bana, ordinarie datum, spelform, spelperiod, hur bollar sätts (spelarna själva eller admin), Major och egen banbild. Deltävlingarna kan flyttas upp och ner, och nya läggs automatiskt före finalen.' }
+    ]
+  },
+  {
+    date: '12 december 2026 (667)',
+    items: [
+      { type: 'fixed', text: 'Öppnar man index.html lokalt i webbläsaren hämtas logotyper och bilder från appens adress på nätet, så att inloggningssidan och övriga vyer ser ut som den riktiga appen.' }
+    ]
+  },
   {
     date: '12 december 2026 (666)',
     items: [
