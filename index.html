@@ -16058,8 +16058,8 @@ function renderBulkScoreForm(eid, gIdx, course, liveData) {
 
   _bulkScoreCtx = { eid: eid, gIdx: gIdx, sim: isSimTour(t), isStab: isStab, holePars: course.holePars, holeHcpIndex: course.holeHcpIndex||[], totalHoles: totalHoles, playerPis: g.playerPis, liveScorePuttsByPi: (liveData && liveData.putts) || {} };
 
-  var shcpRow = '<tr><th style="padding:6px;text-align:left;position:sticky;left:0;background:var(--surface)">SHCP</th>'+players.map(function(pl){
-    return '<th style="padding:4px"><input type="number" step="1" class="bulk-shcp-inp" data-pi="'+pl.pi+'" value="'+pl.shcp+'" style="width:52px;margin:0;padding:5px;text-align:center;font-size:12px" oninput="recalcBulkScore()"></th>';
+  var shcpRow = '<tr><th colspan="2" style="padding:6px;text-align:left;position:sticky;left:0;background:var(--surface)">SHCP</th>'+players.map(function(pl){ // release 677: colspan – rutan står under rätt spelare
+    return '<th style="padding:4px;text-align:center"><input type="number" step="1" class="bulk-shcp-inp" data-pi="'+pl.pi+'" value="'+pl.shcp+'" style="width:52px;margin:0;padding:5px;text-align:center;font-size:12px" oninput="recalcBulkScore()"></th>';
   }).join('')+'</tr>';
 
   var headerRow = '<tr style="color:var(--text-3);text-transform:uppercase;font-size:10px">'+
@@ -16085,7 +16085,7 @@ function renderBulkScoreForm(eid, gIdx, course, liveData) {
 
   var h = '<h3><i class="ti ti-users"></i> Registrera resultat – hela bollen</h3>';
   h += '<p style="font-size:12px;color:var(--text-2);margin-bottom:10px">'+esc(e.name)+(liveData?' · förifyllt från livescoring':'')+'</p>';
-  h += '<div style="overflow-x:auto;max-height:420px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;margin-bottom:10px"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead style="position:sticky;top:0;background:var(--surface);z-index:1">'+shcpRow+headerRow+'</thead><tbody>'+bodyRows+totalRow+'</tbody></table></div>';
+  h += '<div style="overflow-x:auto;max-height:420px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;margin-bottom:10px"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead style="position:sticky;top:0;background:var(--surface);z-index:1">'+headerRow+shcpRow+'</thead><tbody>'+bodyRows+totalRow+'</tbody></table></div>';
 
   h += isMember
     ? '<p style="font-size:12px;color:var(--text-2);margin-bottom:10px"><i class="ti ti-info-circle"></i> Eftersom du är med i bollen räknas övriga spelares resultat som markör-godkända direkt (du agerar markör för dem). Ditt eget resultat i samma inmatning måste ändå godkännas av admin.</p>'
@@ -31962,20 +31962,29 @@ async function geocodeOneCourse(course) {
   // Release 553: flera försök – banor som skapats vid sällskapsrond får land "Sverige" även när de
   // ligger utomlands (t.ex. Campoamor i Spanien), så prova också utan land och med "golf".
   var nm = String(course.name || '').trim(), dist = course.district ? course.district.replace(' Golfdistrikt', '') : '';
-  var qs = [geocodeQueryFor(course)];
+  // Release 676: banor utan land (t.ex. återställda utlandsbanor) söks först utan "Sverige"
+  var qs = course.land ? [geocodeQueryFor(course)] : [];
   if(dist) qs.push(nm + ', ' + dist);
   qs.push(/golf/i.test(nm) ? nm : nm + ' golf');
   qs.push(nm);
   // Release 654: "Landeryds GK Classic" / "Bro Hof Slott GC - Castle Course" – prova även bara klubbens namn
   var club = nm.replace(/\s+[-–—:]\s+.*$/, '').replace(/^(.*?\b(GK|GC|Golfklubb|Golf Club|G&CC|Golf & Country Club))\b.*$/i, '$1').trim();
   if(club && club !== nm) { qs.push(club); if(!/golf/i.test(club)) qs.push(club + ' golf'); }
+  if(!course.land) qs.push(geocodeQueryFor(course));
   qs = qs.filter(function(q, i){ return q && qs.indexOf(q) === i; });
   for(var i = 0; i < qs.length; i++) {
     try {
       if(i) await new Promise(function(r){ setTimeout(r, 1100); }); // Nominatim: max 1 förfrågan/sekund
-      var res = await fetch('https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(qs[i]) + '&format=json&limit=1', { headers: { 'Accept-Language': 'sv' } });
+      var res = await fetch('https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(qs[i]) + '&format=json&limit=1&addressdetails=1', { headers: { 'Accept-Language': 'sv' } });
       var data = await res.json();
-      if(data && data.length) return { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) };
+      if(data && data.length) {
+        // Release 676: landet följer med – sätts på banor som saknar land (avgör Sverige- eller Världen-boken)
+        var ad = data[0].address || {}, land = ad.country || '';
+        if(ad.country_code === 'gb' && /^(Skottland|England|Wales|Nordirland)$/i.test(ad.state || '')) land = ad.state;
+        var r = { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon), land: land || null };
+        if(land && !course.land) course.land = land;
+        return r;
+      }
     } catch(err) { console.error('Geokodning misslyckades för', qs[i], err); }
   }
   return null;
@@ -32588,6 +32597,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '13 december 2026 (677)',
+    items: [
+      { type: 'fixed', text: 'Registrera för hela bollen: SHCP-rutorna stod en kolumn för långt till vänster (den första spelarens SHCP hamnade ovanför Par). Nu står varje SHCP direkt under spelarens namn.' }
+    ]
+  },
+  {
+    date: '13 december 2026 (676)',
+    items: [
+      { type: 'fixed', text: 'Återställda utlandsbanor hamnade i Sverige-boken, eftersom de saknade land och koordinater. Geokodningen tar nu också reda på landet och sätter det på banor som saknar land. Banor utan land söks först utan "Sverige". Kör Bandata → Verktyg → Geokoda saknade, så flyttar de till Världen-boken.' }
+    ]
+  },
   {
     date: '13 december 2026 (675)',
     items: [
