@@ -2930,6 +2930,25 @@ function healFromBackup(quiet) {
   return restored;
 }
 
+// Release 678: dagliga säkerhetskopior (en per veckodag) av hela databasen och bandatabasen – skrivs av admin
+// första gången appen laddas från servern varje dag, så det alltid finns en kopia högst ett dygn gammal.
+var _srvCounts = null;
+function stateDailyBackup() {
+  try {
+    if (!isAdmin() || !firebaseReady || _bootCache || !_srvCounts) return;
+    var d = new Date(), today = d.toISOString().slice(0, 10), ref = db.collection('golfapp').doc('stateDaily' + d.getDay());
+    DOC_REF.get({ source: 'server' }).then(function(snap){
+      if (!snap.exists || !(snap.data() || {}).data) return;
+      return ref.get().then(function(b){
+        if (b.exists && (b.data() || {}).date === today) return;
+        var raw = snap.data().data;
+        if (raw.length > 1000000) return;
+        return ref.set({ date: today, at: Date.now(), by: (currentUser && currentUser.username) || null, data: raw });
+      });
+    }).catch(function(e){ console.warn('stateDaily', e); });
+    if (_courseDbFromServer && courseDb.length >= 20) courseDbDailyBackup(courseDb.slice());
+  } catch(e) { console.warn('stateDailyBackup', e); }
+}
 function writeStateBackup() {
   if(!_stateBackupLoaded) return;
   if(!S.clubhouses || !S.clubhouses.length) return; // skriv aldrig en tom lista över kopian
@@ -3035,6 +3054,13 @@ function save() {
     // lastActor: vem som sparade - pushservern skickar aldrig notiser till den som själv gjorde ändringen
     function doWrite() {
       payload = JSON.stringify(S);
+      // Release 678: spärr – sparas aldrig om antalet användare eller tourer plötsligt rasat jämfört med serverns senaste version
+      if (_srvCounts && ((_srvCounts.users >= 5 && (S.users || []).length < _srvCounts.users - 2) || (_srvCounts.tours >= 2 && (S.tours || []).length < _srvCounts.tours - 1))) {
+        _savePending = false;
+        try { db.collection('dataGuardLog').add({ at: Date.now(), what: 'state', blocked: 'users ' + (S.users || []).length + '/' + _srvCounts.users + ', tours ' + (S.tours || []).length + '/' + _srvCounts.tours, by: (currentUser && currentUser.username) || null, appVer: currentReleaseNo() }); } catch(x) {}
+        alert('Ändringen sparades inte: din telefon har en ofullständig kopia av databasen (för få spelare eller tourer) och hade annars skrivit över den. Stäng appen helt och öppna den igen med täckning.');
+        return;
+      }
       DOC_REF.set({ data: payload, lastActor: ((currentUser && currentUser.username) || null), savedAt: Date.now(), appVer: currentReleaseNo() }).then(function(){
         _savePending = false; hideSaveRetryBanner();
         writeStateBackup();
@@ -3112,6 +3138,11 @@ function initFirebaseSync(onFirstLoad) {
   try { roomBlobLoadAll(); } catch(e) {}
   bootFromCache(onFirstLoad);
   DOC_REF.onSnapshot(function(doc) {
+    // Release 678: en ögonblicksbild från cachen UTAN dokument (t.ex. ingen täckning på en ny telefon) får
+    // aldrig tömma tourer/spelare – annars skapades ett nytt admin-konto som sparades över hela databasen
+    var _fc = !!(doc.metadata && doc.metadata.fromCache);
+    if (_fc && !(doc.exists && doc.data() && doc.data().data)) return;
+    if (!_fc && doc.exists && doc.data() && doc.data().data) { try { var _inc0 = JSON.parse(doc.data().data); _srvCounts = { users: (_inc0.users || []).length, tours: (_inc0.tours || []).length, at: Date.now() }; } catch(x) {} }
     if (doc.exists && doc.data().data) {
       if(!(doc.metadata && doc.metadata.fromCache)) bootCacheStore(doc.data().data);
       var incoming = JSON.parse(doc.data().data);
@@ -3139,10 +3170,11 @@ function initFirebaseSync(onFirstLoad) {
       try { renderHomeChampGreeting(); renderBnavMain(); applyTheme(); applyClubFilters(); renderClubSwitcher(); renderHomePendingUsers(); } catch(e) {}
       try { roomImgRefreshViews(); } catch(e) {}
       if (_saveAfterReady) { _saveAfterReady = false; save(); }
+      setTimeout(stateDailyBackup, 6000); // release 678
       setTimeout(fixStorageCacheHeadersOnce, 8000);
     } else if (!firebaseReady) {
       firebaseReady = true;
-      if (!S.users.length) {
+      if (!S.users.length && !(doc.metadata && doc.metadata.fromCache) && !doc.exists) { // release 678: bara när servern bekräftar att databasen är tom
         // First-ever run: seed a default admin account.
         S.users.push({ username: 'admin', passHash: simpleHash('admin123'), role: 'admin', tourAccess: [] });
         save();
@@ -3153,6 +3185,7 @@ function initFirebaseSync(onFirstLoad) {
       onFirstLoad();
       try { afterStateSnapshot(); } catch(e) { console.error('dataskydd', e); }
       if (_saveAfterReady) { _saveAfterReady = false; save(); }
+      setTimeout(stateDailyBackup, 6000); // release 678
       setTimeout(preloadPlayerAvatars, 300);          // release 429
       setTimeout(fixStorageCacheHeadersOnce, 8000);   // release 429 (bara admin, en gång)
     } else {
@@ -5612,7 +5645,7 @@ async function ymGuide(course, hole) {
   showModal('<h3><i class="ti ti-map-2"></i> Banguide</h3><div style="font-weight:700;margin-bottom:8px">' + esc(course) + '</div><div id="ymg-st" style="font-size:14px;color:var(--text-2)"></div><div id="ymg-btn" class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" onclick="closeModal()">Stäng</button></div>', false, true);
   var msg = function(html){ var el = document.getElementById('ymg-st'); if(el) el.innerHTML = html; };
   var btns = function(html){ var el = document.getElementById('ymg-btn'); if(el) el.innerHTML = html + '<button class="btn" onclick="closeModal()">Stäng</button>'; };
-  var save = function(){ try { if(isAdmin()) saveCourseDb(); else COURSE_DB_REF.set({ courses: courseDb }).catch(function(e){ console.warn('courseDb (spelare)', e); }); } catch(e) {} };
+  var save = function(){ try { saveCourseDb(); } catch(e) {} }; // release 678: alltid säker sparning
   _ymgBusy = true;
   try {
     var cdb = ymCourse(course), changed = false;
@@ -32597,6 +32630,15 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '13 december 2026 (678)',
+    items: [
+      { type: 'fixed', text: 'Huvuddatabasen (tourer, spelare, användare) hade samma svaghet som bandatabasen. En telefon som startade appen utan täckning och utan sparad kopia kunde tömma listan och skapa ett nytt admin-konto, som sedan sparades över allt. En tom ögonblicksbild från cachen ignoreras nu, och admin-kontot skapas bara om servern bekräftar att databasen är tom.' },
+      { type: 'new', text: 'Spärr vid sparning: om telefonens kopia plötsligt har betydligt färre användare eller tourer än serverns senaste version sparas den inte. Försöket loggas i dataGuardLog.' },
+      { type: 'new', text: 'Dagliga säkerhetskopior: admin skriver en kopia av hela databasen (golfapp/stateDaily0–6) och av bandatabasen (golfapp/courseDbBak0–6) första gången appen öppnas varje dag. Det ger sju dagars historik.' },
+      { type: 'fixed', text: 'Det sista stället där en spelare sparade hela banlistan rakt från telefonen (när Banguiden hämtar koordinater) går nu också via den säkra sparningen.' }
+    ]
+  },
   {
     date: '13 december 2026 (677)',
     items: [
