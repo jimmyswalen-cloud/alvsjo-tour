@@ -29165,6 +29165,118 @@ function cdbAdminAlert() {
   _cdbAlerted = true;
   setTimeout(function(){ if(confirm('Banlistan ser ut att ha nollställts – bara den inbyggda listan finns kvar och nästan inga scorekort.\n\nVill du öppna Återställ banor nu?')) cdbRestoreOpen(); }, 1500);
 }
+// Release 683: SÄKERHETSKOPIOR AV BANORNA – manuellt. Spara nu (golfapp/courseDbManual0–4, rullande) + ladda ner som fil,
+// lista alla kopior (manuella + dagliga courseDbBak0–6 + fil) och återställ: "Lägg tillbaka saknade" (säkert, inget
+// tas bort) eller "Ersätt helt" (listan blir exakt som kopian – kräver att man skriver ERSÄTT).
+var _cdbB = null;
+function cdbBackupOpen() {
+  if(!isAdmin()) return;
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-shield-check"></i> Säkerhetskopior av banorna</h3><p style="font-size:13px;color:var(--text-2)">Hämtar kopior…</p>', true, true);
+  var ids = []; for(var i = 0; i < 5; i++) ids.push('courseDbManual' + i); for(var j = 0; j < 7; j++) ids.push('courseDbBak' + j);
+  Promise.all(ids.map(function(id){ return db.collection('golfapp').doc(id).get().then(function(s){ var d = s.exists ? s.data() : null; return d && Array.isArray(d.courses) ? { id: id, at: d.at || 0, date: d.date || '', n: d.courses.length, by: d.by || '', note: d.note || '', manual: id.indexOf('Manual') > 0, courses: d.courses } : null; }).catch(function(){ return null; }); })).then(function(list){
+    _cdbB = { list: list.filter(Boolean).sort(function(a, b){ return b.at - a.at; }) };
+    cdbBackupRender();
+  });
+}
+function cdbBackupRender(msg) {
+  var B = _cdbB; if(!B) return;
+  var fmt = function(t){ try { return new Date(t).toLocaleString('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }); } catch(e) { return String(t); } };
+  var withCard = function(cs){ return cs.filter(function(c){ return (c.holePars || []).length; }).length; };
+  var h = '<h3 style="margin:0 0 6px"><i class="ti ti-shield-check"></i> Säkerhetskopior av banorna</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 10px">Nu finns <b>' + courseDb.length + '</b> banor (' + withCard(courseDb) + ' med scorekort). Dagliga kopior skrivs automatiskt. Här kan du också spara en egen kopia när du vill.</p>' +
+    (msg ? '<div style="font-size:13px;color:var(--green-dark);background:var(--green-light);padding:8px 10px;border-radius:8px;margin-bottom:10px"><i class="ti ti-check"></i> ' + msg + '</div>' : '') +
+    '<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">' +
+      '<button class="btn btn-primary" onclick="cdbBackupSave()"><i class="ti ti-cloud-upload"></i> Spara kopia nu</button>' +
+      '<button class="btn" onclick="cdbBackupDownload()"><i class="ti ti-download"></i> Ladda ner som fil</button>' +
+      '<button class="btn" onclick="document.getElementById(\'cdbb-file\').click()"><i class="ti ti-file-upload"></i> Återställ från fil</button>' +
+      '<input type="file" id="cdbb-file" accept=".json,application/json" style="display:none" onchange="cdbBackupFromFile(this.files[0]);this.value=\'\'"></div>' +
+    '<div style="font-size:11px;font-weight:700;color:var(--text-3);letter-spacing:.06em;margin-bottom:4px">SPARADE KOPIOR</div>' +
+    '<div style="max-height:44vh;overflow:auto;border-top:1px solid var(--border)">' +
+    (B.list.length ? B.list.map(function(b, i){
+      return '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)">' +
+        '<div style="min-width:0"><div style="font-size:13px;font-weight:700">' + (b.manual ? '<i class="ti ti-user" style="color:var(--green-dark)"></i> ' : '<i class="ti ti-calendar" style="color:var(--text-3)"></i> ') + esc(fmt(b.at)) + '</div>' +
+        '<div style="font-size:11px;color:var(--text-3)">' + b.n + ' banor · ' + withCard(b.courses) + ' med scorekort' + (b.manual ? ' · manuell' + (b.by ? ' av ' + esc(b.by) : '') : ' · daglig') + (b.note ? ' · ' + esc(b.note) : '') + '</div></div>' +
+        '<button class="btn btn-sm" onclick="cdbBackupPreview(' + i + ')"><i class="ti ti-restore"></i> Återställ…</button></div>';
+    }).join('') : '<p class="empty">Inga kopior ännu – tryck Spara kopia nu.</p>') + '</div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="_cdbB=null;closeModal()">Stäng</button></div>';
+  showModal(h, true, true);
+}
+function cdbBackupSave() {
+  if(!isAdmin() || !_courseDbFromServer) { alert('Banlistan är inte laddad från servern ännu – försök igen om en stund.'); return; }
+  var note = prompt('Kort anteckning till kopian (frivilligt), t.ex. "efter återställningen":', '') || '';
+  var slots = []; for(var i = 0; i < 5; i++) slots.push('courseDbManual' + i);
+  // Skriv över den äldsta av de fem manuella platserna
+  var have = {}; (_cdbB ? _cdbB.list : []).forEach(function(b){ if(b.manual) have[b.id] = b.at; });
+  var slot = slots.filter(function(s){ return !have[s]; })[0] || slots.sort(function(a, b){ return have[a] - have[b]; })[0];
+  var data = { at: Date.now(), date: new Date().toISOString().slice(0, 10), by: (currentUser && (currentUser.name || currentUser.username)) || '', note: String(note).slice(0, 80), n: courseDb.length, courses: JSON.parse(JSON.stringify(courseDb)), manual: true };
+  db.collection('golfapp').doc(slot).set(data).then(function(){
+    var b = { id: slot, at: data.at, date: data.date, n: data.n, by: data.by, note: data.note, manual: true, courses: data.courses };
+    _cdbB.list = _cdbB.list.filter(function(x){ return x.id !== slot; }).concat([b]).sort(function(a, c){ return c.at - a.at; });
+    cdbBackupRender('Kopia sparad: ' + data.n + ' banor. Ladda gärna ner den som fil också.');
+  }).catch(function(e){ alert('Kunde inte spara kopian: ' + (e && e.message || e)); });
+}
+function cdbBackupDownload() {
+  try {
+    var data = { app: 'ClubhouseTour', kind: 'courseDb', at: Date.now(), n: courseDb.length, courses: courseDb };
+    var blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = 'banor-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  } catch(e) { alert('Kunde inte skapa filen: ' + (e && e.message || e)); }
+}
+function cdbBackupFromFile(file) {
+  if(!file) return;
+  var r = new FileReader();
+  r.onload = function(){
+    try {
+      var d = JSON.parse(r.result), cs = Array.isArray(d) ? d : d.courses;
+      if(!Array.isArray(cs) || !cs.length || !cs.every(function(c){ return c && c.name; })) throw new Error('Filen innehåller ingen banlista.');
+      _cdbB.list.unshift({ id: 'file', at: d.at || Date.now(), n: cs.length, manual: true, note: 'från fil ' + file.name, courses: cs });
+      cdbBackupPreview(0);
+    } catch(e) { alert('Kunde inte läsa filen: ' + (e && e.message || e)); }
+  };
+  r.readAsText(file);
+}
+function cdbBackupPlan(b) {
+  var cur = {}, curId = {}; courseDb.forEach(function(c){ cur[String(c.name || '').toLowerCase()] = c; curId[c.id] = c; });
+  var bk = {}; b.courses.forEach(function(c){ bk[String(c.name || '').toLowerCase()] = c; });
+  var add = b.courses.filter(function(c){ return !cur[String(c.name || '').toLowerCase()] && !curId[c.id]; });
+  var fill = b.courses.filter(function(c){ var x = cur[String(c.name || '').toLowerCase()]; return x && !(x.holePars || []).length && (c.holePars || []).length; });
+  var gone = courseDb.filter(function(c){ return !bk[String(c.name || '').toLowerCase()]; });
+  return { add: add, fill: fill, gone: gone };
+}
+function cdbBackupPreview(i) {
+  var b = _cdbB && _cdbB.list[i]; if(!b) return;
+  var p = cdbBackupPlan(b);
+  var names = function(a){ return a.slice(0, 40).map(function(c){ return esc(c.name); }).join(', ') + (a.length > 40 ? ' … (+' + (a.length - 40) + ')' : ''); };
+  var h = '<h3 style="margin:0 0 6px"><i class="ti ti-restore"></i> Återställ från kopia</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 10px">Kopian har ' + b.n + ' banor. Nu finns ' + courseDb.length + '.</p>' +
+    '<div style="font-size:13px;background:var(--surface2);border-radius:8px;padding:10px;margin-bottom:10px">' +
+      '<div><b>' + p.add.length + '</b> banor finns i kopian men saknas nu' + (p.add.length ? ': <span style="color:var(--text-2)">' + names(p.add) + '</span>' : '') + '</div>' +
+      '<div style="margin-top:6px"><b>' + p.fill.length + '</b> banor saknar scorekort nu men har det i kopian</div>' +
+      '<div style="margin-top:6px"><b>' + p.gone.length + '</b> banor finns nu men inte i kopian' + (p.gone.length ? ': <span style="color:var(--text-2)">' + names(p.gone) + '</span>' : '') + '</div></div>' +
+    '<div style="font-size:12px;color:var(--text-2);margin-bottom:10px"><b>Lägg tillbaka saknade</b> är säkert: banor och scorekort som saknas läggs till och inget tas bort. <b>Ersätt helt</b> gör listan exakt som kopian, och banor som tillkommit efteråt försvinner.</div>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><button class="btn" onclick="cdbBackupRender()">Tillbaka</button>' +
+      '<span class="row" style="gap:8px"><button class="btn btn-danger" onclick="cdbBackupApply(' + i + ',\'replace\')">Ersätt helt</button>' +
+      '<button class="btn btn-primary"' + (p.add.length + p.fill.length ? '' : ' disabled') + ' onclick="cdbBackupApply(' + i + ',\'merge\')"><i class="ti ti-check"></i> Lägg tillbaka saknade</button></span></div>';
+  showModal(h, true, true);
+}
+function cdbBackupApply(i, mode) {
+  var b = _cdbB && _cdbB.list[i]; if(!b || !isAdmin()) return;
+  var p = cdbBackupPlan(b);
+  if(mode === 'replace') {
+    var ans = prompt('Banlistan ersätts helt med kopian (' + b.n + ' banor). ' + p.gone.length + ' banor som inte finns i kopian tas bort.\n\nSkriv ERSÄTT för att fortsätta:', '');
+    if(String(ans || '').trim().toUpperCase() !== 'ERSÄTT') return;
+    p.gone.forEach(function(c){ courseDbMarkDeleted(c.id); });
+    courseDb = JSON.parse(JSON.stringify(b.courses));
+  } else {
+    p.add.forEach(function(c){ courseDb.push(JSON.parse(JSON.stringify(c))); });
+    p.fill.forEach(function(c){ var x = courseDb.find(function(y){ return String(y.name || '').toLowerCase() === String(c.name || '').toLowerCase(); }); if(x) { x.holePars = c.holePars.slice(); x.holeHcpIndex = (c.holeHcpIndex || []).slice(); x.par = c.par || x.holePars.reduce(function(a, d){ return a + (+d || 0); }, 0); x.holes = x.holePars.length; if(c.tm && !x.tm) x.tm = JSON.parse(JSON.stringify(c.tm)); } });
+  }
+  courseDb.sort(function(a, c){ return String(a.name).localeCompare(String(c.name), 'sv'); });
+  _courseUsage = null;
+  saveCourseDb().then(function(){ cdbBackupRender(mode === 'replace' ? 'Banlistan är ersatt med kopian (' + courseDb.length + ' banor).' : p.add.length + ' banor och ' + p.fill.length + ' scorekort lades tillbaka.'); try { renderCourseDbSection(); } catch(e) {} });
+}
 // Release 672: ÅTERSTÄLL BANOR – bygger upp banlistan igen från allt som finns sparat på andra ställen:
 // säkerhetskopior, sällskapsronder, live scoring, tourernas deltävlingar, banbilder, hålkartor,
 // banrecensioner och kön med kompletta scorekort. Visar först vad som hittas – sparar bara efter OK.
@@ -29780,7 +29892,8 @@ function openEditCourse(id) {
   var c = courseDb.find(function(x){ return x.id===id; });
   if(!c) return;
   showModal(
-    '<h3>Redigera bana</h3>' +
+    '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px"><h3 style="margin:0">Redigera bana</h3>' +
+      '<button type="button" class="btn btn-sm" onclick="cdbMergeOpen(\''+c.id+'\')"><i class="ti ti-git-merge"></i> Slå ihop med dubblett</button></div>' + // release 682: synlig direkt överst
     '<div style="margin-bottom:14px">' +
       '<div id="cd-image-preview" style="margin-bottom:8px">'+(getCourseImage(c.name) ? '<img src="'+getCourseImage(c.name)+'" style="width:100%;max-height:160px;object-fit:cover;border-radius:8px">' : '<p style="font-size:12px;color:var(--text-3);margin:0">Ingen bild uppladdad än.</p>')+'</div>' +
       '<input type="file" id="cd-image-file" accept="image/*" style="display:none" onchange="handleCourseDbImageUpload(this.files[0], document.getElementById(\'cd-name\').value);this.value=\'\'">' +
@@ -32173,6 +32286,7 @@ function renderCourseDbSection(targetId) {
     (function(){ var nl = courseDb.filter(function(c){ return !String(c.land || '').trim(); }).length; return tool('setMissingLands()', 'ti-world', 'Sätt land på banor', nl ? nl + ' banor saknar land' : 'Alla banor har land'); })()+ // release 679/680
     tool('openCourseDistanceTool()', 'ti-ruler-2', 'Avstånd mellan banor', '')+
     (pendingCount ? tool('importPendingCourses()', 'ti-golf', 'Importera väntande banor', pendingCount+' st i kön') : '')+
+    tool('cdbBackupOpen()', 'ti-shield-check', 'Säkerhetskopior av banorna', 'Spara en kopia nu, ladda ner som fil eller återställ från en kopia')+ // release 683
     tool('cdbRestoreOpen()', 'ti-database-import', 'Återställ banor', 'Bygger upp listan igen från säkerhetskopior, ronder, tourer, bilder och hålkartor')+ // release 672
     tool('importBulkCourseData()', 'ti-map-plus', 'Importera bandata', BULK_GOLF_COURSES.length+' banor i den inbyggda listan')+
     tool('importCoursesFromTours()', 'ti-download', 'Importera från tourer', 'Banor som spelats men saknas här')+
@@ -32715,6 +32829,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '13 december 2026 (683)',
+    items: [
+      { type: 'new', text: 'Bandata → Verktyg → Säkerhetskopior av banorna. Spara en kopia av banlistan när du vill (de fem senaste sparas) och ladda ner den som fil. Alla kopior visas i en lista, både manuella och dagliga. Du kan återställa från en kopia eller en fil, antingen genom att lägga tillbaka det som saknas (inget tas bort) eller genom att ersätta listan helt. Det senare kräver att man skriver ERSÄTT.' }
+    ]
+  },
+  {
+    date: '13 december 2026 (682)',
+    items: [
+      { type: 'improved', text: 'Bandata: knappen Slå ihop med dubblett ligger nu överst i Redigera bana, bredvid rubriken, så den syns utan att man scrollar.' }
+    ]
+  },
   {
     date: '13 december 2026 (681)',
     items: [
