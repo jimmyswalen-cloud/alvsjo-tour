@@ -8412,7 +8412,14 @@ var BOOK_TABLE = { ar: 941 / 1672,
   stats: { l: .695, r: .983, t: .538, b: .772 },
   admin: { l: .79,  r: .975, t: .775, b: .875 } };
 var _bookRegion = null, _bookMapPick = false;
-function bookCourseIsSe(c) { var k = null; try { k = courseCountryCode(c); } catch(e) {} return !k || k === 'se'; }
+function bookCourseIsSe(c) {
+  var k = null; try { k = courseCountryCode(c); } catch(e) {}
+  if(k) return k === 'se';
+  // Release 679: inget land – men koordinater utanför Sverige betyder utlandsbana (t.ex. återställda Adare Manor)
+  // (även när landet har ett namn appen inte känner igen, t.ex. "Förenade kungariket")
+  if(c && c.lat != null && c.lng != null && !isNaN(+c.lat) && !isNaN(+c.lng)) { var la = +c.lat, ln = +c.lng; return la >= 55.2 && la <= 69.1 && ln >= 10.9 && ln <= 24.2; }
+  return !String((c && c.land) || '').trim() || /sverige|sweden/i.test(c.land);
+}
 function bookTableHTML(W, H) {
   var g = BOOK_TABLE, s = Math.max(W / g.ar, H), iw = s * g.ar, ih = s, ox = (W - iw) / 2;
   var X = function(f){ return Math.round(ox + iw * f); }, Y = function(f){ return Math.round(ih * f); };
@@ -32023,6 +32030,35 @@ async function geocodeOneCourse(course) {
   return null;
 }
 
+// Release 679: banor som har koordinater men saknar land – slå upp landet från koordinaterna
+async function reverseLandFor(c) {
+  try {
+    var res = await fetch('https://nominatim.openstreetmap.org/reverse?lat=' + (+c.lat) + '&lon=' + (+c.lng) + '&format=json&zoom=5&addressdetails=1', { headers: { 'Accept-Language': 'sv' } });
+    var d = await res.json(), ad = (d && d.address) || {}, land = ad.country || '';
+    if(ad.country_code === 'gb' && /^(Skottland|England|Wales|Nordirland)$/i.test(ad.state || '')) land = ad.state;
+    return land || null;
+  } catch(e) { console.warn('reverseLand', e); return null; }
+}
+async function setMissingLands() {
+  if(!isAdmin()) return;
+  // Release 680: alla banor utan land – har banan koordinater slås landet upp från dem, annars söks banan på namnet
+  var list = courseDb.filter(function(c){ return !String(c.land || '').trim(); });
+  if(!list.length) { alert('Alla banor har redan ett land.'); return; }
+  if(!confirm('Slå upp landet för ' + list.length + ' banor som saknar land? Banor utan koordinater får koordinater samtidigt. Tar ca ' + Math.ceil(list.length * 2) + ' sekunder.')) return;
+  showModal('<h3><i class="ti ti-world"></i> Sätter land…</h3><p id="sml-st" style="font-size:13px;color:var(--text-2)">0 av ' + list.length + '</p>', true, true);
+  var n = 0, miss = [];
+  for(var i = 0; i < list.length; i++) {
+    var c0 = list[i], land = null;
+    if(c0.lat != null && c0.lng != null && !isNaN(+c0.lat)) land = await reverseLandFor(c0);
+    else { var co = await geocodeOneCourse(c0); if(co) { c0.lat = co.lat; c0.lng = co.lng; land = co.land || c0.land || null; } }
+    if(land) { c0.land = land; n++; } else miss.push(c0.name);
+    var st = document.getElementById('sml-st'); if(st) st.textContent = (i + 1) + ' av ' + list.length + ' · ' + n + ' klara';
+    if(i < list.length - 1) await new Promise(function(r){ setTimeout(r, 1100); });
+  }
+  if(n) saveCourseDb();
+  try { renderCourseDbSection(); } catch(e) {}
+  showModal('<h3><i class="ti ti-world-check"></i> Klart</h3><p style="font-size:13px;color:var(--text-2)">' + n + ' av ' + list.length + ' banor fick ett land.' + (miss.length ? ' Hittade inte: ' + miss.map(esc).join(', ') + '.' : '') + '</p><div class="row" style="justify-content:flex-end"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
+}
 async function geocodeMissingCourses() {
   if(!isAdmin()) return;
   var missing = courseDb.filter(function(c){ return c.lat==null || c.lng==null; });
@@ -32086,6 +32122,7 @@ function renderCourseDbSection(targetId) {
   html += '<details class="cdb-tools"><summary><i class="ti ti-tool"></i> Verktyg'+(pendingCount ? ' <span class="badge badge-gold" style="margin-left:6px">'+pendingCount+' väntande</span>' : '')+'<i class="ti ti-chevron-down cdb-sum-chev"></i></summary><div class="cdb-tool-list">'+
     tool('openCourseMap()', 'ti-map', 'Visa karta', withCoords+' av '+courseDb.length+' banor har koordinater')+
     (courseDb.length-withCoords ? tool('geocodeMissingCourses()', 'ti-map-pin-search', 'Geokoda saknade', (courseDb.length-withCoords)+' banor saknar koordinater') : '')+
+    (function(){ var nl = courseDb.filter(function(c){ return !String(c.land || '').trim(); }).length; return tool('setMissingLands()', 'ti-world', 'Sätt land på banor', nl ? nl + ' banor saknar land' : 'Alla banor har land'); })()+ // release 679/680
     tool('openCourseDistanceTool()', 'ti-ruler-2', 'Avstånd mellan banor', '')+
     (pendingCount ? tool('importPendingCourses()', 'ti-golf', 'Importera väntande banor', pendingCount+' st i kön') : '')+
     tool('cdbRestoreOpen()', 'ti-database-import', 'Återställ banor', 'Bygger upp listan igen från säkerhetskopior, ronder, tourer, bilder och hålkartor')+ // release 672
@@ -32630,6 +32667,19 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '13 december 2026 (680)',
+    items: [
+      { type: 'improved', text: 'Bandata → Verktyg → Sätt land på banor syns nu alltid och tar alla banor som saknar land. Har banan koordinater slås landet upp från dem. Annars söks banan på namnet, och då får den koordinater samtidigt.' }
+    ]
+  },
+  {
+    date: '13 december 2026 (679)',
+    items: [
+      { type: 'fixed', text: 'Banboken: en bana utan land men med koordinater utanför Sverige hamnar nu i Världen-boken. Tidigare hamnade alla banor utan land i Sverige-boken, till exempel Adare Manor efter återställningen.' },
+      { type: 'new', text: 'Bandata → Verktyg → Sätt land från koordinater: slår upp landet för banor som har koordinater men saknar land, så att rätt flagga och rätt bok används.' }
+    ]
+  },
   {
     date: '13 december 2026 (678)',
     items: [
