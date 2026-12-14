@@ -6243,6 +6243,24 @@ function cfMissingSave() {
   saveCourseDb();
   if(then) setTimeout(then, 80);
 }
+// Release 687: liten märkning på deltävlingen – finns ett riktigt scorekort för banan?
+//  ✓ Scorekort (grön)   = par och index finns och ser rimliga ut
+//  ✗ Scorekort (röd)    = saknas helt, eller är provisoriskt (index 1, 2, 3 … i följd) / felaktigt (dubbletter, fel par)
+function eventScorecardStatus(e) {
+  var c = null; try { c = eventCourse(e); } catch(x) {}
+  if(!c || !(c.holePars || []).length) return { ok: false, why: 'Banan saknar scorekort' };
+  var n = c.holePars.length, idx = (c.holeHcpIndex || []).slice(0, n).map(Number);
+  if(cfSeqIdx(idx, n)) return { ok: false, why: 'Provisoriskt scorekort – index 1, 2, 3 … i följd' };
+  var iss = []; try { iss = cfIssues(c.holePars.slice(), idx, null); } catch(x) {}
+  if(iss.length) return { ok: false, why: iss[0] };
+  return { ok: true, why: 'Scorekort OK' + (c._tm ? ' (Trackman-version)' : '') };
+}
+function eventScorecardBadgeHTML(e, i) {
+  var st = eventScorecardStatus(e);
+  return '<span title="' + esc(st.why) + '" onclick="event.stopPropagation();openEventCourseScorecard(' + i + ')" style="cursor:pointer;display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600;' +
+    (st.ok ? 'background:#E3F4EA;color:#14653A;border:1px solid #A9DBBE' : 'background:#FDECEC;color:#A11D1D;border:1px solid #F2B3B3') + '">' +
+    '<i class="ti ' + (st.ok ? 'ti-circle-check' : 'ti-circle-x') + '" style="font-size:12px"></i> Scorekort</span>';
+}
 // Release 671: index 1..n i följd på hål 1..n = provisoriskt inmatat scorekort
 function cfSeqIdx(idx, n) { n = n || (idx || []).length; return n > 2 && (idx || []).length >= n && idx.slice(0, n).every(function(v, i){ return +v === i + 1; }); }
 function cfProvisional(c) { return !!(c && c.holePars && c.holePars.length && cfSeqIdx(c.holeHcpIndex, c.holePars.length)); }
@@ -18643,6 +18661,7 @@ function eventCardHTML(i,e) {
         '<div style="font-size:13px;color:var(--text-2);margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
           '<button type="button" class="ev-course" onclick="openEventCourseScorecard('+i+')" title="Visa banans scorekort"><i class="ti ti-map-pin" style="font-size:12px"></i> '+esc(e.course)+'</button>'+
           '<span style="padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600;'+tc+'">'+tl+'</span>'+
+          (e.course ? eventScorecardBadgeHTML(e, i) : '')+ // release 687
           (e.isFinal?'<span class="badge badge-gold">Final</span>':'')+
           (e.isMajor?majorBadgeHTML():'')+
         '</div>'+
@@ -32948,6 +32967,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '14 december 2026 (687)',
+    items: [
+      { type: 'new', text: 'Deltävlingarna visar en liten märkning bredvid spelformen: grön bock och "Scorekort" när banan har ett riktigt scorekort, rött kryss när det saknas eller ser provisoriskt eller felaktigt ut (index 1, 2, 3 … i följd, dubbletter eller fel par). Tryck på märkningen för att se scorekortet. Simulatortävlingar kontrolleras mot banans Trackman-version.' }
+    ]
+  },
   {
     date: '14 december 2026 (686)',
     items: [
