@@ -29880,7 +29880,7 @@ function openAddCourse() {
     '<div style="font-size:13px;font-weight:600;color:var(--text);margin:10px 0 8px"><i class="ti ti-list-numbers"></i> Scorekort (par per hål)</div>' +
     '<p style="font-size:11px;color:var(--text-3);margin-bottom:8px">Behövs för att kunna räkna birdies m.m. senare i resultatinmatningen.</p>' +
     '<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;margin-bottom:10px">' +
-      '<label style="font-size:12px;font-weight:600;color:var(--text-2);display:block;margin-bottom:6px">Klistra in scorekortsdata – ett hål per rad: <b>par-index</b> (t.ex. "5-4") eller "Par 4 - Index 9"</label>' +
+      '<label style="font-size:12px;font-weight:600;color:var(--text-2);display:block;margin-bottom:6px">Klistra in scorekortet – kopiera tabellen från klubbens hemsida och klistra in som den är, eller ett hål per rad: <b>par-index</b> (t.ex. "5-4")</label>' +
       '<textarea id="cd-scorecard-paste" rows="3" placeholder="5-4&#10;4-16&#10;3-18&#10;..." style="width:100%;box-sizing:border-box;font-size:12px;margin-bottom:6px"></textarea>' +
       '<button type="button" class="btn btn-sm" onclick="parseScorecardPaste()"><i class="ti ti-wand"></i> Tolka & fyll i</button>' +
     '</div>' +
@@ -29937,7 +29937,51 @@ function openAddCourse() {
 //  1) "Par 4 - Index 9" (t.ex. kopierat från Caddee.se)
 //  2) Kortformat "4-9": första siffran = par, andra = index (bindestreck, snedstreck,
 //     mellanslag, tab, komma eller semikolon fungerar som avskiljare).
+// Release 691: tolkar även tabeller som kopierats från en hemsida:
+//  • radvis:   "Par 4 4 3 4 … 35" + "Index 9 5 17 …" (även Hcp, SI, S.I., Slag, Handicap; Ut/In-summor hoppas över)
+//  • kolumnvis med rubrikrad: "Hål Par Längd Index" + en rad per hål ("1 4 355 9")
+//  • kolumnvis utan rubrik: "1 4 355 9" (hålnummer först, par = 3–6, index = 1–18)
+function parseScorecardTable(text) {
+  var lines = String(text || '').split(/\r?\n/).map(function(l){ return l.replace(/\u00a0/g, ' ').trim(); }).filter(Boolean);
+  var nums = function(l){ return (l.match(/\d+/g) || []).map(Number); };
+  var isIdxWord = /^(index|hcp|hcp-index|handicap|si|s\.i\.?|slag|stroke\s*index|hcp\s*index)\b/i;
+  // A) radvis
+  var P = [], I = [];
+  lines.forEach(function(l){
+    var low = l.toLowerCase();
+    if(/^par\b/i.test(l)) nums(l).forEach(function(v){ if(v >= 3 && v <= 6) P.push(v); });
+    else if(isIdxWord.test(low)) nums(l).forEach(function(v){ if(v >= 1 && v <= 18) I.push(v); });
+  });
+  if((P.length === 9 || P.length === 18) && I.length === P.length) return { pars: P, hcps: I, format: 'rows' };
+  // B) kolumnvis med rubrikrad
+  for(var h = 0; h < lines.length; h++) {
+    var cols = lines[h].toLowerCase().split(/\t|\s{2,}|\s*\|\s*|\s+/).filter(Boolean);
+    var pc = cols.indexOf('par'), ic = -1;
+    cols.forEach(function(c, k){ if(ic < 0 && isIdxWord.test(c)) ic = k; });
+    if(pc < 0 || ic < 0) continue;
+    var P2 = [], I2 = [];
+    for(var r = h + 1; r < lines.length; r++) {
+      var cells = lines[r].split(/\t|\s*\|\s*|\s+/).filter(Boolean);
+      if(!/^\d{1,2}$/.test(cells[0] || '')) { if(/^(ut|in|out|tot|totalt|summa)/i.test(cells[0] || '')) continue; if(P2.length) break; else continue; }
+      var pv = +cells[pc], iv = +cells[ic];
+      if(pv >= 3 && pv <= 6 && iv >= 1 && iv <= 18) { P2.push(pv); I2.push(iv); }
+    }
+    if(P2.length === 9 || P2.length === 18) return { pars: P2, hcps: I2, format: 'columns' };
+  }
+  // C) kolumnvis utan rubrik: hålnummer först i följd
+  var P3 = [], I3 = [], want = 1;
+  lines.forEach(function(l){
+    var n = nums(l); if(n.length < 3 || n[0] !== want) return;
+    var rest = n.slice(1), pi = rest.findIndex(function(v){ return v >= 3 && v <= 6; }); if(pi < 0) return;
+    var pv = rest[pi], others = rest.filter(function(v, k){ return k !== pi && v >= 1 && v <= 18; });
+    if(!others.length) return;
+    P3.push(pv); I3.push(others[others.length - 1]); want++;
+  });
+  if((P3.length === 9 || P3.length === 18) && new Set(I3).size === I3.length) return { pars: P3, hcps: I3, format: 'columns' };
+  return null;
+}
 function parseScorecardText(text) {
+  var tab = parseScorecardTable(text); if(tab) return tab; // release 691
   var pars = [], hcps = [];
   var long = (text||'').match(/par\s*(\d)\s*[-–—]\s*(?:index|hcp)\s*(\d+)/gi);
   if(long && long.length) {
@@ -30159,7 +30203,7 @@ function openEditCourse(id) {
     '<div style="font-size:13px;font-weight:600;color:var(--text);margin:10px 0 8px"><i class="ti ti-list-numbers"></i> Scorekort (par per hål)</div>' +
     '<p style="font-size:11px;color:var(--text-3);margin-bottom:8px">Behövs för att kunna räkna birdies m.m. senare i resultatinmatningen.</p>' +
     '<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;margin-bottom:10px">' +
-      '<label style="font-size:12px;font-weight:600;color:var(--text-2);display:block;margin-bottom:6px">Klistra in scorekortsdata – ett hål per rad: <b>par-index</b> (t.ex. "5-4") eller "Par 4 - Index 9"</label>' +
+      '<label style="font-size:12px;font-weight:600;color:var(--text-2);display:block;margin-bottom:6px">Klistra in scorekortet – kopiera tabellen från klubbens hemsida och klistra in som den är, eller ett hål per rad: <b>par-index</b> (t.ex. "5-4")</label>' +
       '<textarea id="cd-scorecard-paste" rows="3" placeholder="5-4&#10;4-16&#10;3-18&#10;..." style="width:100%;box-sizing:border-box;font-size:12px;margin-bottom:6px"></textarea>' +
       '<button type="button" class="btn btn-sm" onclick="parseScorecardPaste()"><i class="ti ti-wand"></i> Tolka & fyll i</button>' +
     '</div>' +
@@ -33132,6 +33176,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '14 december 2026 (691)',
+    items: [
+      { type: 'improved', text: 'Scorekort: kopiera tabellen från klubbens hemsida eller en golfsajt och klistra in den som den är i Redigera bana → Tolka & fyll i. Appen läser både radvisa tabeller ("Par 4 4 3 …" och "Hcp 9 5 17 …") och kolumnvisa ("Hål Par Längd Index" med en rad per hål). Summor för Ut och In hoppas över.' }
+    ]
+  },
   {
     date: '14 december 2026 (690)',
     items: [
