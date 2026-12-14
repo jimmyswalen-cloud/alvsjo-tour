@@ -29206,7 +29206,8 @@ function saveBestRounds() {
 //  • en säkerhetskopia per veckodag (golfapp/courseDbBak0–6) skrivs första gången banorna sparas varje dag.
 var _courseDbFromServer = false, _courseDbServerCount = 0, _courseDbDeleted = {}, _courseDbSaving = null;
 function courseDbMarkDeleted(id) { if(id) _courseDbDeleted[id] = true; }
-function saveCourseDb() {
+function saveCourseDb(opts) {
+  opts = opts || {};
   if(!COURSE_DB_REF) return Promise.resolve();
   if(!appMayWrite('banorna')) return Promise.resolve(); // release 685
   if(!_courseDbFromServer) { console.warn('saveCourseDb: listan är inte laddad från servern – sparar inte'); try { showPushToast('Banorna sparades inte', 'Ingen kontakt med servern ännu – försök igen när du har täckning.'); } catch(e) {} return Promise.resolve(); }
@@ -29220,9 +29221,12 @@ function saveCourseDb() {
       var merged = local.concat(keep);
       var nDel = srv.filter(function(c){ return c && deleted[c.id]; }).length;
       if(srv.length >= 20 && merged.length < srv.length - nDel - 2) throw new Error('GUARD:' + srv.length + '>' + merged.length);
+      // Release 689: Firebase-regeln stoppar att listan krymper mer än 5 banor – utom när admin uttryckligen ersätter
+      // listan (allowShrink = tidsstämpel som regeln bara godtar i 2 minuter)
       if(keep.length) merged.sort(function(a, b){ return String(a.name).localeCompare(String(b.name), 'sv'); });
       backup = srv;
-      tx.set(COURSE_DB_REF, { courses: merged });
+      var doc = { courses: merged }; if(opts.allowShrink && isAdmin()) doc.allowShrink = Date.now();
+      tx.set(COURSE_DB_REF, doc);
       return merged;
     });
   }).then(function(merged){
@@ -29371,7 +29375,7 @@ function cdbBackupApply(i, mode) {
   }
   courseDb.sort(function(a, c){ return String(a.name).localeCompare(String(c.name), 'sv'); });
   _courseUsage = null;
-  saveCourseDb().then(function(){ cdbBackupRender(mode === 'replace' ? 'Banlistan är ersatt med kopian (' + courseDb.length + ' banor).' : p.add.length + ' banor och ' + p.fill.length + ' scorekort lades tillbaka.'); try { renderCourseDbSection(); } catch(e) {} });
+  saveCourseDb({ allowShrink: mode === 'replace' }).then(function(){ cdbBackupRender(mode === 'replace' ? 'Banlistan är ersatt med kopian (' + courseDb.length + ' banor).' : p.add.length + ' banor och ' + p.fill.length + ' scorekort lades tillbaka.'); try { renderCourseDbSection(); } catch(e) {} });
 }
 // Release 672: ÅTERSTÄLL BANOR – bygger upp banlistan igen från allt som finns sparat på andra ställen:
 // säkerhetskopior, sällskapsronder, live scoring, tourernas deltävlingar, banbilder, hålkartor,
@@ -32981,6 +32985,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '14 december 2026 (689)',
+    items: [
+      { type: 'improved', text: 'Förberedelse för Firebase-regeln som skyddar bandatabasen. Säkerhetskopior → Ersätt helt markerar sparningen så att regeln tillåter att många banor tas bort på en gång. Vanliga sparningar får krympa listan med högst 5 banor.' }
+    ]
+  },
   {
     date: '14 december 2026 (688)',
     items: [
