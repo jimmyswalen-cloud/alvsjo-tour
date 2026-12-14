@@ -29672,6 +29672,92 @@ async function cdbListApply() {
     '<p style="font-size:12px;color:var(--text-3)">Scorekort läggs in per bana via Kontrollera scorekort eller när någon startar live scoring.</p>' +
     '<div class="row" style="justify-content:flex-end"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
 }
+// Release 693: IMPORTERA SCOREKORT för många banor på en gång. Format (blandas fritt):
+//   Sigtuna GK | 4-9 4-5 3-17 …            (en rad per bana: namn | par-index för varje hål)
+//   eller ett block per bana: första raden = bannamnet, sedan scorekortet i valfritt format som
+//   Tolka & fyll i klarar (tabell från hemsida, "Par 4 4 3 …" + "Hcp 9 5 17 …", "4-9" per rad)
+//   – blocken skiljs åt med en tom rad.
+// Banan hittas på exakt namn eller liknande namn. Banor som redan har ett riktigt kort skrivs bara över om man kryssar i dem.
+var _cdbC = null;
+function cdbCardsOpen() {
+  if(!isAdmin()) return;
+  var miss = courseDb.filter(function(c){ return !(c.holePars || []).length || cfSeqIdx(c.holeHcpIndex, (c.holePars || []).length); });
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-file-import"></i> Importera scorekort</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px">Klistra in scorekort för en eller flera banor. Antingen en rad per bana – <b>Namn | 4-9 4-5 3-17 …</b> – eller ett block per bana: bannamnet på första raden och scorekortet under (t.ex. tabellen kopierad från klubbens hemsida). Skilj blocken åt med en tom rad.</p>' +
+    '<textarea id="cdbc-txt" rows="12" style="width:100%;font-size:13px;font-family:ui-monospace,Menlo,Consolas,monospace" placeholder="Sigtuna GK | 4-9 4-5 3-17 …"></textarea>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn btn-sm" onclick="cdbCardsMissingList()" title="Kopiera namnen på banorna som saknar scorekort"><i class="ti ti-copy"></i> Kopiera ' + miss.length + ' namn som saknar kort</button>' +
+    '<span class="row" style="gap:8px"><button class="btn" onclick="closeModal()">Avbryt</button><button class="btn btn-primary" onclick="cdbCardsPreview()"><i class="ti ti-eye"></i> Granska</button></span></div>', true, true);
+}
+function cdbCardsMissingList() {
+  var names = courseDb.filter(function(c){ return !(c.holePars || []).length || cfSeqIdx(c.holeHcpIndex, (c.holePars || []).length); }).map(function(c){ return c.name; }).sort(function(a, b){ return a.localeCompare(b, 'sv'); }).join('\n');
+  var done = function(){ try { showPushToast('Kopierat', 'Namnen på banorna som saknar scorekort'); } catch(e) { alert('Kopierat.'); } };
+  try { navigator.clipboard.writeText(names).then(done, function(){ prompt('Kopiera:', names); }); } catch(e) { prompt('Kopiera:', names); }
+}
+function cdbCardsParse(txt) {
+  var out = [], lines = String(txt || '').replace(/\r/g, '').split('\n');
+  // 1) en rad per bana: "Namn | 4-9 4-5 …"
+  var rest = [];
+  lines.forEach(function(l){
+    var m = l.match(/^\s*([^|]{3,}?)\s*\|\s*(.+)$/);
+    if(m && /\d\s*[-–]\s*\d/.test(m[2])) {
+      var pairs = []; m[2].replace(/(\d)\s*[-–]\s*(\d{1,2})/g, function(_, a, b){ pairs.push([+a, +b]); return _; });
+      out.push({ name: m[1].trim(), pars: pairs.map(function(p){ return p[0]; }), idx: pairs.map(function(p){ return p[1]; }) });
+    } else rest.push(l);
+  });
+  // 2) block: namn + scorekort, åtskilda av tom rad
+  var blocks = [], cur = [];
+  rest.forEach(function(l){ if(!l.trim()) { if(cur.length) blocks.push(cur); cur = []; } else cur.push(l); });
+  if(cur.length) blocks.push(cur);
+  blocks.forEach(function(b){
+    var nm = b[0].replace(/^(bana|course)\s*:\s*/i, '').trim();
+    if(/^\d/.test(nm) || /^(par|hål|hole|hcp|index)\b/i.test(nm)) return;
+    var r = null; try { r = parseScorecardText(b.slice(1).join('\n')); } catch(e) {}
+    if(r && r.pars && r.pars.length) out.push({ name: nm, pars: r.pars, idx: r.hcps });
+  });
+  return out;
+}
+function cdbCardsPreview() {
+  var el = document.getElementById('cdbc-txt'), txt = el ? el.value : '';
+  var cards = cdbCardsParse(txt);
+  if(!cards.length) { alert('Hittade inga scorekort i texten. Kontrollera formatet: "Namn | 4-9 4-5 …" eller bannamn + scorekort med en tom rad emellan.'); return; }
+  var rows = cards.map(function(cd){
+    var sim = cdbFindSimilar(cd.name), c = sim && sim.c;
+    var n = cd.pars.length, okLen = n === 9 || n === 18, iss = okLen ? cfIssues(cd.pars.slice(), cd.idx.slice(), null) : ['Fel antal hål (' + n + ')'];
+    var has = c && (c.holePars || []).length && !cfSeqIdx(c.holeHcpIndex, c.holePars.length);
+    return { cd: cd, c: c, exact: sim && sim.exact, has: has, iss: iss, on: !!c && !has && !iss.length };
+  });
+  _cdbC = { rows: rows, txt: txt };
+  cdbCardsRender();
+}
+function cdbCardsRender() {
+  var C = _cdbC; if(!C) return;
+  var n = C.rows.filter(function(r){ return r.on; }).length;
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-file-import"></i> Granska scorekort</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px">' + C.rows.length + ' scorekort hittades. Ikryssade fylls i. Banor som redan har ett riktigt kort är urkryssade – kryssa i för att skriva över.</p>' +
+    '<div style="max-height:52vh;overflow:auto;border-top:1px solid var(--border)">' + C.rows.map(function(r, i){
+      var tot = r.cd.pars.reduce(function(a, b){ return a + b; }, 0);
+      var st = !r.c ? '<span style="color:#A11D1D">Hittar ingen bana med det namnet</span>' :
+        r.iss.length ? '<span style="color:#A11D1D">' + esc(r.iss[0]) + '</span>' :
+        (r.has ? '<span style="color:#8A3A00">Har redan ett scorekort</span>' : '<span style="color:var(--green-dark)">Fylls i</span>') + (r.exact ? '' : ' · <span style="color:var(--text-3)">→ ' + esc(r.c.name) + '</span>');
+      return '<label style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px;cursor:pointer"><input type="checkbox"' + (r.on ? ' checked' : '') + (!r.c || r.iss.length ? ' disabled' : '') + ' onchange="_cdbC.rows[' + i + '].on=this.checked;cdbCardsRender()" style="margin-top:3px">' +
+        '<span style="flex:1;min-width:0"><b>' + esc(r.cd.name) + '</b> <span style="color:var(--text-3)">· ' + r.cd.pars.length + ' hål · par ' + tot + '</span><div style="font-size:11px">' + st + '</div></span></label>';
+    }).join('') + '</div>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:10px"><button class="btn" onclick="cdbCardsOpen();setTimeout(function(){var e=document.getElementById(\'cdbc-txt\');if(e&&_cdbC)e.value=_cdbC.txt;},30)">Tillbaka</button>' +
+    '<button class="btn btn-primary"' + (n ? '' : ' disabled') + ' onclick="cdbCardsApply()"><i class="ti ti-check"></i> Fyll i ' + n + ' scorekort</button></div>', true, true);
+}
+function cdbCardsApply() {
+  var C = _cdbC; if(!C || !isAdmin()) return;
+  var who = (currentUser && (currentUser.name || currentUser.username)) || '', n = 0;
+  C.rows.forEach(function(r){
+    if(!r.on || !r.c || r.iss.length) return;
+    var c = courseDb.find(function(x){ return x.id === r.c.id; }); if(!c) return;
+    c.holePars = r.cd.pars.slice(); c.holeHcpIndex = r.cd.idx.slice(); c.holes = c.holePars.length; c.par = c.holePars.reduce(function(a, b){ return a + b; }, 0);
+    c.fixLog = (c.fixLog || []).concat([{ at: Date.now(), by: who, note: 'Scorekort importerat' }]).slice(-10);
+    n++;
+  });
+  _cdbC = null;
+  saveCourseDb().then(function(){ try { renderCourseDbSection(); } catch(e) {} showModal('<h3 style="margin:0 0 6px"><i class="ti ti-circle-check" style="color:var(--green-dark)"></i> ' + n + ' scorekort ifyllda</h3><div class="row" style="justify-content:flex-end"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true); });
+}
 // Release 683: SÄKERHETSKOPIOR AV BANORNA – manuellt. Spara nu (golfapp/courseDbManual0–4, rullande) + ladda ner som fil,
 // lista alla kopior (manuella + dagliga courseDbBak0–6 + fil) och återställ: "Lägg tillbaka saknade" (säkert, inget
 // tas bort) eller "Ersätt helt" (listan blir exakt som kopian – kräver att man skriver ERSÄTT).
@@ -32893,6 +32979,7 @@ function renderCourseDbSection(targetId) {
     tool('openCourseDistanceTool()', 'ti-ruler-2', 'Avstånd mellan banor', '')+
     (pendingCount ? tool('importPendingCourses()', 'ti-golf', 'Importera väntande banor', pendingCount+' st i kön') : '')+
     (function(){ var mv = +((S.settings || {}).minWriteVer || 0), cur = currentReleaseNo(); return tool(mv >= cur ? 'minWriteVerSet(0)' : 'minWriteVerSet(\'now\')', 'ti-lock-cog', mv ? 'Minsta version: ' + mv : 'Minsta version för att spara', mv >= cur ? 'Telefoner med äldre version kan inte spara. Tryck för att ta bort spärren' : 'Tryck för att kräva version ' + cur + ' eller nyare för att få spara'); })()+ // release 685
+    (function(){ var nn = courseDb.filter(function(c){ return !(c.holePars || []).length || cfSeqIdx(c.holeHcpIndex, (c.holePars || []).length); }).length; return tool('cdbCardsOpen()', 'ti-file-import', 'Importera scorekort', nn + ' banor saknar eller har provisoriskt scorekort – klistra in kort för många banor på en gång'); })()+ // release 693
     tool('cdbListOpen()', 'ti-list-details', 'Lägg till banor från lista', 'Klistra in namn eller välj förslag för Uppland, Västmanland, Närke och Sigtuna/Arlanda – dubbletter hoppas över, koordinater hämtas')+ // release 690
     tool('cdbBackupOpen()', 'ti-shield-check', 'Säkerhetskopior av banorna', 'Spara en kopia nu, ladda ner som fil eller återställ från en kopia')+ // release 683
     tool('cdbRestoreOpen()', 'ti-database-import', 'Återställ banor', 'Bygger upp listan igen från säkerhetskopior, ronder, tourer, bilder och hålkartor')+ // release 672
@@ -33437,6 +33524,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '14 december 2026 (693)',
+    items: [
+      { type: 'new', text: 'Bandata → Verktyg → Importera scorekort: klistra in scorekort för många banor på en gång, antingen en rad per bana ("Sigtuna GK | 4-9 4-5 3-17 …") eller ett block per bana med namnet överst och tabellen från klubbens hemsida under. Appen hittar rätt bana, även med liknande namn, och kontrollerar att par och index går ihop. Banor som redan har ett riktigt kort skrivs bara över om man kryssar i dem. Knappen "Kopiera namn som saknar kort" ger en lista att arbeta efter.' }
+    ]
+  },
   {
     date: '14 december 2026 (692)',
     items: [
