@@ -29265,6 +29265,152 @@ function cdbAdminAlert() {
   _cdbAlerted = true;
   setTimeout(function(){ if(confirm('Banlistan ser ut att ha nollställts – bara den inbyggda listan finns kvar och nästan inga scorekort.\n\nVill du öppna Återställ banor nu?')) cdbRestoreOpen(); }, 1500);
 }
+// Release 690: LÄGG TILL BANOR FRÅN LISTA. En bana per rad: "Namn | Klubb | Distrikt" (klubb och distrikt frivilliga).
+// Appen jämför med banlistan (även liknande namn, t.ex. "Upsala GK" mot "Upsala Golf Club") – möjliga dubbletter
+// är urkryssade från början. Valda banor skapas med land Sverige och får koordinater automatiskt. Scorekort läggs in
+// efteråt (banorna visas som "Inget scorekort").
+var CDB_SUGGEST = {
+  'Sigtuna / Arlanda': [
+    'Arlandastad Golf - Masters Course | Arlandastad Golf | Stockholm',
+    'Arlandastad Golf - New Course | Arlandastad Golf | Stockholm',
+    'Sigtuna GK | Sigtuna Golfklubb | Stockholm',
+    'Sparren GK | Sparren Golfklubb | Stockholm',
+    'Bro-Bålsta GK | Bro-Bålsta Golfklubb | Uppland'
+  ],
+  'Uppland (Uppsala län)': [
+    'Upsala GK - Stora banan | Upsala Golfklubb | Uppland',
+    'Upsala GK - Mellanbanan | Upsala Golfklubb | Uppland',
+    'Söderby GK | Söderby Golfklubb | Uppland',
+    'Edenhof Golf | Edenhof Golfklubb | Uppland',
+    'Grönlund GK | Grönlund Golfklubb | Uppland',
+    'Almunge GK | Almunge Golfklubb | Uppland',
+    'Kåbo GK | Kåbo Golfklubb | Uppland',
+    'Sofielund GK | Sofielund Golfklubb | Uppland',
+    'Wattholma GK | Wattholma Golfklubb | Uppland',
+    'Burvik Golf | Burvik Golf Resort | Uppland',
+    'Enköpings GK | Enköpings Golfklubb | Uppland',
+    'Friiberghs GK | Friiberghs Golfklubb | Uppland',
+    'Älvkarleby GK | Älvkarleby Golfklubb | Uppland',
+    'Örbyhus Golf | Örbyhus Golfklubb | Uppland',
+    'Öregrunds GK | Öregrunds Golfklubb | Uppland',
+    'Ölandsbygdens GK | Ölandsbygdens Golfklubb | Uppland',
+    'Raggarö Gård Golf | Raggarö Gård Golf | Uppland'
+  ],
+  'Västmanland': [
+    'Västerås GK | Västerås Golfklubb | Västmanland',
+    'Frösåker G&CC - Stora banan | Frösåker Golf & Country Club | Västmanland',
+    'Frösåker G&CC - Links | Frösåker Golf & Country Club | Västmanland',
+    'Fullerö GK | Fullerö Golfklubb | Västmanland',
+    'Skerike GK | Skerike Golfklubb | Västmanland',
+    'Orresta Golf | Orresta Golf & Konferens | Västmanland',
+    'Ängsö GK | Ängsö Golfklubb | Västmanland',
+    'Tortuna GK | Tortuna Golfklubb | Västmanland',
+    'Hälla GK | Hälla Golfklubb | Västmanland',
+    'Sundbyvik GK | Sundbyvik Golfklubb | Västmanland',
+    'Strömsholms GK | Strömsholms Golfklubb | Västmanland',
+    'Surahammars GK | Surahammars Golfklubb | Västmanland',
+    'Köpings GK | Köpings Golfklubb | Västmanland',
+    'Arboga GK | Arboga Golfklubb | Västmanland',
+    'Sala GK | Sala Golfklubb | Västmanland',
+    'Fagersta GK | Fagersta Golfklubb | Västmanland'
+  ],
+  'Närke (Örebro län)': [
+    'Lannalodge Golf Resort | Lannalodge Golf Resort | Örebro',
+    'Örebro City G&CC - Gustavsvik | Örebro City Golf & Country Club | Örebro',
+    'Örebro City G&CC - Mosjö | Örebro City Golf & Country Club | Örebro',
+    'Kårsta GK | Kårsta Golfklubb | Örebro',
+    'Kumla GK | Kumla Golfklubb | Örebro',
+    'Askersunds GK | Askersunds Golfklubb | Örebro',
+    'Karlskoga GK | Karlskoga Golfklubb | Örebro',
+    'Degerfors GK | Degerfors Golfklubb | Örebro',
+    'Nora GK | Nora Golfklubb | Örebro',
+    'Lindesbergs GK | Lindesbergs Golfklubb | Örebro'
+  ]
+};
+var _cdbL = null;
+function cdbCoreTokens(n) {
+  var t = String(n || '').toLowerCase().replace(/[–—]/g, '-').replace(/g&cc/g, ' ').replace(/[^a-zåäöéü0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
+  var stop = { golf: 1, golfklubb: 1, golfklubben: 1, club: 1, klubb: 1, gk: 1, gc: 1, country: 1, course: 1, banan: 1, bana: 1, resort: 1, the: 1, och: 1, and: 1, och: 1, konferens: 1, golfbana: 1, golfbanan: 1, cc: 1 };
+  return t.filter(function(w){ return !stop[w] && w.length > 1; }).map(function(w){ return w.replace(/s$/, ''); });
+}
+function cdbFindSimilar(name) {
+  var a = cdbCoreTokens(name); if(!a.length) return null;
+  var exact = courseDb.find(function(c){ return String(c.name || '').toLowerCase() === String(name).toLowerCase(); }); if(exact) return { c: exact, exact: true };
+  var best = null;
+  courseDb.forEach(function(c){
+    var b = cdbCoreTokens(c.name); if(!b.length) return;
+    var aInB = a.every(function(w){ return b.indexOf(w) >= 0; }), bInA = b.every(function(w){ return a.indexOf(w) >= 0; });
+    if((aInB || bInA) && !best) best = { c: c, exact: false };
+  });
+  return best;
+}
+function cdbListOpen() {
+  if(!isAdmin()) return;
+  var opts = Object.keys(CDB_SUGGEST).map(function(k){ return '<button type="button" class="btn btn-sm" onclick="cdbListSuggest(\'' + k.replace(/'/g, "\\'") + '\')"><i class="ti ti-plus"></i> ' + esc(k) + ' (' + CDB_SUGGEST[k].length + ')</button>'; }).join('');
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-list-details"></i> Lägg till banor från lista</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px">En bana per rad: <b>Namn | Klubb | Distrikt</b> (klubb och distrikt är frivilliga). Eller lägg till förslag:</p>' +
+    '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">' + opts + '</div>' +
+    '<textarea id="cdbl-txt" rows="10" style="width:100%;font-size:13px;font-family:inherit" placeholder="Sigtuna GK | Sigtuna Golfklubb | Stockholm"></textarea>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:10px"><button class="btn" onclick="closeModal()">Avbryt</button><button class="btn btn-primary" onclick="cdbListPreview()"><i class="ti ti-eye"></i> Granska</button></div>', true, true);
+}
+function cdbListSuggest(k) {
+  var el = document.getElementById('cdbl-txt'); if(!el) return;
+  var have = el.value.split('\n').map(function(l){ return l.trim(); });
+  var add = (CDB_SUGGEST[k] || []).filter(function(l){ return have.indexOf(l) < 0; });
+  el.value = (el.value.trim() ? el.value.trim() + '\n' : '') + add.join('\n');
+}
+function cdbListPreview() {
+  var el = document.getElementById('cdbl-txt'); var txt = el ? el.value : '';
+  var rows = [], seen = {};
+  txt.split('\n').forEach(function(l){
+    l = l.trim(); if(!l || /^#/.test(l)) return;
+    var p = l.split('|').map(function(x){ return x.trim(); });
+    if(!p[0] || seen[p[0].toLowerCase()]) return; seen[p[0].toLowerCase()] = 1;
+    var sim = cdbFindSimilar(p[0]);
+    rows.push({ name: p[0], klubb: p[1] || '', district: p[2] || '', sim: sim, on: !sim });
+  });
+  if(!rows.length) { alert('Listan är tom.'); return; }
+  _cdbL = { rows: rows, txt: txt };
+  cdbListRender();
+}
+function cdbListRender() {
+  var L = _cdbL; if(!L) return;
+  var n = L.rows.filter(function(r){ return r.on; }).length;
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-list-details"></i> Granska banor</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px">Bocka i de banor som ska läggas till. Banor som kanske redan finns är urkryssade – kolla namnet till höger.</p>' +
+    '<div style="max-height:52vh;overflow:auto;border-top:1px solid var(--border)">' + L.rows.map(function(r, i){
+      return '<label style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px;cursor:pointer"><input type="checkbox"' + (r.on ? ' checked' : '') + ' onchange="_cdbL.rows[' + i + '].on=this.checked;cdbListRender()" style="margin-top:3px">' +
+        '<span style="flex:1;min-width:0"><b>' + esc(r.name) + '</b>' + (r.district ? ' <span style="color:var(--text-3)">· ' + esc(r.district) + '</span>' : '') +
+        (r.sim ? '<div style="font-size:11px;color:' + (r.sim.exact ? '#A11D1D' : '#8A3A00') + '">' + (r.sim.exact ? 'Finns redan: ' : 'Liknar: ') + esc(r.sim.c.name) + '</div>' : '') + '</span></label>';
+    }).join('') + '</div>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:10px"><button class="btn" onclick="cdbListOpen();setTimeout(function(){var e=document.getElementById(\'cdbl-txt\');if(e&&_cdbL)e.value=_cdbL.txt;},30)">Tillbaka</button>' +
+    '<button class="btn btn-primary"' + (n ? '' : ' disabled') + ' onclick="cdbListApply()"><i class="ti ti-check"></i> Lägg till ' + n + ' och hämta koordinater</button></div>', true, true);
+}
+async function cdbListApply() {
+  var L = _cdbL; if(!L || !isAdmin()) return;
+  var add = L.rows.filter(function(r){ return r.on && !(r.sim && r.sim.exact); });
+  if(!add.length) return;
+  var made = add.map(function(r){ var c = { id: uid(), name: r.name, land: 'Sverige', holes: 18, createdAt: Date.now(), createdBy: (currentUser && currentUser.username) || '' }; if(r.klubb) c.klubb = r.klubb; if(r.district) c.district = r.district; return c; });
+  made.forEach(function(c){ courseDb.push(c); });
+  courseDb.sort(function(a, b){ return String(a.name).localeCompare(String(b.name), 'sv'); });
+  await saveCourseDb();
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-map-pin-search"></i> Hämtar koordinater…</h3><p id="cdbl-st" style="font-size:13px;color:var(--text-2)">0 av ' + made.length + '</p>', true, true);
+  var ok = 0, miss = [];
+  for(var i = 0; i < made.length; i++) {
+    var co = null; try { co = await geocodeOneCourse(made[i]); } catch(e) {}
+    // Säkerhet: en svensk bana som hamnar utanför Sverige räknas som miss
+    if(co && co.lat >= 55 && co.lat <= 69.2 && co.lng >= 10.8 && co.lng <= 24.3) { made[i].lat = co.lat; made[i].lng = co.lng; made[i].land = 'Sverige'; ok++; } else { miss.push(made[i].name); made[i].land = 'Sverige'; }
+    var st = document.getElementById('cdbl-st'); if(st) st.textContent = (i + 1) + ' av ' + made.length + ' · ' + ok + ' fick koordinater';
+    if(i < made.length - 1) await new Promise(function(r){ setTimeout(r, 1100); });
+  }
+  await saveCourseDb();
+  _cdbL = null;
+  try { renderCourseDbSection(); } catch(e) {}
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-circle-check" style="color:var(--green-dark)"></i> ' + made.length + ' banor tillagda</h3>' +
+    '<p style="font-size:13px;color:var(--text-2)">' + ok + ' fick koordinater automatiskt.' + (miss.length ? ' Saknar koordinater (klistra in från Google i banans profil): ' + miss.map(esc).join(', ') + '.' : '') + '</p>' +
+    '<p style="font-size:12px;color:var(--text-3)">Scorekort läggs in per bana via Kontrollera scorekort eller när någon startar live scoring.</p>' +
+    '<div class="row" style="justify-content:flex-end"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
+}
 // Release 683: SÄKERHETSKOPIOR AV BANORNA – manuellt. Spara nu (golfapp/courseDbManual0–4, rullande) + ladda ner som fil,
 // lista alla kopior (manuella + dagliga courseDbBak0–6 + fil) och återställ: "Lägg tillbaka saknade" (säkert, inget
 // tas bort) eller "Ersätt helt" (listan blir exakt som kopian – kräver att man skriver ERSÄTT).
@@ -32442,6 +32588,7 @@ function renderCourseDbSection(targetId) {
     tool('openCourseDistanceTool()', 'ti-ruler-2', 'Avstånd mellan banor', '')+
     (pendingCount ? tool('importPendingCourses()', 'ti-golf', 'Importera väntande banor', pendingCount+' st i kön') : '')+
     (function(){ var mv = +((S.settings || {}).minWriteVer || 0), cur = currentReleaseNo(); return tool(mv >= cur ? 'minWriteVerSet(0)' : 'minWriteVerSet(\'now\')', 'ti-lock-cog', mv ? 'Minsta version: ' + mv : 'Minsta version för att spara', mv >= cur ? 'Telefoner med äldre version kan inte spara. Tryck för att ta bort spärren' : 'Tryck för att kräva version ' + cur + ' eller nyare för att få spara'); })()+ // release 685
+    tool('cdbListOpen()', 'ti-list-details', 'Lägg till banor från lista', 'Klistra in namn eller välj förslag för Uppland, Västmanland, Närke och Sigtuna/Arlanda – dubbletter hoppas över, koordinater hämtas')+ // release 690
     tool('cdbBackupOpen()', 'ti-shield-check', 'Säkerhetskopior av banorna', 'Spara en kopia nu, ladda ner som fil eller återställ från en kopia')+ // release 683
     tool('cdbRestoreOpen()', 'ti-database-import', 'Återställ banor', 'Bygger upp listan igen från säkerhetskopior, ronder, tourer, bilder och hålkartor')+ // release 672
     tool('importBulkCourseData()', 'ti-map-plus', 'Importera bandata', BULK_GOLF_COURSES.length+' banor i den inbyggda listan')+
@@ -32985,6 +33132,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '14 december 2026 (690)',
+    items: [
+      { type: 'new', text: 'Bandata → Verktyg → Lägg till banor från lista: klistra in banor, en per rad, eller välj färdiga förslag för Sigtuna/Arlanda, Uppland, Västmanland och Närke (48 banor). Appen markerar banor som redan finns eller har liknande namn, så att dubbletter undviks. Valda banor skapas med land Sverige och får koordinater automatiskt.' }
+    ]
+  },
   {
     date: '14 december 2026 (689)',
     items: [
