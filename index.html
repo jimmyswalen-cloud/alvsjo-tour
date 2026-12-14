@@ -5718,7 +5718,7 @@ async function ymGuide(course, hole) {
         msg('<span style="color:#B4532A">Hittade inte banan på kartan.</span> Kontrollera att banans namn stämmer' + (isAdmin() ? ', eller lägg in koordinater på banan under Bandata.' : ' – en admin kan lägga in koordinater under Bandata.'));
         return;
       }
-      cdb.lat = co.lat; cdb.lng = co.lng; changed = true;
+      cdbPatch(cdb.id, { lat: co.lat, lng: co.lng }); changed = true; // release 695
     }
     if(changed) save();
     msg('<i class="ti ti-loader-2"></i> Ritar upp hålen från OpenStreetMap…<small style="display:block;margin-top:4px;color:var(--text-3)">Första gången kan det ta upp till en minut. Sedan går det direkt för alla.</small>');
@@ -5808,7 +5808,7 @@ function ymeOpen(course, hole, ok) {
       showPushToast('Letar upp banan', course);
       var co = await geocodeOneCourse(cdb);
       if(!co) { alert('Hittade inte banan på kartan. Lägg in koordinater på banan under Bandata först.'); return; }
-      cdb.lat = co.lat; cdb.lng = co.lng; saveCourseDb(); go();
+      cdbPatch(cdb.id, { lat: co.lat, lng: co.lng }); saveCourseDb(); go(); // release 695
     } catch(e) { alert('Kunde inte leta upp banan.'); }
   })();
 }
@@ -6424,7 +6424,7 @@ async function cfFetchCoords(id) {
   if(!co) { if(box) box.innerHTML = '<span style="color:#B45309"><i class="ti ti-alert-triangle"></i> Hittade inte banan på kartan. Öppna den i Google Maps, kopiera koordinaterna och klistra in dem här:</span>' + cfPasteHTML(c); return; } // release 686
   var had = c.lat != null && !isNaN(+c.lat), dist = had ? haversineKm(+c.lat, +c.lng, co.lat, co.lng) : 0;
   if(had && dist > 3 && !confirm('Nya koordinater ligger ' + dist.toFixed(1) + ' km från de gamla. Använda de nya?')) { openCourseProfile(id); return; }
-  c.lat = co.lat; c.lng = co.lng; saveCourseDb();
+  cdbPatch(c.id, { lat: co.lat, lng: co.lng }); saveCourseDb(); // release 695
   try { delete _ym[gbKey(c.name)]; } catch(e) {}
   try { showPushToast('Koordinater sparade', c.name); } catch(e) {}
   openCourseProfile(id);
@@ -29231,6 +29231,10 @@ function saveCourseDb(opts) {
       var ids = {}, names = {};
       local.forEach(function(c){ if(c) { ids[c.id] = 1; names[String(c.name || '').toLowerCase()] = 1; } });
       var keep = srv.filter(function(c){ return c && !ids[c.id] && !deleted[c.id] && !names[String(c.name || '').toLowerCase()]; });
+      // Release 695: en bana som saknar koordinater här men har dem på servern behåller serverns koordinater
+      // (annars kunde en telefon/flik med en äldre kopia nollställa koordinater som hämtats någon annanstans)
+      var srvById = {}; srv.forEach(function(c){ if(c && c.id) srvById[c.id] = c; });
+      local = local.map(function(c){ var sv = c && srvById[c.id]; if(sv && (c.lat == null || c.lng == null || isNaN(+c.lat)) && sv.lat != null && sv.lng != null && !isNaN(+sv.lat) && !c._noCoords) { c = Object.assign({}, c, { lat: sv.lat, lng: sv.lng }); if(!c.land && sv.land) c.land = sv.land; } return c; });
       var merged = local.concat(keep);
       var nDel = srv.filter(function(c){ return c && deleted[c.id]; }).length;
       if(srv.length >= 20 && merged.length < srv.length - nDel - 2) throw new Error('GUARD:' + srv.length + '>' + merged.length);
@@ -32811,6 +32815,7 @@ function geocodeQueryFor(course) {
   return parts.join(', ');
 }
 
+var _geoStat = { ok: 0, blocked: 0, err: 0, lastCode: 0 }; // release 695: hur kartsökningen svarar
 async function geocodeOneCourse(course) {
   // Release 553: flera försök – banor som skapats vid sällskapsrond får land "Sverige" även när de
   // ligger utomlands (t.ex. Campoamor i Spanien), så prova också utan land och med "golf".
@@ -32833,6 +32838,8 @@ async function geocodeOneCourse(course) {
     try {
       if(i) await new Promise(function(r){ setTimeout(r, 1100); }); // Nominatim: max 1 förfrågan/sekund
       var res = await fetch('https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(qs[i]) + '&format=json&limit=1&addressdetails=1', { headers: { 'Accept-Language': 'sv' } });
+      if(!res.ok) { _geoStat.blocked++; _geoStat.lastCode = res.status; if(res.status === 429 || res.status === 403) break; continue; } // release 695
+      _geoStat.ok++;
       var data = await res.json();
       if(data && data.length) {
         // Release 676: landet följer med – sätts på banor som saknar land (avgör Sverige- eller Världen-boken)
@@ -32842,7 +32849,7 @@ async function geocodeOneCourse(course) {
         if(land && !course.land) course.land = land;
         return r;
       }
-    } catch(err) { console.error('Geokodning misslyckades för', qs[i], err); }
+    } catch(err) { _geoStat.err++; console.error('Geokodning misslyckades för', qs[i], err); }
   }
   // Release 686: andra kartsökningen (Photon, också OpenStreetMap men med annan sökmotor som klarar ofullständiga namn bättre)
   for(var j = 0; j < Math.min(qs.length, 5); j++) {
@@ -32881,9 +32888,10 @@ function parseCoordText(str) {
 }
 function cfPasteCoords(id) {
   var c = (courseDb || []).find(function(x){ return x.id === id; }); if(!c || !isAdmin()) return;
-  var el = document.getElementById('cf-paste-' + id), co = parseCoordText(el && el.value);
-  if(!co) { alert('Kunde inte läsa koordinaterna. Klistra in t.ex. 59.495583, 17.625450 eller en länk från Google Maps.'); return; }
-  c.lat = co.lat; c.lng = co.lng; saveCourseDb();
+  var el = document.getElementById('cf-paste-' + id), raw = String(el && el.value || '').trim(), co = parseCoordText(raw);
+  if(!raw) { alert('Rutan är tom – den grå texten är bara ett exempel.\n\nÖppna banan i Google Maps, högerklicka på banan och klicka på siffrorna överst i menyn (då kopieras de). Klistra sedan in dem här och tryck Spara.'); try { el.focus(); } catch(e) {} return; }
+  if(!co) { alert('Kunde inte läsa koordinaterna "' + raw.slice(0, 60) + '". Klistra in t.ex. 59.495583, 17.625450 eller en länk från Google Maps.'); return; }
+  cdbPatch(c.id, { lat: co.lat, lng: co.lng }); saveCourseDb(); // release 695
   try { delete _ym[gbKey(c.name)]; } catch(e) {}
   try { showPushToast('Koordinater sparade', c.name + ' · ' + co.lat.toFixed(5) + ', ' + co.lng.toFixed(5)); } catch(e) {}
   if(!String(c.land || '').trim()) reverseLandFor(c).then(function(l){ if(l) { c.land = l; saveCourseDb(); } });
@@ -32893,7 +32901,7 @@ function cfPasteHTML(c) {
   if(!isAdmin()) return '';
   var q = encodeURIComponent((c.klubb && c.name.indexOf(c.klubb) < 0 ? c.klubb + ' ' : '') + c.name);
   return '<div style="margin-top:8px;width:100%"><div style="font-size:11px;color:var(--text-3);margin-bottom:4px">Eller klistra in koordinater från Google: decimalform, grader (59°29\'44"N 17°37\'31"Ö) eller en Google Maps-länk</div>' +
-    '<div class="row" style="gap:6px;align-items:center"><input id="cf-paste-' + esc(c.id) + '" type="text" placeholder="59.495583, 17.625450" style="flex:1;min-width:0;font-size:13px" onkeydown="if(event.key===\'Enter\')cfPasteCoords(\'' + esc(c.id) + '\')">' +
+    '<div class="row" style="gap:6px;align-items:center"><input id="cf-paste-' + esc(c.id) + '" type="text" placeholder="Klistra in, t.ex. 59.4955, 17.6254" style="flex:1;min-width:0;font-size:13px" onkeydown="if(event.key===\'Enter\')cfPasteCoords(\'' + esc(c.id) + '\')">' +
     '<button class="btn btn-sm btn-primary" onclick="cfPasteCoords(\'' + esc(c.id) + '\')">Spara</button>' +
     '<a class="btn btn-sm" href="https://www.google.com/maps/search/?api=1&query=' + q + '" target="_blank" rel="noopener"><i class="ti ti-brand-google-maps"></i> Google Maps</a></div></div>';
 }
@@ -32930,11 +32938,47 @@ async function setMissingLands() {
   try { renderCourseDbSection(); } catch(e) {}
   showModal('<h3><i class="ti ti-world-check"></i> Klart</h3><p style="font-size:13px;color:var(--text-2)">' + n + ' av ' + list.length + ' banor fick ett land.' + (miss.length ? ' Hittade inte: ' + miss.map(esc).join(', ') + '.' : '') + '</p><div class="row" style="justify-content:flex-end"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
 }
+// Release 695: ÅTERSTÄLL KOORDINATER – banor som saknar koordinater får dem från säkerhetskopiorna
+// (golfapp/courseDbBak0–6 och courseDbManual0–4, först på banans id, sedan på namnet) och från den inbyggda listan.
+function cdbNormName(n) { return String(n || '').toLowerCase().replace(/[–—-]/g, ' ').replace(/\bgolfklubb\b/g, 'gk').replace(/\bgolf club\b/g, 'gc').replace(/[().,]/g, ' ').replace(/\s+/g, ' ').trim(); }
+function cdbCoordsRecover() {
+  if(!isAdmin()) return;
+  var missing = courseDb.filter(function(c){ return c.lat == null || c.lng == null || isNaN(+c.lat); });
+  if(!missing.length) { alert('Alla banor har redan koordinater.'); return; }
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-map-pin-check"></i> Återställ koordinater</h3><p style="font-size:13px;color:var(--text-2)">Letar i säkerhetskopiorna efter koordinater för ' + missing.length + ' banor…</p>', true, true);
+  var ids = []; for(var i = 0; i < 5; i++) ids.push('courseDbManual' + i); for(var j = 0; j < 7; j++) ids.push('courseDbBak' + j);
+  var byId = {}, byName = {}, ok = function(c){ return c && c.lat != null && c.lng != null && !isNaN(+c.lat) && !isNaN(+c.lng) && !(+c.lat === 0 && +c.lng === 0); };
+  Promise.all(ids.map(function(id){ return db.collection('golfapp').doc(id).get().then(function(s){ var d = s.exists ? s.data() : null; return d && Array.isArray(d.courses) ? d : null; }).catch(function(){ return null; }); })).then(function(baks){
+    baks.filter(Boolean).sort(function(a, b){ return (b.at || 0) - (a.at || 0); }).forEach(function(d){
+      d.courses.forEach(function(c){ if(!ok(c)) return; if(c.id && !byId[c.id]) byId[c.id] = c; var k = cdbNormName(c.name); if(k && !byName[k]) byName[k] = c; });
+    });
+    var bulk = {}; (BULK_GOLF_COURSES || []).concat(BULK_PENDING_COURSES || []).forEach(function(c){ if(ok(c)) { var k = cdbNormName(c.name); if(!bulk[k]) bulk[k] = c; } });
+    var n = { id: 0, name: 0, list: 0 }, still = [];
+    missing.forEach(function(c){
+      var k = cdbNormName(c.name), src = byId[c.id], how = 'id';
+      if(!src && byName[k]) { src = byName[k]; how = 'name'; }
+      if(!src && bulk[k]) { src = bulk[k]; how = 'list'; }
+      if(!src) { still.push(c.name); return; }
+      var pt = { lat: +src.lat, lng: +src.lng }; if(!c.land && src.land) pt.land = src.land;
+      cdbPatch(c.id, pt); n[how]++;
+    });
+    var tot = n.id + n.name + n.list;
+    var fin = function(){
+      try { renderCourseDbSection(); } catch(e) {}
+      showModal('<h3 style="margin:0 0 6px"><i class="ti ti-map-pin-check" style="color:var(--green-dark)"></i> ' + tot + ' av ' + missing.length + ' banor fick tillbaka koordinater</h3>' +
+        '<p style="font-size:13px;color:var(--text-2)">' + n.id + ' från säkerhetskopia (samma bana), ' + n.name + ' från säkerhetskopia (samma namn), ' + n.list + ' från den inbyggda banlistan.</p>' +
+        (still.length ? '<p style="font-size:13px;color:var(--text-2)">' + still.length + ' saknas fortfarande – kör Geokoda saknade, eller klistra in från Google i banans profil:</p><div style="max-height:180px;overflow:auto;font-size:12px;color:var(--text-3)">' + still.map(esc).join(', ') + '</div>' : '') +
+        '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">' + (still.length ? '<button class="btn" onclick="closeModal();geocodeMissingCourses()"><i class="ti ti-map-pin-search"></i> Geokoda resten</button>' : '') + '<button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
+    };
+    if(tot) saveCourseDb().then(fin); else fin();
+  });
+}
 async function geocodeMissingCourses() {
   if(!isAdmin()) return;
   var missing = courseDb.filter(function(c){ return c.lat==null || c.lng==null; });
   if(!missing.length) { alert('Alla banor har redan koordinater.'); return; }
-  if(!confirm('Slå upp koordinater för '+missing.length+' banor via OpenStreetMap? Tar ca '+Math.ceil(missing.length*1.1)+' sekunder (en förfrågan i taget för att respektera tjänstens gräns).')) return;
+  if(!confirm('Slå upp koordinater för '+missing.length+' banor via OpenStreetMap? Tar ca '+Math.ceil(missing.length*1.1)+' sekunder (en förfrågan i taget för att respektera tjänstens gräns).\n\nTips: kör först Verktyg → Återställ koordinater – det hämtar koordinater från säkerhetskopiorna på några sekunder.')) return;
+  _geoStat = { ok: 0, blocked: 0, err: 0, lastCode: 0 };
 
   var progressHtml = function(done, total, foundCount) {
     return '<h3><i class="ti ti-map-pin-search"></i> Geokodar banor...</h3>'+
@@ -32959,7 +33003,8 @@ async function geocodeMissingCourses() {
   renderCourseDbSection();
 
   var resultHtml = '<h3><i class="ti ti-map-pin-check"></i> Klart!</h3>'+
-    '<p style="font-size:13px;color:var(--text-2);margin-bottom:10px">'+found+' av '+missing.length+' banor fick koordinater automatiskt.</p>';
+    '<p style="font-size:13px;color:var(--text-2);margin-bottom:10px">'+found+' av '+missing.length+' banor fick koordinater automatiskt.</p>'+
+    (_geoStat.blocked || (_geoStat.err && !_geoStat.ok) ? '<p style="font-size:13px;color:#B45309;margin-bottom:10px"><i class="ti ti-alert-triangle"></i> Kartsökningen (OpenStreetMap) nekade eller svarade inte på '+(_geoStat.blocked+_geoStat.err)+' förfrågningar'+(_geoStat.lastCode?' (kod '+_geoStat.lastCode+')':'')+'. Tjänsten spärrar tillfälligt vid många sökningar – vänta en timme eller använd Återställ koordinater.</p>' : ''); // release 695
   if(notFound.length) {
     resultHtml += '<p style="font-size:13px;color:var(--text-2);margin-bottom:6px">Kunde inte hittas (lägg in manuellt via redigera-knappen):</p>'+
       '<ul style="font-size:12px;color:var(--text-3);margin:0 0 10px 18px">'+notFound.map(function(n){ return '<li>'+esc(n)+'</li>'; }).join('')+'</ul>';
@@ -32993,6 +33038,7 @@ function renderCourseDbSection(targetId) {
   '</div>';
   html += '<details class="cdb-tools"><summary><i class="ti ti-tool"></i> Verktyg'+(pendingCount ? ' <span class="badge badge-gold" style="margin-left:6px">'+pendingCount+' väntande</span>' : '')+'<i class="ti ti-chevron-down cdb-sum-chev"></i></summary><div class="cdb-tool-list">'+
     tool('openCourseMap()', 'ti-map', 'Visa karta', withCoords+' av '+courseDb.length+' banor har koordinater')+
+    (courseDb.length-withCoords ? tool('cdbCoordsRecover()', 'ti-map-pin-check', 'Återställ koordinater', 'Hämtar koordinater från säkerhetskopiorna – snabbt, gör detta först') : '')+ // release 695
     (courseDb.length-withCoords ? tool('geocodeMissingCourses()', 'ti-map-pin-search', 'Geokoda saknade', (courseDb.length-withCoords)+' banor saknar koordinater') : '')+
     (function(){ var nl = courseDb.filter(function(c){ return !String(c.land || '').trim(); }).length; return tool('setMissingLands()', 'ti-world', 'Sätt land på banor', nl ? nl + ' banor saknar land' : 'Alla banor har land'); })()+ // release 679/680
     tool('openCourseDistanceTool()', 'ti-ruler-2', 'Avstånd mellan banor', '')+
@@ -33543,6 +33589,15 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '14 december 2026 (695)',
+    items: [
+      { type: 'new', text: 'Admin: Verktyg → Återställ koordinater. Banor som saknar koordinater får tillbaka dem från säkerhetskopiorna av bandatabasen (först samma bana, sedan samma namn) och från den inbyggda banlistan. Tar några sekunder.' },
+      { type: 'fixed', text: 'Sparar en telefon eller flik med en äldre kopia av banlistan behålls nu koordinaterna som redan finns på servern – de kunde tidigare nollställas.' },
+      { type: 'fixed', text: 'Klistra in koordinater: trycker man Spara med tom ruta förklaras att den grå texten bara är ett exempel och hur man kopierar koordinaterna i Google Maps. Hämta koordinater och inklistrade koordinater sparas nu på samma säkra sätt som verktygen.' },
+      { type: 'fixed', text: 'Geokoda saknade säger nu till om OpenStreetMaps kartsökning spärrar eller inte svarar, i stället för att bara visa att inga banor hittades.' }
+    ]
+  },
   {
     date: '14 december 2026 (694)',
     items: [
