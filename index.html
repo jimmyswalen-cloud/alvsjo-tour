@@ -3301,6 +3301,7 @@ function initFirebaseSync(onFirstLoad) {
     if(fromCache && (!list || !list.length)) return;
     if(!fromCache) { _courseDbFromServer = true; _courseDbServerCount = list ? list.length : 0; }
     courseDb = list || [];
+    try { cdbApplyPending(); } catch(e) {} // release 694
     try { renderHomeCourseReviewWidget(); } catch(e) {}
     if(fromCache) return;
     if(!courseDb.length && isAdmin()) seedCourseDb();
@@ -29206,12 +29207,24 @@ function saveBestRounds() {
 //  • en säkerhetskopia per veckodag (golfapp/courseDbBak0–6) skrivs första gången banorna sparas varje dag.
 var _courseDbFromServer = false, _courseDbServerCount = 0, _courseDbDeleted = {}, _courseDbSaving = null;
 function courseDbMarkDeleted(id) { if(id) _courseDbDeleted[id] = true; }
+// Release 694: ändringar från långa körningar (geokodning, land, import) läggs i en kö per bana och läggs på igen
+// varje gång banlistan uppdateras från servern – annars skrevs de på en gammal kopia och försvann vid sparning.
+var _cdbPending = {};
+function cdbPatch(id, obj) {
+  if(!id || !obj) return;
+  _cdbPending[id] = Object.assign(_cdbPending[id] || {}, obj);
+  var c = courseDb.find(function(x){ return x.id === id; }); if(c) Object.assign(c, obj);
+}
+function cdbApplyPending() {
+  Object.keys(_cdbPending).forEach(function(id){ var c = courseDb.find(function(x){ return x.id === id; }); if(c) Object.assign(c, _cdbPending[id]); });
+}
 function saveCourseDb(opts) {
   opts = opts || {};
   if(!COURSE_DB_REF) return Promise.resolve();
   if(!appMayWrite('banorna')) return Promise.resolve(); // release 685
   if(!_courseDbFromServer) { console.warn('saveCourseDb: listan är inte laddad från servern – sparar inte'); try { showPushToast('Banorna sparades inte', 'Ingen kontakt med servern ännu – försök igen när du har täckning.'); } catch(e) {} return Promise.resolve(); }
-  var local = courseDb.slice(), deleted = Object.assign({}, _courseDbDeleted), backup = null;
+  try { cdbApplyPending(); } catch(e) {}
+  var local = courseDb.slice(), deleted = Object.assign({}, _courseDbDeleted), backup = null, sentPending = Object.keys(_cdbPending);
   var p = db.runTransaction(function(tx){
     return tx.get(COURSE_DB_REF).then(function(snap){
       var srv = (snap.exists && Array.isArray((snap.data() || {}).courses)) ? snap.data().courses : [];
@@ -29231,6 +29244,7 @@ function saveCourseDb(opts) {
     });
   }).then(function(merged){
     _courseDbDeleted = {};
+    sentPending.forEach(function(id){ delete _cdbPending[id]; }); // release 694
     if(merged && merged.length !== courseDb.length) courseDb = merged;
     courseDbDailyBackup(backup);
   }).catch(function(err) {
@@ -29660,7 +29674,8 @@ async function cdbListApply() {
   for(var i = 0; i < made.length; i++) {
     var co = null; try { co = await geocodeOneCourse(made[i]); } catch(e) {}
     // Säkerhet: en svensk bana som hamnar utanför Sverige räknas som miss
-    if(co && co.lat >= 55 && co.lat <= 69.2 && co.lng >= 10.8 && co.lng <= 24.3) { made[i].lat = co.lat; made[i].lng = co.lng; made[i].land = 'Sverige'; ok++; } else { miss.push(made[i].name); made[i].land = 'Sverige'; }
+    if(co && co.lat >= 55 && co.lat <= 69.2 && co.lng >= 10.8 && co.lng <= 24.3) { cdbPatch(made[i].id, { lat: co.lat, lng: co.lng, land: 'Sverige' }); ok++; } else { miss.push(made[i].name); cdbPatch(made[i].id, { land: 'Sverige' }); } // release 694
+    if(ok && (i + 1) % 10 === 0) await saveCourseDb();
     var st = document.getElementById('cdbl-st'); if(st) st.textContent = (i + 1) + ' av ' + made.length + ' · ' + ok + ' fick koordinater';
     if(i < made.length - 1) await new Promise(function(r){ setTimeout(r, 1100); });
   }
@@ -32902,13 +32917,16 @@ async function setMissingLands() {
   var n = 0, miss = [];
   for(var i = 0; i < list.length; i++) {
     var c0 = list[i], land = null;
+    var patch = {};
     if(c0.lat != null && c0.lng != null && !isNaN(+c0.lat)) land = await reverseLandFor(c0);
-    else { var co = await geocodeOneCourse(c0); if(co) { c0.lat = co.lat; c0.lng = co.lng; land = co.land || c0.land || null; } }
-    if(land) { c0.land = land; n++; } else miss.push(c0.name);
+    else { var co = await geocodeOneCourse(c0); if(co) { patch.lat = co.lat; patch.lng = co.lng; land = co.land || c0.land || null; } }
+    if(land) { patch.land = land; n++; } else miss.push(c0.name);
+    if(Object.keys(patch).length) cdbPatch(c0.id, patch); // release 694
+    if(n && (i + 1) % 10 === 0) await saveCourseDb();
     var st = document.getElementById('sml-st'); if(st) st.textContent = (i + 1) + ' av ' + list.length + ' · ' + n + ' klara';
     if(i < list.length - 1) await new Promise(function(r){ setTimeout(r, 1100); });
   }
-  if(n) saveCourseDb();
+  if(n) await saveCourseDb();
   try { renderCourseDbSection(); } catch(e) {}
   showModal('<h3><i class="ti ti-world-check"></i> Klart</h3><p style="font-size:13px;color:var(--text-2)">' + n + ' av ' + list.length + ' banor fick ett land.' + (miss.length ? ' Hittade inte: ' + miss.map(esc).join(', ') + '.' : '') + '</p><div class="row" style="justify-content:flex-end"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
 }
@@ -32929,14 +32947,15 @@ async function geocodeMissingCourses() {
   for(var i=0; i<missing.length; i++) {
     var course = missing[i];
     var coords = await geocodeOneCourse(course);
-    if(coords) { course.lat = coords.lat; course.lng = coords.lng; found++; }
+    if(coords) { var pt = { lat: coords.lat, lng: coords.lng }; if(course.land) pt.land = course.land; cdbPatch(course.id, pt); found++; } // release 694
     else notFound.push(course.name);
+    if(found && (i + 1) % 10 === 0) await saveCourseDb(); // spara löpande var 10:e bana
     var modalBox = document.querySelector('#modal-mc .modal');
     if(modalBox) modalBox.innerHTML = progressHtml(i+1, missing.length, found);
     if(i < missing.length-1) await new Promise(function(r){ setTimeout(r, 1100); });
   }
 
-  saveCourseDb();
+  await saveCourseDb();
   renderCourseDbSection();
 
   var resultHtml = '<h3><i class="ti ti-map-pin-check"></i> Klart!</h3>'+
@@ -33524,6 +33543,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '14 december 2026 (694)',
+    items: [
+      { type: 'fixed', text: 'Geokodning, Sätt land på banor och Lägg till banor från lista kunde tappa koordinater och land. Banlistan uppdaterades från servern medan verktyget arbetade, till exempel när en annan flik eller telefon sparade, och resultatet skrevs då på en gammal kopia. Nu läggs varje resultat i en kö som överlever uppdateringar, och det sparas löpande var tionde bana i stället för först i slutet.' }
+    ]
+  },
   {
     date: '14 december 2026 (693)',
     items: [
