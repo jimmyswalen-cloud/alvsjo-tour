@@ -32941,7 +32941,37 @@ async function setMissingLands() {
 // Release 695: ÅTERSTÄLL KOORDINATER – banor som saknar koordinater får dem från säkerhetskopiorna
 // (golfapp/courseDbBak0–6 och courseDbManual0–4, först på banans id, sedan på namnet) och från den inbyggda listan.
 function cdbNormName(n) { return String(n || '').toLowerCase().replace(/[–—-]/g, ' ').replace(/\bgolfklubb\b/g, 'gk').replace(/\bgolf club\b/g, 'gc').replace(/[().,]/g, ' ').replace(/\s+/g, ' ').trim(); }
-function cdbCoordsRecover() {
+// Release 696: en fil kan läggas till som källa – antingen appens egen nedladdade kopia ({courses:[...]}) eller
+// dokumentet golfapp/courseDb hämtat från Firestores tidsmaskin (PITR) i Cloud Shell (Firestore REST-format med "fields").
+function cdbFsVal(v) {
+  if(!v || typeof v !== 'object') return v;
+  if('stringValue' in v) return v.stringValue; if('doubleValue' in v) return +v.doubleValue; if('integerValue' in v) return +v.integerValue;
+  if('booleanValue' in v) return v.booleanValue; if('nullValue' in v) return null;
+  if('arrayValue' in v) return ((v.arrayValue || {}).values || []).map(cdbFsVal);
+  if('mapValue' in v) { var o = {}, f = (v.mapValue || {}).fields || {}; Object.keys(f).forEach(function(k){ o[k] = cdbFsVal(f[k]); }); return o; }
+  return v;
+}
+function cdbCoursesFromJson(j) {
+  if(!j) return null;
+  if(Array.isArray(j)) { var a = j.find(function(x){ return x && (x.fields || x.document); }); if(a) j = a.document || a; else return j; }
+  if(j.document) j = j.document;
+  if(j.fields && j.fields.courses) return cdbFsVal(j.fields.courses);
+  if(Array.isArray(j.courses)) return j.courses;
+  return null;
+}
+function cdbCoordsFromFile(file) {
+  if(!file || !isAdmin()) return;
+  var rd = new FileReader();
+  rd.onload = function(){
+    var list = null; try { list = cdbCoursesFromJson(JSON.parse(rd.result)); } catch(e) {}
+    if(!list || !list.length) { alert('Hittade ingen banlista i filen. Använd filen från Cloud Shell (golfapp/courseDb) eller en nedladdad kopia av banorna.'); return; }
+    var withC = list.filter(function(c){ return c && c.lat != null && !isNaN(+c.lat); }).length;
+    if(!withC) { alert('Filen har ' + list.length + ' banor men ingen av dem har koordinater. Prova en tidigare tidpunkt.'); return; }
+    cdbCoordsRecover(list, file.name + ' (' + withC + ' av ' + list.length + ' banor har koordinater)');
+  };
+  rd.readAsText(file);
+}
+function cdbCoordsRecover(fileCourses, fileLabel) {
   if(!isAdmin()) return;
   var missing = courseDb.filter(function(c){ return c.lat == null || c.lng == null || isNaN(+c.lat); });
   if(!missing.length) { alert('Alla banor har redan koordinater.'); return; }
@@ -32949,6 +32979,7 @@ function cdbCoordsRecover() {
   var ids = []; for(var i = 0; i < 5; i++) ids.push('courseDbManual' + i); for(var j = 0; j < 7; j++) ids.push('courseDbBak' + j);
   var byId = {}, byName = {}, ok = function(c){ return c && c.lat != null && c.lng != null && !isNaN(+c.lat) && !isNaN(+c.lng) && !(+c.lat === 0 && +c.lng === 0); };
   Promise.all(ids.map(function(id){ return db.collection('golfapp').doc(id).get().then(function(s){ var d = s.exists ? s.data() : null; return d && Array.isArray(d.courses) ? d : null; }).catch(function(){ return null; }); })).then(function(baks){
+    if(fileCourses) baks.unshift({ at: 9e15, courses: fileCourses }); // release 696: filen först
     baks.filter(Boolean).sort(function(a, b){ return (b.at || 0) - (a.at || 0); }).forEach(function(d){
       d.courses.forEach(function(c){ if(!ok(c)) return; if(c.id && !byId[c.id]) byId[c.id] = c; var k = cdbNormName(c.name); if(k && !byName[k]) byName[k] = c; });
     });
@@ -32966,9 +32997,10 @@ function cdbCoordsRecover() {
     var fin = function(){
       try { renderCourseDbSection(); } catch(e) {}
       showModal('<h3 style="margin:0 0 6px"><i class="ti ti-map-pin-check" style="color:var(--green-dark)"></i> ' + tot + ' av ' + missing.length + ' banor fick tillbaka koordinater</h3>' +
-        '<p style="font-size:13px;color:var(--text-2)">' + n.id + ' från säkerhetskopia (samma bana), ' + n.name + ' från säkerhetskopia (samma namn), ' + n.list + ' från den inbyggda banlistan.</p>' +
+        '<p style="font-size:13px;color:var(--text-2)">' + n.id + ' från ' + (fileLabel ? 'fil/' : '') + 'säkerhetskopia (samma bana), ' + n.name + ' från ' + (fileLabel ? 'fil/' : '') + 'säkerhetskopia (samma namn), ' + n.list + ' från den inbyggda banlistan.' + (fileLabel ? '<br>Fil: ' + esc(fileLabel) : '') + '</p>' +
+        (!tot && !fileLabel ? '<p style="font-size:13px;color:#B45309">Säkerhetskopiorna i appen är tagna efter att koordinaterna försvann. Hämta en äldre version av banlistan med Firestores tidsmaskin (Cloud Shell) och läs in den här.</p>' : '') +
         (still.length ? '<p style="font-size:13px;color:var(--text-2)">' + still.length + ' saknas fortfarande – kör Geokoda saknade, eller klistra in från Google i banans profil:</p><div style="max-height:180px;overflow:auto;font-size:12px;color:var(--text-3)">' + still.map(esc).join(', ') + '</div>' : '') +
-        '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px">' + (still.length ? '<button class="btn" onclick="closeModal();geocodeMissingCourses()"><i class="ti ti-map-pin-search"></i> Geokoda resten</button>' : '') + '<button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
+        '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap">' + (still.length ? '<button class="btn" onclick="document.getElementById(\'cdbco-file\').click()"><i class="ti ti-file-upload"></i> Läs in fil</button><input type="file" id="cdbco-file" accept=".json,application/json" style="display:none" onchange="closeModal();cdbCoordsFromFile(this.files[0]);this.value=\'\'"><button class="btn" onclick="closeModal();geocodeMissingCourses()"><i class="ti ti-map-pin-search"></i> Geokoda resten</button>' : '') + '<button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
     };
     if(tot) saveCourseDb().then(fin); else fin();
   });
@@ -33589,6 +33621,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '14 december 2026 (696)',
+    items: [
+      { type: 'new', text: 'Återställ koordinater kan läsa in en fil: en äldre version av banlistan hämtad med Firestores tidsmaskin i Cloud Shell, eller en nedladdad kopia av banorna. Bara koordinaterna tas från filen – scorekort och annat rörs inte.' }
+    ]
+  },
   {
     date: '14 december 2026 (695)',
     items: [
