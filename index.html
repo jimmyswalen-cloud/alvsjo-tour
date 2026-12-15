@@ -2508,6 +2508,19 @@ function pickCourseImageP(name, after) {
     compressImage(f, 900, 1600, 0.9, function(d){ showCropModal(d, 1.7, function(cropped){ try { showPushToast('Laddar upp bilden', name); } catch(e) {} saveCourseImageP(name, cropped, function(url){ try { showPushToast(url ? 'Stående bild sparad' : 'Kunde inte spara bilden', name); } catch(e) {} if(after) after(url); try { renderHomeNextRoundWidget(); } catch(e) {} }); }); }); };
   inp.click();
 }
+// Release 697: vanlig liggande banbild från banprofilen – samma lagring som övriga banbilder (saveCourseImage)
+function pickCourseImageL(name, after) {
+  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = function(){ var f = inp.files && inp.files[0]; if(!f) return;
+    try { showPushToast('Laddar upp banbilden', name); } catch(e) {}
+    compressImage(f, 1600, 1200, 0.88, function(d){ saveCourseImage(name, d, function(url){
+      var key = courseKey(name);
+      if(url && key) { if(courseBank[key]) courseBank[key].url = url; else courseBank[key] = { displayName: name, url: url }; }
+      try { showPushToast(url ? 'Banbild sparad' : 'Kunde inte spara bilden', name); } catch(e) {}
+      if(after) after(url); try { renderHomeNextRoundWidget(); } catch(e) {}
+    }); }); };
+  inp.click();
+}
 // Stående bild som fyller hela kortets bildyta
 function homeTilePortraitHTML(img, gray, posX) {
   return '<div style="width:96px;flex-shrink:0;position:relative;overflow:hidden;background:#0E1411"><img src="' + img + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:' + (posX == null ? 50 : posX) + '% 50%;display:block' + (gray ? ';filter:grayscale(60%)' : '') + '"></div>';
@@ -6411,8 +6424,10 @@ function cfEditorRemoveTm() {
 function cfCoordsHTML(c) {
   var has = c.lat != null && c.lng != null && !isNaN(+c.lat);
   var h = '<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--text-2)" id="cf-coords-' + esc(c.id) + '">' +
-    (has ? '<span><i class="ti ti-map-pin" style="color:var(--green-dark)"></i> ' + (+c.lat).toFixed(5) + ', ' + (+c.lng).toFixed(5) + ' · <a href="https://www.openstreetmap.org/?mlat=' + (+c.lat) + '&mlon=' + (+c.lng) + '#map=15/' + (+c.lat) + '/' + (+c.lng) + '" target="_blank" rel="noopener">Visa på karta</a></span>'
+    (has ? '<span><i class="ti ti-map-pin" style="color:var(--green-dark)"></i> ' + (+c.lat).toFixed(5) + ', ' + (+c.lng).toFixed(5) + '</span>'
          : '<span style="color:#B45309"><i class="ti ti-map-pin-off"></i> Banan saknar koordinater – behövs för kartor, hålkartor och Nära mig.</span>');
+  // Release 697: Visa på karta som knapp (Google Maps) – utan koordinater söks banan upp på namnet så man kan kopiera dem
+  h += '<a class="btn btn-sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(has ? (+c.lat) + ',' + (+c.lng) : (c.name || '') + ' golf') + '"><i class="ti ti-map-2"></i> ' + (has ? 'Visa på karta' : 'Sök på karta') + '</a>';
   if(isAdmin()) h += '<button class="btn btn-sm" onclick="cfFetchCoords(\'' + esc(c.id) + '\')"><i class="ti ti-current-location"></i> ' + (has ? 'Hämta om koordinater' : 'Hämta koordinater') + '</button>';
   if(!has) h += cfPasteHTML(c); // release 686
   return h + '</div>';
@@ -6432,12 +6447,17 @@ async function cfFetchCoords(id) {
 function cfProfileHTML(c) {
   if(!c) return '';
   var h = cfCoordsHTML(c);
+  // Release 697: vanlig (liggande) banbild kan läggas till eller bytas direkt i banprofilen
+  var lim = getCourseImage(c.name), cnL = esc(c.name).replace(/'/g, '&#39;');
+  if(lim || isAdmin()) h += '<div class="row" style="gap:10px;align-items:center;margin-top:10px">' + (lim ? '<img src="' + lim + '" style="width:74px;height:44px;object-fit:cover;border-radius:7px;border:1px solid var(--border)">' : '') +
+    '<div style="flex:1;font-size:12px;color:var(--text-2)">' + (lim ? 'Banbild (liggande)' : 'Ingen banbild') +
+    (isAdmin() ? '<div class="row" style="gap:6px;margin-top:4px"><button class="btn btn-sm" onclick="pickCourseImageL(\'' + cnL + '\',function(){openCourseProfile(\'' + esc(c.id) + '\')})"><i class="ti ti-photo-up"></i> ' + (lim ? 'Byt banbild' : 'Lägg till banbild') + '</button></div>' : '') + '</div></div>';
   // Release 659: stående bild för startsidan
   var ip = getCourseImageP(c.name), cn = esc(c.name).replace(/'/g, '&#39;'), li = getCourseImage(c.name), cx = getCourseCropX(c.name);
   if(ip || li || isAdmin()) h += '<div class="row" style="gap:10px;align-items:center;margin-top:10px">' + (ip ? '<img src="' + ip + '" style="width:44px;height:74px;object-fit:cover;border-radius:7px;border:1px solid var(--border)">' : (li ? '<img id="cf-crop-prev" src="' + li + '" style="width:44px;height:74px;object-fit:cover;object-position:' + cx + '% 50%;border-radius:7px;border:1px solid var(--border)">' : '')) +
     '<div style="flex:1;font-size:12px;color:var(--text-2)">' + (ip ? 'Stående bild för startsidan' : (li ? 'Automatiskt utsnitt för startsidan' : 'Ingen stående bild för startsidan')) +
     (!ip && li && isAdmin() ? '<div class="row" style="gap:6px;align-items:center;margin-top:4px"><i class="ti ti-arrows-horizontal" style="color:var(--text-3)"></i><input type="range" min="0" max="100" step="1" value="' + cx + '" style="flex:1;margin:0" oninput="var p=document.getElementById(\'cf-crop-prev\');if(p)p.style.objectPosition=this.value+\'% 50%\'" onchange="saveCourseCropX(\'' + cn + '\',this.value,function(){try{showPushToast(\'Utsnitt sparat\',\'' + cn + '\')}catch(e){}})"></div>' : '') +
-    (isAdmin() ? '<div class="row" style="gap:6px;margin-top:4px"><button class="btn btn-sm" onclick="pickCourseImageP(\'' + cn + '\',function(){openCourseProfile(\'' + esc(c.id) + '\')})"><i class="ti ti-photo-up"></i> ' + (ip ? 'Byt' : 'Lägg till') + '</button>' + (ip ? '<button class="btn btn-sm" style="color:#dc2626" onclick="if(confirm(\'Ta bort den stående bilden?\'))removeCourseImageP(\'' + cn + '\',function(){openCourseProfile(\'' + esc(c.id) + '\')})"><i class="ti ti-trash"></i></button>' : '') + '</div>' : '') + '</div></div>';
+    (isAdmin() ? '<div class="row" style="gap:6px;margin-top:4px"><button class="btn btn-sm" onclick="pickCourseImageP(\'' + cn + '\',function(){openCourseProfile(\'' + esc(c.id) + '\')})"><i class="ti ti-photo-up"></i> ' + (ip ? 'Byt stående bild' : 'Lägg till stående bild') + '</button>' + (ip ? '<button class="btn btn-sm" style="color:#dc2626" onclick="if(confirm(\'Ta bort den stående bilden?\'))removeCourseImageP(\'' + cn + '\',function(){openCourseProfile(\'' + esc(c.id) + '\')})"><i class="ti ti-trash"></i></button>' : '') + '</div>' : '') + '</div></div>';
   if(!c.holePars || !c.holePars.length) return h;
   if(c.tm && c.tm.holePars) {
     var diff = c.holePars.map(function(p, i){ return (+p !== +c.tm.holePars[i] || +((c.holeHcpIndex || [])[i]) !== +((c.tm.holeHcpIndex || [])[i])) ? i + 1 : 0; }).filter(Boolean);
@@ -33621,6 +33641,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '15 december 2026 (697)',
+    items: [
+      { type: 'new', text: 'Banprofilen: admin kan lägga till eller byta banans vanliga (liggande) banbild direkt i profilen, bredvid den stående bilden för startsidan. Knapparna heter nu Lägg till banbild och Lägg till stående bild.' },
+      { type: 'improved', text: 'Banprofilen: Visa på karta är nu en knapp som öppnar banan i Google Maps. Saknar banan koordinater heter knappen Sök på karta och letar upp banan på namnet, så att du kan kopiera koordinaterna och klistra in dem.' }
+    ]
+  },
   {
     date: '14 december 2026 (696)',
     items: [
