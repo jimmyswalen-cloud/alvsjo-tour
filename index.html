@@ -990,6 +990,7 @@ html.v-upd body{background:#2A150A}
 .scb-t td{text-align:center;padding:0;height:34px;border-bottom:1px solid #E3D6B5;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .scb-t td+td{border-left:1px solid #EFE4C8}
 .scb-t tr.scb-h td{background:#1F4D33;color:#F4EAD0;height:28px;font-size:11.5px;font-weight:700;letter-spacing:.02em}
+.scb-t tr.scb-st td{background:#173D28;color:#F4EAD0;height:26px;font-size:12.5px;font-weight:800;text-align:center;border-bottom:1px solid rgba(240,207,126,.35)}.scb-t tr.scb-st td.lbl{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#CFC3A0}.scb-t tr.scb-st .u{color:#FF9B8A}.scb-t tr.scb-st .o{color:#9FD3FF}.scb-t tr.scb-st small{font-size:9.5px;font-weight:600;opacity:.8;margin-left:2px}
 .scb-hc{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 1px 3px;line-height:1.1}.scb-hc span{letter-spacing:.06em}.scb-hc span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .scb-av{width:26px;height:26px;border-radius:50%;object-fit:cover;border:1.5px solid #F0CF7E;display:block;flex-shrink:0;background:#2E6B48}.scb-av-i{display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#F4EAD0}
 .scb-t tr.scb-h td.pen{background:#2E6B48;box-shadow:inset 0 -3px 0 #F0CF7E}
@@ -6829,6 +6830,8 @@ function scbCardHTML(o) {
     (pages > 1 ? '<span class="scb-pg"><button type="button" onclick="_scbPage=(_scbPage+' + (pages - 1) + ')%' + pages + ';' + o.rerender + '" aria-label="Föregående spelare">‹</button><span>' + (_scbPage + 1) + '/' + pages + '</span><button type="button" onclick="_scbPage=(_scbPage+1)%' + pages + ';' + o.rerender + '" aria-label="Fler spelare">›</button></span>' : '') + '</div>';
   h += '<table class="scb-t"><colgroup><col style="width:34px"><col style="width:30px"><col style="width:30px">' + cols.map(function(){ return '<col>'; }).join('') + '</colgroup>';
   var _nm = scbNames(o.cols), _nmOf = {}; o.cols.forEach(function(c, i){ _nmOf[c.key] = _nm[i]; });
+  // Release 700: rad ovanför namnen med hur spelaren ligger till (netto mot par eller poäng i stableford)
+  if(o.standing) h += '<tr class="scb-st"><td colspan="3" class="lbl">' + esc(o.standing.label || 'Läge') + '</td>' + cols.map(function(c){ var st = o.standing.by[c.key]; return '<td>' + (st ? '<span class="' + (st.cls || '') + '">' + esc(st.txt) + '</span>' + (st.sub ? '<small>' + esc(st.sub) + '</small>' : '') : '') + '</td>'; }).join('') + '</tr>';
   h += '<tr class="scb-h"><td>Hål</td><td>Par</td><td>Idx</td>' + cols.map(function(c){ return '<td class="' + (o.pen === c.key ? 'pen' : '') + '" title="' + esc(c.name || '') + '"><div class="scb-hc">' + scbAvatar(c) + '<span>' + esc(_nmOf[c.key] || scbShort(c.name)) + '</span></div></td>'; }).join('') + '</tr>';
   var sumPar = 0, sums = cols.map(function(){ return 0; }), cnt = cols.map(function(){ return 0; });
   for(var i = S0; i <= S1; i++) {
@@ -6864,7 +6867,22 @@ function scbLiveHTML(d, hole, n, submittedPis, admin) {
   var _ft = null; try { _ft = findTourAndEventById(d.eventId); } catch(x) {}
   var cols = d.players.map(function(p){ var tp = _ft && _ft.tour && _ft.tour.players ? _ft.tour.players[p.pi] : null; return { key: String(p.pi), name: p.name, user: tp && tp.username, sc: (d.scores || {})[p.pi], pt: (d.putts || {})[p.pi], locked: !!submittedPis[p.pi] && !admin }; });
   var pen = null; var miss = d.players.find(function(p){ return typeof ((d.scores || {})[p.pi] || {})[hole] !== 'number' && !submittedPis[p.pi]; }); if(miss) pen = String(miss.pi);
-  return scbCardHTML({ n: n, pars: d.holePars, idx: d.holeHcpIndex || [], cols: cols, cur: hole, pen: pen, noPutts: isLiveSim(), rerender: 'renderLiveScoringView()',
+  var standing = null; // release 700
+  try {
+    var _rows = _ft ? computeLiveStandingsRows([d], _ft.tour, _ft.event) : [];
+    var _played = _rows.filter(function(r){ return r.thru > 0; });
+    if(_played.length) {
+      var _stab = _played[0].isStab;
+      standing = { label: _stab ? 'Poäng' : 'Netto', by: {} };
+      _played.forEach(function(r){
+        var v = r.diff;
+        standing.by[String(r.pi)] = _stab
+          ? { txt: (r.poang != null ? r.poang : 0) + ' p', cls: v > 0 ? 'u' : (v < 0 ? 'o' : '') }
+          : { txt: v === 0 ? 'E' : (v > 0 ? '+' + v : '' + v), cls: v < 0 ? 'u' : (v > 0 ? 'o' : ''), sub: 'netto' };
+      });
+    }
+  } catch(x) { console.warn('scb standing', x); }
+  return scbCardHTML({ n: n, pars: d.holePars, idx: d.holeHcpIndex || [], cols: cols, cur: hole, pen: pen, noPutts: isLiveSim(), rerender: 'renderLiveScoringView()', standing: standing,
     tap: function(key, hh){ return '_liveScoring.activeHole=' + hh + ';openLivePicker(' + key + ')'; } }) +
     '<p class="scb-hint">Tryck i en ruta för att föra in slag och puttar.</p>';
 }
@@ -25926,7 +25944,7 @@ function renderLiveGridHTML() {
     '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:6px;flex-wrap:wrap">'+
       (liveShcpLockedForBoll(d) ? '' : '<button class="btn btn-sm" onclick="_liveScoring.mode=\'shcp\';renderLiveShcpHTML()"><i class="ti ti-settings"></i> Ändra SHCP</button>')+
       (canSwitchBoll ? '<button class="btn btn-sm" onclick="closeModal();setTimeout(function(){openLiveScoringBollPicker(\''+d.eventId+'\','+_liveScoring.gIdx+')},60)"><i class="ti ti-users"></i> Byt boll</button>' : '')+
-      '<button class="btn btn-sm" title="Se hela live-tabellen" onclick="openLiveFollow(\''+d.eventId+'\')"><i class="ti ti-trophy" style="color:var(--gold)"></i> Live-tabell</button>'+
+      '<button class="btn btn-sm" title="Se hela live-tabellen" onclick="openLiveFollowFromScoring(\''+d.eventId+'\')"><i class="ti ti-trophy" style="color:var(--gold)"></i> Live-tabell</button>'+
     '</div>'+
     '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:14px;gap:6px">'+
       '<button class="btn" style="padding:18px 20px;font-size:20px" onclick="liveGridChangeHole(-1)" '+(hole<=1?'disabled':'')+'><i class="ti ti-chevron-left"></i></button>'+
@@ -25947,11 +25965,33 @@ function renderLiveGridHTML() {
     '<p style="font-size:11px;color:var(--text-3);margin:8px 0 0">'+filledCount+' av '+d.players.length+' klara för hålet. Tryck på en spelares slag-knapp för att mata in - valfri ordning.</p>'+
     liveSideBetOverviewHTML(d)+
     liveRoundProgressHTML(d, totalHoles, allComplete, allComplete && completionBanner.indexOf('inte inskickade') >= 0)+
+    liveBollSummaryHTML(d)+ // release 699
     '<div class="row" style="justify-content:flex-end;margin-top:16px">'+
       '<button class="btn" onclick="closeLiveScoringSafe()">Stäng</button>'+
     '</div>';
 }
 
+// Release 699: summering av bollen under scorekortet (samma stil som sällskapsrondernas leaderboard).
+// Räknas med computeLiveStandingsRows – samma siffror som Live-tabellen visar.
+function liveBollSummaryHTML(d) {
+  try {
+    var f = findTourAndEventById(d.eventId); if(!f) return '';
+    var rows = computeLiveStandingsRows([d], f.tour, f.event).filter(function(r){ return r.thru > 0; });
+    if(!rows.length) return '';
+    var isStab = rows[0].isStab;
+    var fmt = function(v){ return v == null ? '' : (v === 0 ? 'E' : (v > 0 ? '+' + v : '' + v)); };
+    var res = {
+      key: isStab ? 'stableford' : 'stroke', title: isStab ? 'Stableford' : 'Slagspel · Netto',
+      rows: rows.map(function(r){ return {
+        name: r.name,
+        sub: (r.thru >= r.totalHoles ? 'Klar' : r.thru + ' hål') + ' · brutto ' + r.brutto + ' · netto ' + r.netto + (!isStab && r.poang != null ? ' · ' + r.poang + ' p' : ''),
+        main: isStab ? (r.poang != null ? r.poang + ' p' : '') : fmt(r.diff)
+      }; })
+    };
+    var h = cfBoardHTML(res, 'Er boll').replace(/<i class="ti ti-info-circle"[^>]*><\/i>/, '');
+    return '<div style="margin-top:14px">' + h + '<button class="btn btn-sm" style="width:100%;justify-content:center" onclick="openLiveFollowFromScoring(\'' + d.eventId + '\')"><i class="ti ti-trophy" style="color:var(--gold)"></i> Hela live-tabellen</button></div>';
+  } catch(e) { console.warn('liveBollSummaryHTML', e); return ''; }
+}
 // Release 416: status per spelare i bollen - inskickat, godkänt eller saknas.
 function liveSubmitStatusHTML(d, found) {
   var subs = (found && found.event && found.event.scoreSubmissions) || [];
@@ -26864,7 +26904,14 @@ function currentLiveScoringDocIds(e) {
 // tourId är valfritt - behövs bara om funktionen anropas UTANFÖR en aktiv tour-kontext
 // (t.ex. från "Live-tabell"-genvägen i "Kommande runda" på startsidan, där getTour()
 // annars skulle returnera undefined eftersom ingen tour är "aktiv" där).
-function openLiveFollow(eid, tourId) {
+// Release 698: Live-tabell öppnad inifrån scoringen – när tabellen stängs öppnas samma boll igen
+function openLiveFollowFromScoring(eid) {
+  var gIdx = _liveScoring && _liveScoring.gIdx;
+  openLiveFollow(eid, null, gIdx == null ? null : function(){
+    setTimeout(function(){ if(!document.getElementById('modal-mc')) openLiveScoring(eid, gIdx); }, 80);
+  });
+}
+function openLiveFollow(eid, tourId, onClose) {
   var t = tourId ? S.tours.find(function(x){ return x.id === tourId; }) : getTour();
   if(!t) { alert('Kunde inte hitta touren.'); return; }
   var e = t.events.find(function(x){ return x.id === eid; });
@@ -26887,6 +26934,7 @@ function openLiveFollow(eid, tourId) {
   _afterModalClose = function(){
     if(followSession.unsub) { try { followSession.unsub(); } catch(x) {} followSession.unsub = null; }
     _liveStandingsBackTo = null;
+    if(onClose) onClose(); // release 698
   };
 
   var validIds = currentLiveScoringDocIds(e);
@@ -33641,6 +33689,24 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '15 december 2026 (700)',
+    items: [
+      { type: 'new', text: 'Live scoring i touren: scorekortet har en ny rad ovanför spelarnamnen som visar hur var och en ligger till just nu – netto mot par i slagspel (t.ex. −2 netto) eller poäng i poängbogey. Röd siffra betyder under par/bättre än par, blå över.' }
+    ]
+  },
+  {
+    date: '15 december 2026 (699)',
+    items: [
+      { type: 'new', text: 'Live scoring i touren: under scorekortet visas nu en summering av bollen, likt sällskapsronderna – varje spelares ställning mot par (eller poäng i stableford), antal hål, brutto och netto. Siffrorna är desamma som i Live-tabellen, och en knapp leder vidare till hela tabellen.' }
+    ]
+  },
+  {
+    date: '15 december 2026 (698)',
+    items: [
+      { type: 'improved', text: 'Live scoring: öppnar du Live-tabell inifrån scoringen kommer du tillbaka till din boll och ditt scorekort när du stänger tabellen, i stället för att hamna på tourerna.' }
+    ]
+  },
   {
     date: '15 december 2026 (697)',
     items: [
