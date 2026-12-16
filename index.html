@@ -25667,7 +25667,11 @@ function reconcileLiveDocPlayers(ref, d, g, t, e) {
 // ordinarie deltävlingar är klara och stängda. Är någon inte det visas vad som saknas, och man
 // kommer direkt till den ofärdiga ronden i stället för till finalen.
 function finalBlockers(t) {
-  return (t && t.events || []).map(function(e, i){ return { e: e, i: i }; }).filter(function(x){ return !x.e.isFinal && !x.e.closed && !x.e.pacedWaiting; });
+  // Deltävlingar utan anmälningar och utan inlämnade resultat räknas som inställda och spärrar inte finalen
+  return (t && t.events || []).map(function(e, i){ return { e: e, i: i }; }).filter(function(x){ var e = x.e;
+    if(e.isFinal || e.closed || e.pacedWaiting) return false;
+    var regs = (e.registrations || []).filter(function(r){ return !(r && typeof r === 'object' && r.declined); });
+    return regs.length > 0 || (e.scoreSubmissions || []).length > 0; });
 }
 function finalBlockerInfo(t, e) {
   var regs = e.registrations || [];
@@ -25927,6 +25931,35 @@ function confirmLiveShcp() {
 // efter det en picker för antal puttar (frivilligt, går att hoppa över) -
 // sen är man tillbaka här och kan välja NÄSTA spelare, i valfri ordning,
 // tills alla är klara för hålet.
+// Release 707: bollens scorekort sparas när ronden startar. Har banans scorekort (eller dess Trackman-version
+// i simulator-tourer) ändrats efter det visas en ruta med knappen "Använd banans scorekort". Slagen ligger kvar –
+// bara par och index byts, och nettot räknas om.
+function liveCourseCardFor(d) {
+  var t = null, e = null;
+  try { t = getTour(); e = t && (t.events || []).find(function(x){ return x.id === d.eventId; }); } catch(x) {}
+  var c = e ? eventCourse(e) : null;
+  if(!c) { var nm = String(d.courseName || '').toLowerCase(); c = (courseDb || []).find(function(x){ return x.name.toLowerCase() === nm; }); }
+  return c && c.holePars && c.holePars.length ? c : null;
+}
+function liveCardStaleHTML(d) {
+  if(!d || d.submitted) return '';
+  var c = liveCourseCardFor(d); if(!c) return '';
+  var a = (d.holePars || []).map(Number), b = c.holePars.map(Number), ai = (d.holeHcpIndex || []).map(Number), bi = (c.holeHcpIndex || []).map(Number);
+  if(a.length !== b.length) return '';
+  var diff = []; for(var i = 0; i < a.length; i++) if(a[i] !== b[i] || (bi.length && ai[i] !== bi[i])) diff.push(i + 1);
+  if(!diff.length) return '';
+  return '<div style="background:#FFF1E0;border:1px solid #F0B37A;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;color:#7A3A00">' +
+    '<div style="font-weight:800;margin-bottom:2px"><i class="ti ti-alert-triangle"></i> Scorekortet skiljer sig från banans</div>' +
+    'Bollen använder scorekortet som gällde när ronden startade. ' + esc(c.name) + (c._tm ? ' (Trackman-versionen)' : '') + ' har annat par/index på hål ' + diff.join(', ') + '. Slagen ligger kvar – bara par och index byts.' +
+    '<div style="margin-top:8px"><button class="btn btn-sm btn-primary" onclick="liveUseCourseCard()"><i class="ti ti-refresh"></i> Använd banans scorekort</button></div></div>';
+}
+function liveUseCourseCard() {
+  var d = _liveScoring && _liveScoring.data; if(!d) return;
+  var c = liveCourseCardFor(d); if(!c) return;
+  if(!confirm('Byta bollens par och index till banans scorekort (' + c.name + ')? Slagen ligger kvar.')) return;
+  liveScoringRef().update({ holePars: c.holePars.map(Number), holeHcpIndex: (c.holeHcpIndex || []).map(Number), courseFixed: { at: Date.now(), by: (currentUser && currentUser.username) || '', fromCourse: true }, updatedAt: Date.now() })
+    .catch(function(err){ alert('Kunde inte uppdatera scorekortet: ' + (err && err.message || err)); });
+}
 function renderLiveGridHTML() {
   var d = _liveScoring.data;
   var el = document.getElementById('live-scoring-modal-body');
@@ -26033,6 +26066,7 @@ function renderLiveGridHTML() {
 
   el.innerHTML =
     completionBanner+
+    liveCardStaleHTML(d)+ // release 707
     '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:6px;flex-wrap:wrap">'+
       (liveShcpLockedForBoll(d) ? '' : '<button class="btn btn-sm" onclick="_liveScoring.mode=\'shcp\';renderLiveShcpHTML()"><i class="ti ti-settings"></i> Ändra SHCP</button>')+
       (canSwitchBoll ? '<button class="btn btn-sm" onclick="closeModal();setTimeout(function(){openLiveScoringBollPicker(\''+d.eventId+'\','+_liveScoring.gIdx+')},60)"><i class="ti ti-users"></i> Byt boll</button>' : '')+
@@ -33852,6 +33886,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '16 december 2026 (707)',
+    items: [
+      { type: 'fix', text: 'Livescoring: bollens scorekort sparas när ronden startar. Har banans scorekort rättats efter det (eller har banan en Trackman-version i simulator-tourer) visas nu rutan "Scorekortet skiljer sig från banans" med de hål som skiljer, och knappen "Använd banans scorekort". Slagen ligger kvar – bara par och index byts och nettot räknas om.' }
+    ]
+  },
+  {
+    date: '16 december 2026 (706)',
+    items: [
+      { type: 'changed', text: 'Finalspärren (703) räknar inte deltävlingar som saknar både anmälningar och inlämnade resultat – de ses som inställda och stoppar inte finalen.' }
+    ]
+  },
   {
     date: '16 december 2026 (705)',
     items: [
