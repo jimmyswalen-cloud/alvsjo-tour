@@ -32912,13 +32912,18 @@ async function geocodeOneCourse(course) {
   if(bare && bare.length > 3 && bare !== club) { qs.push(bare + ' golf'); qs.push(bare); }
   if(!course.land) qs.push(geocodeQueryFor(course));
   qs = qs.filter(function(q, i){ return q && qs.indexOf(q) === i; });
+  // Release 702: svenska banor söks bara i Sverige. Tidigare kunde reservsökningen på bara namnet ("Sala",
+  // "Tobo", "Chalmers") träffa en ort i Kina, Japan eller Australien.
+  var swe = geoIsSwedishCourse(course);
   for(var i = 0; i < qs.length; i++) {
     try {
       if(i) await new Promise(function(r){ setTimeout(r, 1100); }); // Nominatim: max 1 förfrågan/sekund
-      var res = await fetch('https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(qs[i]) + '&format=json&limit=1&addressdetails=1', { headers: { 'Accept-Language': 'sv' } });
+      var res = await fetch('https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(qs[i]) + '&format=json&limit=' + (swe ? 1 : 3) + '&addressdetails=1' + (swe ? '&countrycodes=se' : ''), { headers: { 'Accept-Language': 'sv' } });
       if(!res.ok) { _geoStat.blocked++; _geoStat.lastCode = res.status; if(res.status === 429 || res.status === 403) break; continue; } // release 695
       _geoStat.ok++;
       var data = await res.json();
+      if(swe) data = (data || []).filter(function(d){ return geoInSweden(+d.lat, +d.lon); });
+      else if(course.land) { var want = String(course.land).toLowerCase(); data = (data || []).filter(function(d){ var cc = ((d.address || {}).country || '').toLowerCase(), st = ((d.address || {}).state || '').toLowerCase(); return !cc || cc === want || st === want; }); } // release 702: rätt land
       if(data && data.length) {
         // Release 676: landet följer med – sätts på banor som saknar land (avgör Sverige- eller Världen-boken)
         var ad = data[0].address || {}, land = ad.country || '';
@@ -32932,16 +32937,71 @@ async function geocodeOneCourse(course) {
   // Release 686: andra kartsökningen (Photon, också OpenStreetMap men med annan sökmotor som klarar ofullständiga namn bättre)
   for(var j = 0; j < Math.min(qs.length, 5); j++) {
     try {
-      var pr = await fetch('https://photon.komoot.io/api/?limit=1&q=' + encodeURIComponent(qs[j]));
+      var pr = await fetch('https://photon.komoot.io/api/?limit=1&q=' + encodeURIComponent(qs[j]) + (swe ? '&bbox=10.8,55,24.3,69.2' : ''));
       var pd = await pr.json(), f = pd && pd.features && pd.features[0];
-      if(f && f.geometry && f.geometry.coordinates) {
+      if(f && f.geometry && f.geometry.coordinates && (!swe || geoInSweden(+f.geometry.coordinates[1], +f.geometry.coordinates[0]))) {
         var pl = (f.properties || {}).country || null;
         if(pl && !course.land) course.land = pl;
         return { lat: +f.geometry.coordinates[1], lng: +f.geometry.coordinates[0], land: pl, via: 'photon' };
       }
     } catch(err) { console.warn('Photon', qs[j], err); }
   }
+  // Release 702: banor som fått land "Sverige" fast de ligger utomlands (t.ex. sällskapsronder i Spanien):
+  // sista försöket utan landsgräns, men bara om träffen verkligen är en golfbana.
+  if(swe) {
+    for(var k = 0; k < Math.min(qs.length, 3); k++) {
+      try {
+        await new Promise(function(r){ setTimeout(r, 1100); });
+        var rq = await fetch('https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(/golf/i.test(qs[k]) ? qs[k] : qs[k] + ' golf') + '&format=json&limit=3&addressdetails=1', { headers: { 'Accept-Language': 'sv' } });
+        if(!rq.ok) break;
+        var dd = (await rq.json() || []).filter(function(d){ return d.type === 'golf_course'; })[0];
+        if(dd) return { lat: parseFloat(dd.lat), lng: parseFloat(dd.lon), land: ((dd.address || {}).country) || null, abroad: true };
+      } catch(err) {}
+    }
+  }
   return null;
+}
+// Release 702: geografiska kontroller för svenska banor
+function geoInSweden(lat, lng) { return isFinite(lat) && isFinite(lng) && lat >= 55 && lat <= 69.2 && lng >= 10.8 && lng <= 24.3; }
+function geoIsSwedishCourse(c) {
+  var l = String((c && c.land) || '').trim();
+  if(l) return /^(sverige|sweden)$/i.test(l);
+  return !!(c && c.district); // banor utan land men med svenskt golfdistrikt
+}
+// Release 702: VERKTYG – svenska banor vars koordinater ligger utanför Sverige
+function cdbBadCoordsList() {
+  return (courseDb || []).filter(function(c){ return geoIsSwedishCourse(c) && c.lat != null && c.lng != null && !isNaN(+c.lat) && !isNaN(+c.lng) && !geoInSweden(+c.lat, +c.lng); });
+}
+function cdbBadCoordsOpen() {
+  if(!isAdmin()) return;
+  var bad = cdbBadCoordsList();
+  if(!bad.length) { showModal('<h3 style="margin:0 0 6px"><i class="ti ti-map-pin-check"></i> Kontrollera koordinater</h3><p style="font-size:13px;color:var(--text-2)">Alla svenska banor med koordinater ligger i Sverige.</p><div class="row" style="justify-content:flex-end"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true); return; }
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-map-pin-exclamation"></i> ' + bad.length + ' svenska banor ligger utanför Sverige</h3>' +
+    '<p style="font-size:13px;color:var(--text-2)">Koordinaterna är fel (kartsökningen hittade en ort med samma namn i ett annat land). Appen kan ta bort dem och söka om – nu bara i Sverige.</p>' +
+    '<div style="max-height:40vh;overflow:auto;font-size:12px;border:1px solid var(--border);border-radius:8px;padding:6px 10px;margin-bottom:10px">' +
+    bad.map(function(c){ return '<div>' + esc(c.name) + ' <span style="color:var(--text-3)">(' + (+c.lat).toFixed(2) + ', ' + (+c.lng).toFixed(2) + ')</span></div>'; }).join('') + '</div>' +
+    '<div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" onclick="closeModal()">Avbryt</button><button class="btn btn-primary" onclick="cdbBadCoordsFix()"><i class="ti ti-map-pin-search"></i> Rensa och sök om</button></div>', true);
+}
+async function cdbBadCoordsFix() {
+  if(!isAdmin()) return;
+  var bad = cdbBadCoordsList(); if(!bad.length) { closeModal(); return; }
+  bad.forEach(function(c){ cdbPatch(c.id, { lat: null, lng: null }); });
+  await saveCourseDb();
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-map-pin-search"></i> Söker om koordinater…</h3><p id="cdbbc-st" style="font-size:13px;color:var(--text-2)">0 av ' + bad.length + '</p>', true, true);
+  var ok = 0, miss = [];
+  for(var i = 0; i < bad.length; i++) {
+    var c = (courseDb || []).find(function(x){ return x.id === bad[i].id; }) || bad[i];
+    var co = null; try { co = await geocodeOneCourse(c); } catch(e) {}
+    if(co && geoInSweden(co.lat, co.lng)) { cdbPatch(c.id, { lat: co.lat, lng: co.lng }); ok++; } else miss.push(c.name);
+    if(ok && (i + 1) % 10 === 0) await saveCourseDb();
+    var st = document.getElementById('cdbbc-st'); if(st) st.textContent = (i + 1) + ' av ' + bad.length + ' · ' + ok + ' rättade';
+    if(i < bad.length - 1) await new Promise(function(r){ setTimeout(r, 1100); });
+  }
+  await saveCourseDb();
+  try { renderCourseDbSection(); } catch(e) {}
+  showModal('<h3 style="margin:0 0 6px"><i class="ti ti-circle-check" style="color:var(--green-dark)"></i> ' + ok + ' av ' + bad.length + ' banor rättade</h3>' +
+    (miss.length ? '<p style="font-size:13px;color:var(--text-2)">Hittades inte i Sverige – koordinaterna är borttagna. Klistra in från Google Maps i banans profil: ' + miss.map(esc).join(', ') + '.</p>' : '') +
+    '<div class="row" style="justify-content:flex-end"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
 }
 // Release 686: tolka koordinater som klistrats in – decimalform ("59.495583, 17.625450"), grader/minuter/sekunder
 // (59°29'44.10"N 17°37'31.62"Ö) eller en Google Maps-länk (…/@59.49,17.62,15z eller …!3d59.49!4d17.62)
@@ -33148,6 +33208,7 @@ function renderCourseDbSection(targetId) {
   '</div>';
   html += '<details class="cdb-tools"><summary><i class="ti ti-tool"></i> Verktyg'+(pendingCount ? ' <span class="badge badge-gold" style="margin-left:6px">'+pendingCount+' väntande</span>' : '')+'<i class="ti ti-chevron-down cdb-sum-chev"></i></summary><div class="cdb-tool-list">'+
     tool('openCourseMap()', 'ti-map', 'Visa karta', withCoords+' av '+courseDb.length+' banor har koordinater')+
+    (function(){ var nb = cdbBadCoordsList().length; return tool('cdbBadCoordsOpen()', 'ti-map-pin-exclamation', 'Kontrollera koordinater', nb ? nb + ' svenska banor ligger utanför Sverige' : 'Alla svenska banor ligger i Sverige'); })()+ // release 702
     (courseDb.length-withCoords ? tool('cdbCoordsRecover()', 'ti-map-pin-check', 'Återställ koordinater', 'Hämtar koordinater från säkerhetskopiorna – snabbt, gör detta först') : '')+ // release 695
     (courseDb.length-withCoords ? tool('geocodeMissingCourses()', 'ti-map-pin-search', 'Geokoda saknade', (courseDb.length-withCoords)+' banor saknar koordinater') : '')+
     (function(){ var nl = courseDb.filter(function(c){ return !String(c.land || '').trim(); }).length; return tool('setMissingLands()', 'ti-world', 'Sätt land på banor', nl ? nl + ' banor saknar land' : 'Alla banor har land'); })()+ // release 679/680
@@ -33699,6 +33760,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '16 december 2026 (702)',
+    items: [
+      { type: 'fix', text: 'Svenska banor kunde få koordinater i fel land – t.ex. Sala GK i Kina, Tobo GK i Japan och Chalmers GK i Australien – eftersom kartsökningens sista försök sökte på bara ortnamnet i hela världen. Nu söks svenska banor bara inom Sverige, och träffar utanför Sverige förkastas. Utlandsbanor som felaktigt har land Sverige får bara en träff utomlands om den är en golfbana. Banor med annat land måste ge en träff i det landet.' },
+      { type: 'new', text: 'Admin: Verktyg → Kontrollera koordinater. Listar svenska banor vars koordinater ligger utanför Sverige, tar bort de felaktiga koordinaterna och söker om dem – nu bara i Sverige. Banor som inte hittas får tomma koordinater och listas så att de kan klistras in från Google Maps.' }
+    ]
+  },
   {
     date: '15 december 2026 (701)',
     items: [
