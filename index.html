@@ -1253,6 +1253,8 @@ html.v-rcp body .wrap>div:last-child, html.v-rcp body .wrap>div:last-child *{col
 #trophy-room .tr-rc-p .cap{font-weight:700;color:#2A1E08}
 #trophy-room .tr-rc-p .cap:after{content:' (K)';font-weight:400;font-size:9px}
 #trophy-room .tr-players{font-size:9.5px;white-space:normal;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#trophy-room .tr-tool.tr-edit{right:auto;left:3px}
+#trophy-room .tr-av.tr-av-s{width:32px;height:32px;font-size:12px;margin-bottom:3px}
 #trophy-room .tr-tool{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:none;background:rgba(0,0,0,.45);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:1}
 .wb-bagimg{width:62px;height:80px;border-radius:10px;background-size:cover;background-position:center;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.15)}
 .wb-face{width:56px;height:56px;border-radius:50%;object-fit:cover;flex-shrink:0}
@@ -7075,6 +7077,14 @@ function bnavMainState() {
   });
   // Tidigaste starttid först (saknas tid: listordning, efter de med tid)
   cands.sort(function(a,b){ return ((a.time?0:1) - (b.time?0:1)) || (a.time < b.time ? -1 : a.time > b.time ? 1 : 0) || (a.order - b.order); });
+  // Release 703: är dagens rond en final och har jag en ofärdig rond i en tidigare, ostängd deltävling i
+  // samma tour, går knappen dit först – annars kommer man aldrig åt gårdagens rond.
+  if(cands[0] && cands[0].event && cands[0].event.isFinal) {
+    var ft = (S.tours || []).find(function(x){ return x.id === cands[0].tourId; }), fpi = ft ? getMyPi(ft) : -1;
+    var prev = ft ? finalBlockers(ft).map(function(x){ var gi = (x.e.teeGroups || []).findIndex(function(g){ return g && (g.playerPis || []).indexOf(fpi) >= 0; });
+      return gi >= 0 && !(x.e.scoreSubmissions || []).some(function(s){ return s.pi === fpi; }) ? { kind:'tour', tourId: ft.id, eventId: x.e.id, gIdx: gi, event: x.e, time: x.e.teeGroups[gi].time || '', late: true } : null; }).filter(Boolean)[0] : null;
+    if(prev) return prev;
+  }
   return cands[0] || { kind:'new' };
 }
 function renderBnavMain() {
@@ -18723,6 +18733,7 @@ function eventCardHTML(i,e) {
     '</div>'+
     '<div style="margin-bottom:10px">'+eventPeriodRowHTML(e)+'</div>'+
     callupEventHTML(t, e, myPi, i)+
+    (e.isFinal && !e.closed ? finalGateHTML(t, true) : '')+ // release 703
     ((myPi >= 0 && cuPending(e, myPi)) ? '' : eventRegDeadlineHTML(e, myPi, i))+
     (e.closed && e.results && e.results.length ? eventWinnerBoxHTML(t, e.results[0].pi) : '')+
     markerApprovalHtml+adminApprovalHtml+missingWarnHtml+
@@ -20197,6 +20208,8 @@ function refreshRegisterModal(ei) {
 // Get a player's accumulated stroke head-start going into this event (finals only)
 function getHeadStart(t, e, pi) {
   if(!e.isFinal) return 0;
+  // Release 703: startordningen sätts först när alla deltävlingar är stängda – annars bygger den på en ofärdig OoM
+  if(!e.closed && finalBlockers(t).length) return 0;
   var finals = t.events.filter(function(x){return x.isFinal;});
   var thisFinalIdx = finals.indexOf(e);
   if(thisFinalIdx === 0) {
@@ -25617,11 +25630,57 @@ function reconcileLiveDocPlayers(ref, d, g, t, e) {
   });
 }
 
+// Release 703: FINALSPÄRR. Finalens startordning (slagförsprång från OoM) bygger på att alla
+// ordinarie deltävlingar är klara och stängda. Är någon inte det visas vad som saknas, och man
+// kommer direkt till den ofärdiga ronden i stället för till finalen.
+function finalBlockers(t) {
+  return (t && t.events || []).map(function(e, i){ return { e: e, i: i }; }).filter(function(x){ return !x.e.isFinal && !x.e.closed && !x.e.pacedWaiting; });
+}
+function finalBlockerInfo(t, e) {
+  var regs = e.registrations || [];
+  var pis = (regs.length && typeof regs[0] === 'object') ? regs.filter(function(r){ return !r.declined; }).map(function(r){ return r.pi; }) : regs.slice();
+  var subs = e.scoreSubmissions || [];
+  var inn = pis.filter(function(pi){ return subs.some(function(s){ return s.pi === pi; }); });
+  var ok = pis.filter(function(pi){ return subs.some(function(s){ return s.pi === pi && isSubmissionApproved(s); }); });
+  var myPi = getMyPi(t), myG = -1;
+  if(myPi >= 0 && !subs.some(function(s){ return s.pi === myPi; })) myG = (e.teeGroups || []).findIndex(function(g){ return g && (g.playerPis || []).indexOf(myPi) >= 0; });
+  return { total: pis.length, inn: inn.length, ok: ok.length, missing: pis.filter(function(pi){ return inn.indexOf(pi) < 0; }), myG: myG };
+}
+var _finalGateOverride = {};
+function finalGateHTML(t, compact) {
+  var bl = finalBlockers(t); if(!bl.length) return '';
+  var rows = bl.map(function(x){
+    var e = x.e, f = finalBlockerInfo(t, e), names = f.missing.map(function(pi){ var p = (t.players || [])[pi]; return p ? (p.name || p.username) : '?'; });
+    var st = f.total ? (f.inn + ' av ' + f.total + ' resultat inne' + (f.ok < f.inn ? ' · ' + (f.inn - f.ok) + ' väntar på godkännande' : '')) : 'Inga anmälda';
+    return '<div style="padding:8px 0;border-top:1px solid #F0C48A">' +
+      '<div style="font-weight:700;font-size:13px">' + esc(e.name) + ' <span style="font-weight:500;color:#7A4A0A">· inte stängd</span></div>' +
+      '<div style="font-size:12px;margin-top:2px">' + st + (names.length && !compact ? '<br>Saknas: ' + esc(names.join(', ')) : '') + '</div>' +
+      (compact ? '' : '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
+        (f.myG >= 0 ? '<button class="btn btn-sm btn-primary" onclick="closeModal();setTimeout(function(){openLiveScoring(\'' + e.id + '\',' + f.myG + ')},60)"><i class="ti ti-scoreboard"></i> Fyll i din rond</button>' : '') +
+        '<button class="btn btn-sm" onclick="closeModal();goToEventOnTourPage(\'' + t.id + '\',\'' + e.id + '\')"><i class="ti ti-arrow-right"></i> Gå till deltävlingen</button>' +
+        (isAdmin() ? '<button class="btn btn-sm" onclick="closeModal();setTimeout(function(){openResults(' + x.i + ')},60)"><i class="ti ti-list-numbers"></i> Resultat</button>' +
+          '<button class="btn btn-sm btn-danger" onclick="closeModal();setTimeout(function(){closeEvent(' + x.i + ')},60)"><i class="ti ti-lock"></i> Stäng</button>' : '') +
+      '</div>') + '</div>';
+  }).join('');
+  return '<div style="background:#FEF3E9;border:1px solid #F0C48A;border-radius:10px;padding:10px 12px;margin:' + (compact ? '0 0 10px' : '0') + ';color:#5A3606">' +
+    '<div style="font-weight:800;font-size:13px;margin-bottom:4px"><i class="ti ti-alert-triangle"></i> Finalen är inte redo</div>' +
+    '<div style="font-size:12px;margin-bottom:4px">' + (bl.length === 1 ? 'En deltävling' : bl.length + ' deltävlingar') + ' före finalen ' + (bl.length === 1 ? 'är inte klar' : 'är inte klara') + '. Startordningen (slagförsprånget från OoM) sätts först när alla resultat är inne och deltävlingarna är stängda.</div>' +
+    rows + '</div>';
+}
+function openFinalGate(t, e, gIdx) {
+  showModal('<h3 style="margin:0 0 10px"><i class="ti ti-flag" style="color:var(--gold)"></i> ' + esc(e.name) + '</h3>' + finalGateHTML(t, false) +
+    '<p style="font-size:12px;color:var(--text-2);margin:10px 0 0">Gör klart stegen ovan – sedan öppnar finalen med rätt startordning.</p>' +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap">' +
+      (isAdmin() ? '<button class="btn btn-sm" onclick="if(confirm(\'Öppna finalen ändå? Ingen får slagförsprång förrän deltävlingarna är stängda.\')){_finalGateOverride[\'' + e.id + '\']=true;closeModal();setTimeout(function(){openLiveScoring(\'' + e.id + '\',' + gIdx + ')},60)}">Öppna finalen ändå (admin)</button>' : '<span></span>') +
+      '<button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
+}
+
 function openLiveScoring(eid, gIdx) {
   var t = getTour();
   var e = t.events.find(function(x){ return x.id === eid; });
   if(!e || !e.teeGroups || !e.teeGroups[gIdx]) return;
   if(t.paced && e.isFinal && !pacedAllRegularsClosed(t)) { alert('Finalen spelas sist – den öppnar för livescoring när alla deltävlingar är stängda.'); return; }
+  if(e.isFinal && !e.closed && !_finalGateOverride[e.id] && finalBlockers(t).length) { openFinalGate(t, e, gIdx); return; } // release 703
   var g = e.teeGroups[gIdx];
   if(!g.playerPis || !g.playerPis.length) { alert('Bollen saknar spelare.'); return; }
 
@@ -33761,6 +33820,22 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '16 december 2026 (704)',
+    items: [
+      { type: 'fix', text: 'Troférummet: nedersta raden plaketter kapades på mobilen. Väggen räknar nu med luften ovanför plaketterna och mässingsspiken, så alla ramar får plats. På lägre skärmar blir porträttet något mindre.' },
+      { type: 'new', text: 'Troférummet: admin kan ändra texten på en plakett med pennan uppe till vänster – titel, namn, tour/tävling och en extra rad. Gäller alla plaketter, även de som appen sätter upp själv. "Originaltext" tar tillbaka appens text. Resultat och statistik påverkas inte.' },
+      { type: 'changed', text: 'Texten "Manuellt tillagd" visas inte längre på plaketterna – den tog plats och knuffade ut ramen.' }
+    ]
+  },
+  {
+    date: '16 december 2026 (703)',
+    items: [
+      { type: 'fix', text: 'Finalspärr: är någon deltävling före finalen inte stängd visas rutan "Finalen är inte redo" på finalens kort och när man öppnar finalens livescoring. Rutan visar för varje ostängd deltävling hur många resultat som är inne, vilka som saknas och om några väntar på godkännande. Knappar: Fyll i din rond (om din egen rond inte är klar), Gå till deltävlingen och – för admin – Resultat och Stäng. Admin kan öppna finalen ändå, men då får ingen slagförsprång.' },
+      { type: 'fix', text: 'Finalens startordning (slagförsprånget från OoM, t.ex. −10, −9, −8) räknas först när alla deltävlingar är stängda. Tidigare kunde den räknas på en ofärdig ställning.' },
+      { type: 'fix', text: 'Huvudknappen för livescoring hoppade direkt till dagens final även om gårdagens rond inte var klar. Nu går den först till den ofärdiga ronden i samma tour.' }
+    ]
+  },
+  {
     date: '16 december 2026 (702)',
     items: [
       { type: 'fix', text: 'Svenska banor kunde få koordinater i fel land – t.ex. Sala GK i Kina, Tobo GK i Japan och Chalmers GK i Australien – eftersom kartsökningens sista försök sökte på bara ortnamnet i hela världen. Nu söks svenska banor bara inom Sverige, och träffar utanför Sverige förkastas. Utlandsbanor som felaktigt har land Sverige får bara en träff utomlands om den är en golfbana. Banor med annat land måste ge en träff i det landet.' },
@@ -41693,6 +41768,11 @@ function trophyCollect(wall) {
     out.push({ key: 'man:' + m.id, manual: m.id, kind: (m.title || '').toUpperCase(), name: m.username ? pl.name : (m.name || '?'), username: m.username || null, img: pl.img, memorial: pl.memorial,
       sub: m.sub || '', extra: m.extra || '', team: wall === 'rc' ? '#2F4A3A' : null, flag: wall === 'rc' ? (function(){ try { return rcFlagSVG({ name: m.name || '' }, 54); } catch(e) { return ''; } })() : '', sort: m.date || m.year || '' });
   });
+  // Release 704: admin kan ändra texten på en plakett – sparas per klubbhus i S.trophyEdits[klubb][nyckel]
+  var edits = ((S.trophyEdits || {})[club]) || {};
+  out.forEach(function(x){ var o = edits[x.key]; if(!o || x.free) return;
+    ['kind', 'name', 'sub', 'extra'].forEach(function(k){ if(o[k] != null && String(o[k]).trim() !== '') x[k] = k === 'kind' ? String(o[k]).toUpperCase() : o[k]; else if(o[k] === '' && k === 'extra') x.extra = ''; });
+    x.edited = true; });
   var hidden = ((S.trophyHidden || {})[club]) || [];
   out.forEach(function(x){ x.hidden = hidden.indexOf(x.key) >= 0; });
   return out.sort(function(a, b){ return String(b.sort).localeCompare(String(a.sort)); });
@@ -41702,9 +41782,10 @@ function trophyPlaqueHTML(x) {
   // Ryder Cup: bred lagplakett – flagga, lag och resultat till vänster, alla spelare (upp till 12) till höger
   if(x.playersArr && x.playersArr.length && !x.free) {
     var toolR = admin ? '<button class="tr-tool" title="' + (x.hidden ? 'Visa plaketten' : 'Dölj plaketten') + '" onclick="event.stopPropagation();trophyToggleHidden(\'' + esc(x.key) + '\')"><i class="ti ' + (x.hidden ? 'ti-eye' : 'ti-eye-off') + '"></i></button>' : '';
+    if(admin) toolR += '<button class="tr-tool tr-edit" title="Ändra texten" onclick="event.stopPropagation();trophyEditText(\'' + esc(x.key) + '\')"><i class="ti ti-pencil"></i></button>';
     return '<div class="tr-plq tr-rc' + (x.hidden ? ' tr-hid' : '') + '" data-k="' + esc(x.key) + '" style="cursor:default">' + toolR + '<div class="tr-brass">' +
       '<div class="tr-rc-l">' + (x.flag || '<div class="tr-av" style="background:' + esc(x.team || '#2F4A3A') + '"><i class="ti ti-flag-3"></i></div>') +
-        '<div class="tr-kind" style="margin-top:5px">RYDER CUP-VINNARE</div><div class="tr-name">' + esc(x.name || '') + '</div><div class="tr-sub">' + esc(x.sub || '') + '</div>' +
+        '<div class="tr-kind" style="margin-top:5px">' + esc(x.kind || 'RYDER CUP-VINNARE') + '</div><div class="tr-name">' + esc(x.name || '') + '</div><div class="tr-sub">' + esc(x.sub || '') + '</div>' +
         '<div class="tr-extra" style="white-space:normal">' + esc(x.extra || '') + '</div></div>' +
       '<div class="tr-rc-p">' + x.playersArr.map(function(p){ return '<span' + (p.cap ? ' class="cap" title="Kapten"' : '') + '>' + esc(p.n) + '</span>'; }).join('') + '</div>' +
     '</div></div>';
@@ -41712,15 +41793,16 @@ function trophyPlaqueHTML(x) {
   if(x.free) return '<div class="tr-free"><i class="ti ti-trophy" style="font-size:22px;color:#C9A85C;margin-bottom:4px"></i><b>Ledig plats</b><span style="opacity:.85;margin-top:2px">' + esc(x.sub) + '</span><span style="font-size:11px;opacity:.7;margin-top:4px">Pågår – vem tar den?</span></div>';
   var av = x.flag ? '<div style="margin-bottom:5px;flex-shrink:0">' + x.flag + '</div>'
     : x.team ? '<div class="tr-av" style="background:' + esc(x.team) + '"><i class="ti ti-flag-3"></i></div>'
-    : (x.img ? '<img class="tr-av" src="' + esc(x.img) + '" alt="">' : '<div class="tr-av">' + esc(ini(x.name || '?')) + '</div>');
+    : (x.img ? '<img class="tr-av' + (_trophySmall ? ' tr-av-s' : '') + '" src="' + esc(x.img) + '" alt="">' : '<div class="tr-av' + (_trophySmall ? ' tr-av-s' : '') + '">' + esc(ini(x.name || '?')) + '</div>');
   var tool = admin ? '<button class="tr-tool" title="' + (x.manual ? 'Ta bort plaketten' : (x.hidden ? 'Visa plaketten' : 'Dölj plaketten')) + '" onclick="event.stopPropagation();' + (x.manual ? 'trophyDeleteManual(\'' + x.manual + '\')' : 'trophyToggleHidden(\'' + esc(x.key) + '\')') + '"><i class="ti ' + (x.manual ? 'ti-trash' : (x.hidden ? 'ti-eye' : 'ti-eye-off')) + '"></i></button>' : '';
+  if(admin) tool += '<button class="tr-tool tr-edit" title="Ändra texten" onclick="event.stopPropagation();trophyEditText(\'' + esc(x.key) + '\')"><i class="ti ti-pencil"></i></button>';
   return '<div class="tr-plq' + (x.hidden ? ' tr-hid' : '') + '" data-k="' + esc(x.key) + '"' + (x.username ? ' onclick="trophyOpenPlayer(\'' + esc(x.username) + '\')"' : '') + '>' + tool +
     '<div class="tr-brass">' + av + '<div class="tr-kind">' + esc(x.kind || '') + '</div><div class="tr-name">' + esc(x.name || '') + (x.memorial ? ' 🕊' : '') + '</div>' +
       '<div class="tr-sub">' + esc(x.sub || '') + '</div>' + (x.extra ? '<div class="tr-extra">' + esc(x.extra) + '</div>' : '') +
-      (x.players ? '<div class="tr-extra tr-players">' + esc(x.players) + '</div>' : '') + (x.manual && admin ? '<div class="tr-extra" style="font-size:9.5px;opacity:.75">Manuellt tillagd</div>' : '') +
+      (x.players ? '<div class="tr-extra tr-players">' + esc(x.players) + '</div>' : '') +
     '</div></div>';
 }
-var _trophyView = 'lobby', _trophyPage = 0, _trophyAnim = false, _trophyFocus = null;
+var _trophyView = 'lobby', _trophyPage = 0, _trophyAnim = false, _trophyFocus = null, _trophySmall = false;
 // Release 579: öppna Trophy room på en viss plakett (från väggposten eller "Hey Champ").
 // Nyckel 'tour:<tourId>' eller 'rc:<tourId>'. Rummet öppnas i lobbyn, zoomar in till rätt vägg,
 // bläddrar till sidan där plaketten hänger och låter den glöda en stund.
@@ -41823,8 +41905,11 @@ function trophyRenderWall() {
   // Hur många plaketter får plats på den gröna ytan?
   var areaW = g.w - g.left - g.right, areaH = g.bottom - g.top, gap = 12;
   var cols = W.k === 'rc' ? 1 : (areaW >= 560 ? 4 : areaW >= 400 ? 3 : 2);
-  var ph = W.k === 'rc' ? Math.min(Math.max(150, Math.floor((areaH - gap) / 2)), 190) : Math.max(118, Math.min(158, Math.floor((areaH - gap) / 2)));
-  var rows = Math.max(1, Math.floor((areaH + gap) / (ph + gap))), per = cols * rows;
+  // Release 704: räkna med sidans luft överst (8 px) och mässingsspikens utstick, annars kapades nedersta raden
+  var padTop = 10, usable = areaH - padTop;
+  var ph = W.k === 'rc' ? Math.min(Math.max(150, Math.floor((usable - gap) / 2)), 190) : Math.max(118, Math.min(158, Math.floor((usable - gap) / 2)));
+  var rows = Math.max(1, Math.floor((usable + gap) / (ph + gap))), per = cols * rows;
+  _trophySmall = ph < 150;
   var pages = Math.max(1, Math.ceil(shown.length / per));
   var focusIdx = _trophyFocus ? shown.findIndex(function(x){ return x.key === _trophyFocus; }) : -1;
   if(focusIdx >= 0) _trophyPage = Math.floor(focusIdx / per);
@@ -41836,7 +41921,7 @@ function trophyRenderWall() {
   else {
     h += '<div class="tr-viewport" id="tr-vp" style="height:' + areaH + 'px"><div class="tr-track" id="tr-track" style="transform:translateX(' + (-_trophyPage * 100) + '%)">';
     for(var p = 0; p < pages; p++) {
-      h += '<div class="tr-page" style="grid-template-columns:repeat(' + cols + ',minmax(0,1fr));gap:' + gap + 'px;padding-top:8px">' + shown.slice(p * per, p * per + per).map(trophyPlaqueHTML).join('') + '</div>';
+      h += '<div class="tr-page" style="grid-template-columns:repeat(' + cols + ',minmax(0,1fr));gap:' + gap + 'px;padding-top:' + padTop + 'px">' + shown.slice(p * per, p * per + per).map(trophyPlaqueHTML).join('') + '</div>';
     }
     h += '</div></div>';
   }
@@ -41904,6 +41989,34 @@ function trophyToggleHidden(key) {
   var arr = S.trophyHidden[club] = S.trophyHidden[club] || [], i = arr.indexOf(key);
   if(i >= 0) arr.splice(i, 1); else arr.push(key);
   save(); renderTrophyRoom();
+}
+// Release 704: ändra texten på en plakett (alla väggar). Tomt fält = originaltexten.
+function trophyEditText(key) {
+  if(!isAdmin()) return;
+  var x = trophyCollect(_trophy.wall).find(function(o){ return o.key === key; }); if(!x) return;
+  var club = currentClubId(), o = (((S.trophyEdits || {})[club]) || {})[key] || {};
+  var f = function(id, lbl, val, ph){ return '<div class="field"><label>' + lbl + '</label><input id="tre-' + id + '" type="text" maxlength="80" value="' + esc(val || '') + '" placeholder="' + esc(ph || '') + '"></div>'; };
+  showModal('<h3><i class="ti ti-pencil"></i> Ändra plakettens text</h3>' +
+    '<p style="font-size:12.5px;color:var(--text-2);margin:0 0 10px">Ändringen gäller bara texten på plaketten – resultat och statistik påverkas inte.</p>' +
+    f('kind', 'Titel', o.kind != null ? o.kind : x.kind, 't.ex. Säsongsmästare') +
+    f('name', 'Namn', o.name != null ? o.name : x.name, '') +
+    f('sub', 'Rad 2 (tour / tävling)', o.sub != null ? o.sub : x.sub, '') +
+    f('extra', 'Rad 3 (valfritt)', o.extra != null ? o.extra : x.extra, '') +
+    '<div class="row" style="justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap">' +
+      (x.edited ? '<button class="btn" onclick="trophyEditReset(\'' + esc(key) + '\')"><i class="ti ti-restore"></i> Originaltext</button>' : '<span></span>') +
+      '<span style="display:flex;gap:8px"><button class="btn" onclick="closeModal()">Avbryt</button><button class="btn btn-primary" onclick="trophyEditSave(\'' + esc(key) + '\')"><i class="ti ti-check"></i> Spara</button></span></div>');
+}
+function trophyEditSave(key) {
+  if(!isAdmin()) return;
+  var club = currentClubId(), g = function(id){ var e = document.getElementById('tre-' + id); return e ? e.value.trim() : ''; };
+  S.trophyEdits = S.trophyEdits || {}; var m = S.trophyEdits[club] = S.trophyEdits[club] || {};
+  m[key] = { kind: g('kind'), name: g('name'), sub: g('sub'), extra: g('extra'), by: currentUser.username, at: Date.now() };
+  save(); closeModal(); renderTrophyRoom();
+}
+function trophyEditReset(key) {
+  if(!isAdmin()) return;
+  var m = ((S.trophyEdits || {})[currentClubId()]) || {}; delete m[key];
+  save(); closeModal(); renderTrophyRoom();
 }
 function trophyDeleteManual(id) {
   if(!isAdmin()) return;
