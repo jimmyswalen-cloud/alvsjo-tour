@@ -2861,6 +2861,7 @@ function playerPhoto(username, fallbackImg) {
 }
 
 var S = { tours: [], ideas: [], settings: {}, clubhouses: null };
+var STATE_CORE_KEYS = ['tours', 'users', 'ideas', 'settings', 'clubhouses', 'roomImages']; // release 705: läses in var för sig
 var firebaseReady = false;
 var saveTimer = null;
 // Det som medvetet tagits bort på DEN HÄR enheten under sessionen – allt annat som finns
@@ -3005,6 +3006,31 @@ function cdbHealthCheck() {
       '<span class="row" style="gap:8px"><button class="btn" onclick="cdbBackupPreview(' + idx + ')">Visa detaljer</button>' +
       '<button class="btn btn-primary" onclick="cdbBackupApply(' + idx + ',\'merge\')"><i class="ti ti-restore"></i> Lägg tillbaka saknade</button></span></div>', true, true);
     dataGuardNotifyAdmins('Banor saknas', lost.length + ' banor och ' + lostCards.length + ' scorekort saknas jämfört med säkerhetskopian. Öppna appen som admin för att lägga tillbaka dem.');
+  });
+}
+// Release 705: Troférummets egna plaketter försvann vid omladdning (se ovan). Admin letar en gång i de dagliga
+// säkerhetskopiorna (stateDaily0–6) efter plaketter, dolda plaketter och ändrade texter som saknas nu, och lägger tillbaka dem.
+function trophyRecoverFromDaily(manual) {
+  if(!isAdmin() || !firebaseReady || _bootCache) return;
+  var done = false; try { done = !manual && localStorage.getItem('trophyRecover705') === '1'; } catch(e) {}
+  if(done) return;
+  Promise.all([0,1,2,3,4,5,6].map(function(i){ return db.collection('golfapp').doc('stateDaily' + i).get().catch(function(){ return null; }); })).then(function(snaps){
+    var ids = {}, added = 0, hidAdded = 0, edAdded = 0;
+    (S.trophies || []).forEach(function(m){ ids[m.id] = true; });
+    snaps.filter(function(x){ return x && x.exists && (x.data() || {}).data; }).sort(function(a, b){ return ((b.data() || {}).at || 0) - ((a.data() || {}).at || 0); }).forEach(function(sn){
+      var old = null; try { old = JSON.parse(sn.data().data); } catch(e) {} if(!old) return;
+      (old.trophies || []).forEach(function(m){ if(m && m.id && !ids[m.id]) { S.trophies = S.trophies || []; S.trophies.push(m); ids[m.id] = true; added++; } });
+      Object.keys(old.trophyHidden || {}).forEach(function(club){ S.trophyHidden = S.trophyHidden || {}; var cur = S.trophyHidden[club] = S.trophyHidden[club] || [];
+        (old.trophyHidden[club] || []).forEach(function(k){ if(cur.indexOf(k) < 0) { cur.push(k); hidAdded++; } }); });
+      Object.keys(old.trophyEdits || {}).forEach(function(club){ S.trophyEdits = S.trophyEdits || {}; var cur = S.trophyEdits[club] = S.trophyEdits[club] || {};
+        Object.keys(old.trophyEdits[club] || {}).forEach(function(k){ if(!cur[k]) { cur[k] = old.trophyEdits[club][k]; edAdded++; } }); });
+      if(old.trophyBg && !S.trophyBg) S.trophyBg = old.trophyBg;
+    });
+    try { localStorage.setItem('trophyRecover705', '1'); } catch(e) {}
+    if(added || hidAdded || edAdded) {
+      save(); try { if(document.getElementById('trophy-room')) renderTrophyRoom(); } catch(e) {}
+      alert('Troférummet: ' + added + ' plakett' + (added === 1 ? '' : 'er') + ' återställdes från säkerhetskopiorna' + (hidAdded ? ' (och ' + hidAdded + ' dolda)' : '') + '.');
+    } else if(manual) alert('Hittade inga försvunna plaketter i säkerhetskopiorna (de sju senaste dagarna).');
   });
 }
 function stateDailyBackup() {
@@ -3202,6 +3228,7 @@ function bootFromCache(onFirstLoad) {
     S.tours = incoming.tours || []; S.users = incoming.users || []; S.ideas = incoming.ideas || [];
     S.settings = incoming.settings || {}; S.clubhouses = incoming.clubhouses || null;
     S.roomImages = Object.assign({}, incoming.roomImages || {}, _roomImgExtra || {});
+    Object.keys(incoming).forEach(function(k){ if(STATE_CORE_KEYS.indexOf(k) < 0) S[k] = incoming[k]; }); // release 705
     try { applyRoomImgCss(); } catch(e) {}
     _serverMeta = { fromCache: true };
     _bootSavedRaw = raw; _bootCache = true; firebaseReady = true;
@@ -3229,6 +3256,10 @@ function initFirebaseSync(onFirstLoad) {
       S.clubhouses = incoming.clubhouses || null;
       // Release 586: rumsbildernas molnlänkar läses in (de sparades men lästes tidigare aldrig in vid omladdning)
       S.roomImages = Object.assign({}, incoming.roomImages || {}, _roomImgExtra || {});
+      // Release 705: övriga delar av databasen (Troférummets plaketter, dolda plaketter, ändrade texter, bakgrund m.m.)
+      // lästes aldrig in vid omladdning – och nästa sparning skrev då över dem med tomt. Nu följer allt med.
+      Object.keys(incoming).forEach(function(k){ if(STATE_CORE_KEYS.indexOf(k) < 0) S[k] = incoming[k]; });
+      Object.keys(S).forEach(function(k){ if(STATE_CORE_KEYS.indexOf(k) < 0 && !(k in incoming)) delete S[k]; });
       try { applyRoomImgCss(); } catch(e) {}
       _serverMeta = { appVer: doc.data().appVer || 0, lastActor: doc.data().lastActor || null, savedAt: doc.data().savedAt || 0, via: doc.data().via || null, fromCache: !!(doc.metadata && doc.metadata.fromCache) };
     } else {
@@ -3247,6 +3278,7 @@ function initFirebaseSync(onFirstLoad) {
       try { roomImgRefreshViews(); } catch(e) {}
       if (_saveAfterReady) { _saveAfterReady = false; save(); }
       setTimeout(stateDailyBackup, 6000); // release 678
+      setTimeout(function(){ try { trophyRecoverFromDaily(false); } catch(e) {} }, 4000); // release 705
       setTimeout(fixStorageCacheHeadersOnce, 8000);
     } else if (!firebaseReady) {
       firebaseReady = true;
@@ -3262,6 +3294,7 @@ function initFirebaseSync(onFirstLoad) {
       try { afterStateSnapshot(); } catch(e) { console.error('dataskydd', e); }
       if (_saveAfterReady) { _saveAfterReady = false; save(); }
       setTimeout(stateDailyBackup, 6000); // release 678
+      setTimeout(function(){ try { trophyRecoverFromDaily(false); } catch(e) {} }, 4000); // release 705
       setTimeout(preloadPlayerAvatars, 300);          // release 429
       setTimeout(fixStorageCacheHeadersOnce, 8000);   // release 429 (bara admin, en gång)
     } else {
@@ -33820,6 +33853,13 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '16 december 2026 (705)',
+    items: [
+      { type: 'fix', text: 'Viktig rättelse: Troférummets egna plaketter, dolda plaketter, ändrade plakettexter och bakgrundsbilden lästes inte in när appen laddades om. Nästa sparning skrev då över dem med tomt, så plaketterna försvann. Nu läses alla delar av databasen in.' },
+      { type: 'new', text: 'Första gången admin öppnar appen letar den i de dagliga säkerhetskopiorna (sju dagar bakåt) efter plaketter som saknas och lägger tillbaka dem. Det finns också en återställningsknapp bredvid "Välj tourer" på väggen.' }
+    ]
+  },
+  {
     date: '16 december 2026 (704)',
     items: [
       { type: 'fix', text: 'Troférummet: nedersta raden plaketter kapades på mobilen. Väggen räknar nu med luften ovanför plaketterna och mässingsspiken, så alla ramar får plats. På lägre skärmar blir porträttet något mindre.' },
@@ -41933,6 +41973,7 @@ function trophyRenderWall() {
   }
   if(admin) h += '<div class="tr-abs tr-adm" style="top:' + g.adm + 'px;padding:0 10px"><button onclick="trophyAddManual()"><i class="ti ti-plus"></i> Plakett</button>' +
     (W.k !== 'hio' ? '<button onclick="trophyPickTours()"><i class="ti ti-list-check"></i> Välj tourer</button>' : '') +
+    '<button onclick="trophyRecoverFromDaily(true)" title="Hämta plaketter som försvunnit ur säkerhetskopiorna"><i class="ti ti-restore"></i></button>' +
     (nHidden ? '<button onclick="_trophy.showHidden=!_trophy.showHidden;renderTrophyRoom()"><i class="ti ti-eye"></i> ' + (_trophy.showHidden ? 'Göm dolda' : 'Dolda (' + nHidden + ')') + '</button>' : '') + '</div>';
   box.innerHTML = h;
   trophyBindSwipe(pages);
