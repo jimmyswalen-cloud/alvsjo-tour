@@ -19633,6 +19633,9 @@ function buildBollarManagementHTML(e, t, groups, dates) {
     }
 
     var groupsForDate = e.teeGroups.filter(function(g){return g.date===d;});
+    if(isAdmin() && validCount >= 1) { // release 710
+      html += '<button class="btn btn-sm" style="width:100%;justify-content:center;margin-bottom:10px;border-color:var(--green);color:var(--green-dark)" onclick="openBollPlanner(\''+e.id+'\',\''+d+'\')"><i class="ti ti-arrows-exchange"></i> Flytta, byt &amp; ersätt spelare</button>';
+    }
     if(isAdmin() && isSimTour(t) && groupsForDate.length) {
       html += '<button class="btn btn-sm" style="width:100%;justify-content:center;margin-bottom:10px" onclick="openBollVenueTool(\''+e.id+'\',\''+d+'\')"><i class="ti ti-device-desktop"></i> Sätt plats &amp; tid för bollar</button>';
     }
@@ -19750,6 +19753,166 @@ function buildBollCheckboxSectionHTML(e, t, d, pisForDate, groupsForDate, locked
   return html;
 }
 
+// ===== Release 710: BOLLPLANERING (admin) =====
+// Tryck på en spelare för att välja hen. Tryck sedan på en annan spelare = byt plats, på "Flytta hit" = flytta
+// till den bollen, eller använd knapparna: Ny boll, Ta ur boll, Avanmäl, Ersätt med… (en annan spelare tar platsen).
+// Spelare som redan skickat in ett godkänt resultat är låsta. Slag som redan förts i livescoring följer med spelaren
+// när bollen öppnas nästa gång (reconcileLiveDocPlayers).
+var _bp = null;
+function bpCtx() {
+  var t = getTour(); if(!t || !_bp) return null;
+  var e = (t.events || []).find(function(x){ return x.id === _bp.eid; }); if(!e) return null;
+  if(!e.teeGroups) e.teeGroups = [];
+  return { t: t, e: e, ei: t.events.indexOf(e) };
+}
+function bpLocked(e, pi) { return (e.scoreSubmissions || []).some(function(s){ return s.pi === pi && isSubmissionApproved(s); }); }
+function bpRegsForDate(e, d) { return (e.registrations || []).filter(function(r){ return r && typeof r === 'object' && r.date === d && !r.declined; }).map(function(r){ return r.pi; }); }
+function bpGroups(e, d) {
+  return e.teeGroups.filter(function(g){ return g.date === d; }).sort(function(a, b){
+    var ta = a.time || '', tb = b.time || ''; if(ta && !tb) return -1; if(!ta && tb) return 1; if(ta !== tb) return ta.localeCompare(tb);
+    return e.teeGroups.indexOf(a) - e.teeGroups.indexOf(b); });
+}
+function openBollPlanner(eid, d) {
+  if(!isAdmin()) return;
+  _bp = { eid: eid, d: d, sel: null, msg: '' };
+  bpRender();
+}
+function bpChip(t, e, pi, where) {
+  var p = t.players[pi]; if(!p) return '';
+  var lk = bpLocked(e, pi), sel = _bp.sel === pi;
+  return '<button type="button" onclick="bpTap(' + pi + ')" ' + (lk ? 'disabled ' : '') + 'style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;margin:0 0 5px;border-radius:9px;font-size:14px;font-weight:600;cursor:' + (lk ? 'default' : 'pointer') + ';' +
+    (sel ? 'background:#E7F6EE;border:2px solid var(--green);color:var(--green-dark)' : lk ? 'background:var(--surface2);border:1px solid var(--border);color:var(--text-3)' : 'background:var(--surface);border:1px solid var(--border);color:var(--text)') + '">' +
+    '<i class="ti ' + (lk ? 'ti-lock' : sel ? 'ti-hand-finger' : 'ti-grip-vertical') + '" style="font-size:14px;opacity:.7"></i><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.name) + '</span>' +
+    (p.hcp != null ? '<span style="font-size:11px;color:var(--text-3);font-weight:500">hcp ' + (Math.round(p.hcp * 10) / 10) + '</span>' : '') + '</button>';
+}
+function bpRender() {
+  var C = bpCtx(); if(!C) return; var t = C.t, e = C.e, d = _bp.d;
+  var groups = bpGroups(e, d), regs = bpRegsForDate(e, d), inG = {};
+  groups.forEach(function(g){ g.playerPis.forEach(function(pi){ inG[pi] = true; }); });
+  var free = regs.filter(function(pi){ return !inG[pi] && t.players[pi]; });
+  var sel = _bp.sel, selName = sel != null && t.players[sel] ? t.players[sel].name : '';
+  var selG = sel != null ? groups.find(function(g){ return g.playerPis.indexOf(sel) >= 0; }) : null;
+  var h = '<h3 style="margin:0 0 2px"><i class="ti ti-arrows-exchange"></i> Flytta, byt &amp; ersätt</h3>' +
+    '<p style="font-size:12.5px;color:var(--text-2);margin:0 0 10px">' + esc(e.name) + ' · ' + esc(formatSvDateFull(d)) + '. ' +
+    (sel == null ? 'Tryck på en spelare för att välja.' : '<b>' + esc(selName) + '</b> är vald – tryck på en annan spelare för att <b>byta plats</b>, eller på <b>Flytta hit</b> vid en boll.') + '</p>';
+  if(_bp.msg) h += '<div style="font-size:12.5px;background:#E7F6EE;border:1px solid #A7DCC0;color:#14532D;border-radius:8px;padding:7px 10px;margin-bottom:8px"><i class="ti ti-check"></i> ' + _bp.msg + '</div>';
+  if(sel != null) {
+    h += '<div style="position:sticky;top:-1px;z-index:2;background:var(--surface);padding:6px 0 8px;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border);margin-bottom:8px">' +
+      '<button class="btn btn-sm" onclick="bpNewGroup()"><i class="ti ti-plus"></i> Ny boll</button>' +
+      (selG ? '<button class="btn btn-sm" onclick="bpUnassign()"><i class="ti ti-user-minus"></i> Ta ur boll</button>' : '') +
+      '<button class="btn btn-sm" onclick="bpReplaceOpen()"><i class="ti ti-replace"></i> Ersätt med…</button>' +
+      '<button class="btn btn-sm btn-danger" onclick="bpDecline()"><i class="ti ti-user-x"></i> Avanmäl</button>' +
+      '<button class="btn btn-sm" onclick="_bp.sel=null;_bp.msg=\'\';bpRender()">Avbryt</button></div>';
+  }
+  h += '<div style="max-height:58vh;overflow:auto">';
+  groups.forEach(function(g, n){
+    var gi = e.teeGroups.indexOf(g), full = g.playerPis.length >= 4, here = selG === g;
+    h += '<div style="border:1px solid var(--border);border-left:3px solid var(--green);border-radius:10px;padding:8px 10px;margin-bottom:8px">' +
+      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="color:var(--green-dark)">Boll ' + (n + 1) + '</b>' +
+      '<span style="font-size:12px;color:var(--text-3)">' + esc(g.time || 'tid ej satt') + ' · ' + g.playerPis.length + '/4</span><span style="flex:1"></span>' +
+      (sel != null && !here ? '<button class="btn btn-sm btn-primary" style="padding:4px 10px" onclick="bpMoveTo(' + gi + ')"><i class="ti ti-arrow-down"></i> Flytta hit' + (full ? ' (5:e)' : '') + '</button>' : '') + '</div>' +
+      g.playerPis.map(function(pi){ return bpChip(t, e, pi); }).join('') + '</div>';
+  });
+  h += '<div style="border:1px dashed var(--border);border-radius:10px;padding:8px 10px;margin-bottom:8px">' +
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="color:#B45309">Anmälda utan boll</b><span style="font-size:12px;color:var(--text-3)">' + free.length + '</span><span style="flex:1"></span>' +
+    '<button class="btn btn-sm" style="padding:4px 10px" onclick="bpAddPlayerOpen()"><i class="ti ti-user-plus"></i> Anmäl spelare</button></div>' +
+    (free.length ? free.map(function(pi){ return bpChip(t, e, pi); }).join('') : '<div style="font-size:12px;color:var(--text-3)">Alla anmälda har en boll.</div>') + '</div>';
+  h += '</div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn btn-primary" onclick="bpClose()"><i class="ti ti-check"></i> Klar</button></div>';
+  showModal(h, true);
+}
+function bpClose() { var C = bpCtx(); _bp = null; closeModal(); if(C) setTimeout(function(){ try { openRegister(C.ei); } catch(e) {} }, 60); }
+function bpSave(msg) {
+  var C = bpCtx(); if(!C) return;
+  C.e.teeGroups = C.e.teeGroups.filter(function(g){ return g.playerPis.length > 0; }); // tomma bollar bort (livescoringen ligger kvar så slagen kan följa med)
+  save(); _bp.sel = null; _bp.msg = msg || ''; bpRender();
+}
+function bpName(t, pi) { return esc((t.players[pi] || {}).name || '?'); }
+function bpTap(pi) {
+  var C = bpCtx(); if(!C || bpLocked(C.e, pi)) return;
+  if(_bp.sel == null || _bp.sel === pi) { _bp.sel = _bp.sel === pi ? null : pi; _bp.msg = ''; bpRender(); return; }
+  // byt plats
+  var a = _bp.sel, b = pi, gs = C.e.teeGroups.filter(function(g){ return g.date === _bp.d; });
+  var ga = gs.find(function(g){ return g.playerPis.indexOf(a) >= 0; }), gb = gs.find(function(g){ return g.playerPis.indexOf(b) >= 0; });
+  if(ga === gb && ga) { // samma boll – byt ordning
+    var ia = ga.playerPis.indexOf(a), ib = ga.playerPis.indexOf(b); ga.playerPis[ia] = b; ga.playerPis[ib] = a;
+  } else {
+    if(ga) ga.playerPis[ga.playerPis.indexOf(a)] = b;
+    if(gb) gb.playerPis[gb.playerPis.indexOf(b)] = a;
+  }
+  bpSave(bpName(C.t, a) + ' och ' + bpName(C.t, b) + ' har bytt plats.');
+}
+function bpMoveTo(gi) {
+  var C = bpCtx(); if(!C || _bp.sel == null) return; var g = C.e.teeGroups[gi]; if(!g) return;
+  if(g.playerPis.length >= 4 && !confirm('Bollen har redan fyra spelare. Lägga till en femte?')) return;
+  var pi = _bp.sel;
+  C.e.teeGroups.forEach(function(x){ if(x.date === _bp.d) x.playerPis = x.playerPis.filter(function(y){ return y !== pi; }); });
+  g.playerPis.push(pi);
+  bpSave(bpName(C.t, pi) + ' flyttades till en ny boll' + (g.time ? ' (' + esc(g.time) + ')' : '') + '.');
+}
+function bpNewGroup() {
+  var C = bpCtx(); if(!C || _bp.sel == null) return; var pi = _bp.sel;
+  C.e.teeGroups.forEach(function(x){ if(x.date === _bp.d) x.playerPis = x.playerPis.filter(function(y){ return y !== pi; }); });
+  C.e.teeGroups.push({ id: 'tg_' + uid(), date: _bp.d, time: '', playerPis: [pi] });
+  bpSave(bpName(C.t, pi) + ' har fått en egen ny boll – sätt starttid i bollistan.');
+}
+function bpUnassign() {
+  var C = bpCtx(); if(!C || _bp.sel == null) return; var pi = _bp.sel;
+  C.e.teeGroups.forEach(function(x){ if(x.date === _bp.d) x.playerPis = x.playerPis.filter(function(y){ return y !== pi; }); });
+  bpSave(bpName(C.t, pi) + ' är kvar som anmäld men utan boll.');
+}
+function bpDecline() {
+  var C = bpCtx(); if(!C || _bp.sel == null) return; var pi = _bp.sel;
+  if(!confirm('Avanmäla ' + ((C.t.players[pi] || {}).name || '') + ' från ' + C.e.name + '? Hen tas bort ur bollen och får "Deltar ej".')) return;
+  var r = (C.e.registrations || []).find(function(x){ return x && x.pi === pi; });
+  if(r) r.declined = true; else (C.e.registrations = C.e.registrations || []).push({ pi: pi, date: _bp.d, declined: true });
+  C.e.teeGroups.forEach(function(x){ if(x.date === _bp.d) x.playerPis = x.playerPis.filter(function(y){ return y !== pi; }); });
+  bpSave(bpName(C.t, pi) + ' är avanmäld.');
+}
+// Spelare i touren som inte är anmälda till datumet (inte heller med annat datum) – kandidater att anmäla/ersätta med
+function bpCandidates(t, e, d) {
+  return (t.players || []).map(function(p, pi){ return { p: p, pi: pi }; }).filter(function(x){
+    if(!x.p || x.p.removed || x.p.inactive) return false;
+    var r = (e.registrations || []).find(function(y){ return y && y.pi === x.pi; });
+    return !r || r.declined || r.date !== d;
+  }).sort(function(a, b){ return String(a.p.name).localeCompare(String(b.p.name), 'sv'); });
+}
+function bpPickList(title, sub, fn) {
+  var C = bpCtx(); if(!C) return;
+  var list = bpCandidates(C.t, C.e, _bp.d);
+  showModal('<h3 style="margin:0 0 4px">' + title + '</h3><p style="font-size:12.5px;color:var(--text-2);margin:0 0 8px">' + sub + '</p>' +
+    '<input type="search" placeholder="Sök spelare…" oninput="var q=this.value.toLowerCase();document.querySelectorAll(\'.bp-cand\').forEach(function(el){el.style.display=el.textContent.toLowerCase().indexOf(q)>=0?\'\':\'none\'})" style="margin-bottom:8px">' +
+    '<div style="max-height:50vh;overflow:auto">' + (list.length ? list.map(function(x){
+      var r = (C.e.registrations || []).find(function(y){ return y && y.pi === x.pi; });
+      var note = !r ? '' : r.declined ? 'Deltar ej' : 'Anmäld ' + esc(formatSvDateFull(r.date));
+      return '<button type="button" class="bp-cand" onclick="' + fn + '(' + x.pi + ')" style="display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:9px 10px;margin-bottom:4px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:14px;cursor:pointer">' +
+        '<span>' + esc(x.p.name) + '</span><span style="font-size:11px;color:var(--text-3)">' + note + '</span></button>'; }).join('') : '<p style="font-size:13px;color:var(--text-3)">Alla spelare i touren är redan anmälda till den här dagen.</p>') + '</div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="bpRender()">Tillbaka</button></div>', true);
+}
+function bpReplaceOpen() {
+  var C = bpCtx(); if(!C || _bp.sel == null) return;
+  bpPickList('<i class="ti ti-replace"></i> Ersätt ' + bpName(C.t, _bp.sel), 'Den du väljer anmäls till dagen och tar exakt samma plats i bollen. ' + bpName(C.t, _bp.sel) + ' avanmäls ("Deltar ej").', 'bpReplaceDo');
+}
+function bpRegister(e, pi, d) {
+  e.registrations = e.registrations || [];
+  var r = e.registrations.find(function(x){ return x && x.pi === pi; });
+  if(r) { r.declined = false; r.date = d; } else e.registrations.push({ pi: pi, date: d, declined: false });
+}
+function bpReplaceDo(newPi) {
+  var C = bpCtx(); if(!C || _bp.sel == null) return; var old = _bp.sel, d = _bp.d;
+  bpRegister(C.e, newPi, d);
+  C.e.teeGroups.forEach(function(x){ if(x.date === d) x.playerPis = x.playerPis.filter(function(y){ return y !== newPi; }); }); // om hen redan satt i en boll
+  var g = C.e.teeGroups.find(function(x){ return x.date === d && x.playerPis.indexOf(old) >= 0; });
+  if(g) g.playerPis[g.playerPis.indexOf(old)] = newPi;
+  var r = (C.e.registrations || []).find(function(x){ return x && x.pi === old; }); if(r) r.declined = true;
+  bpSave(bpName(C.t, newPi) + ' ersatte ' + bpName(C.t, old) + (g ? ' i bollen' : '') + '. ' + bpName(C.t, old) + ' är avanmäld.');
+}
+function bpAddPlayerOpen() {
+  bpPickList('<i class="ti ti-user-plus"></i> Anmäl spelare', 'Spelaren anmäls till dagen och hamnar under "Anmälda utan boll". Därifrån flyttar du hen till en boll.', 'bpAddDo');
+}
+function bpAddDo(pi) {
+  var C = bpCtx(); if(!C) return; bpRegister(C.e, pi, _bp.d);
+  save(); _bp.sel = pi; _bp.msg = bpName(C.t, pi) + ' är anmäld – tryck "Flytta hit" vid en boll.'; bpRender();
+}
 function autoCreateTeeGroups(eid, date) {
   var t = getTour();
   var e = t.events.find(function(x){return x.id===eid;});
@@ -33968,6 +34131,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '17 december 2026 (710)',
+    items: [
+      { type: 'new', text: 'Admin: "Flytta, byt & ersätt spelare" under bollarna för varje dag. Tryck på en spelare och sedan på en annan för att byta plats (även mellan bollar), eller på "Flytta hit" vid en boll. Knappar för vald spelare: Ny boll, Ta ur boll, Ersätt med… (någon annan anmäls och tar exakt samma plats, den som hoppar av avanmäls) och Avanmäl. "Anmäl spelare" lägger till någon som inte var anmäld. Inget behov av att logga in som spelaren.' },
+      { type: 'new', text: 'Spelare som redan skickat in ett godkänt resultat är låsta och kan inte flyttas. Slag som redan förts i livescoring följer med spelaren till den nya bollen.' }
+    ]
+  },
   {
     date: '17 december 2026 (709)',
     items: [
