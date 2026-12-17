@@ -1257,7 +1257,7 @@ html.v-rcp body .wrap>div:last-child, html.v-rcp body .wrap>div:last-child *{col
 .ou-w{position:relative;display:inline-flex;flex-shrink:0}
 .ou-dot{display:none;width:9px;height:9px;border-radius:50%;background:#22C55E;margin-left:5px;vertical-align:middle;flex-shrink:0;box-shadow:0 0 0 2px rgba(255,255,255,.75)}
 .ou-dot.ou-on{display:inline-block}
-.ou-on::after{content:'';position:absolute;right:-1px;bottom:-1px;width:30%;height:30%;min-width:9px;min-height:9px;max-width:14px;max-height:14px;border-radius:50%;background:#22C55E;border:2px solid #fff;box-sizing:border-box;pointer-events:none}
+.ou-w.ou-on::after{content:'';position:absolute;right:-1px;bottom:-1px;width:30%;height:30%;min-width:9px;min-height:9px;max-width:14px;max-height:14px;border-radius:50%;background:#22C55E;border:2px solid #fff;box-sizing:border-box;pointer-events:none}
 #trophy-room .tr-av.tr-av-s{width:32px;height:32px;font-size:12px;margin-bottom:3px}
 #trophy-room .tr-tool{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:none;background:rgba(0,0,0,.45);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:1}
 .wb-bagimg{width:62px;height:80px;border-radius:10px;background-size:cover;background-position:center;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.15)}
@@ -4924,6 +4924,7 @@ function renderReception() {
     rcpClubPickerHTML();
   plateFitAll(head);
   rcpBoardUpdate();
+  try { renderHomeOnline(); } catch(e) {} // release 714: lampan vid klockan
 }
 // Väggtavlan: det viktigaste just nu, i ordningen pågående rond → dagens/nästa tävling eller
 // Ryder Cup-pass (det som infaller först) → lugn rad. Det som visas här döljs i korten nedanför.
@@ -34136,9 +34137,21 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '17 december 2026 (715)',
+    items: [
+      { type: 'fix', text: 'Postrummet: vänner som var online fick två gröna prickar på mässingsskylten. Nu är det en.' }
+    ]
+  },
+  {
+    date: '17 december 2026 (714)',
+    items: [
+      { type: 'changed', text: 'Online-lampan ligger nu direkt till vänster om klockan i receptionen, i samma stil som "Ring på klockan".' }
+    ]
+  },
+  {
     date: '17 december 2026 (713)',
     items: [
-      { type: 'changed', text: '"Online nu" på startsidan är ingen egen rad längre – bara en liten skylt med grön prick och antal uppe i vänstra hörnet (samma stil som klubbväljaren till höger). Tryck för listan.' }
+      { type: 'changed', text: '"Online nu" på startsidan är ingen egen rad längre – bara en liten lampa (grön prick och antal) till vänster om klockan i receptionen. Tryck för listan.' }
     ]
   },
   {
@@ -34150,7 +34163,7 @@ var RELEASE_NOTES = [
   {
     date: '17 december 2026 (711)',
     items: [
-      { type: 'new', text: 'Startsidan: en liten skylt uppe i vänstra hörnet visar hur många som har appen öppen (● 5). Tryck för listan och tryck på en spelare för att öppna profilen. Uppdateras live och syns bara när någon annan är online. Den som stängt av "Visa när jag är online" syns inte.' }
+      { type: 'new', text: 'Startsidan: en liten lampa till vänster om klockan visar hur många som har appen öppen (● 5). Tryck för listan och tryck på en spelare för att öppna profilen. Uppdateras live och syns bara när någon annan är online. Den som stängt av "Visa när jag är online" syns inte.' }
     ]
   },
   {
@@ -39822,18 +39835,24 @@ function onlineUsersList() {
     .sort(function(a, b){ return String(a.name || a.username).localeCompare(String(b.name || b.username), 'sv'); });
 }
 function renderHomeOnline() {
-  // Release 713: diskret – ingen egen rad, bara en liten pill uppe i hörnet av startsidan (● 5). Tryck = listan.
+  // Release 713/714: diskret – en liten "lampa" (grön prick + antal) till vänster om klockan i receptionen. Tryck = listan.
   var old = document.getElementById('home-online-widget'); if(old) old.innerHTML = '';
-  var host = document.getElementById('home-screen-content'); if(!host) return;
   var pill = document.getElementById('home-online-pill');
   var list = currentUser ? onlineUsersList() : [];
-  if(!list.length) { if(pill) pill.remove(); return; }
-  if(getComputedStyle(host).position === 'static') host.style.position = 'relative';
-  if(!pill) { pill = document.createElement('button'); pill.type = 'button'; pill.id = 'home-online-pill'; pill.onclick = openOnlineList; host.insertBefore(pill, host.firstChild); }
-  pill.setAttribute('aria-label', list.length + ' online nu');
-  pill.title = list.length + ' online nu';
-  pill.style.cssText = 'position:absolute;top:calc(34px + env(safe-area-inset-top));left:10px;z-index:6;display:flex;align-items:center;gap:5px;padding:5px 10px 5px 8px;border-radius:16px;border:1px solid rgba(233,207,133,.75);background:rgba(18,11,4,.82);color:#F3DE9C;font:700 12.5px Georgia,\'Times New Roman\',serif;line-height:1.3;cursor:pointer'; // samma stil som klubbväljaren uppe till höger
-  pill.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#22C55E;box-shadow:0 0 0 2px rgba(34,197,94,.3)"></span>' + list.length;
+  var head = document.getElementById('rcp-head'), bell = head ? head.querySelector('.rcp-bell') : null;
+  var host = (bell && head.offsetParent !== null) ? head : document.getElementById('home-screen-content');
+  if(!list.length || !host) { if(pill) pill.remove(); return; }
+  if(!pill || pill.parentNode !== host) { if(pill) pill.remove(); pill = document.createElement('button'); pill.type = 'button'; pill.id = 'home-online-pill'; pill.onclick = function(ev){ ev.stopPropagation(); openOnlineList(); }; host.appendChild(pill); }
+  pill.setAttribute('aria-label', list.length + ' online nu'); pill.title = list.length + ' online nu';
+  var base = 'position:absolute;z-index:5;display:flex;align-items:center;gap:4px;padding:2px 7px 2px 5px;border-radius:9px;border:none;background:rgba(10,6,2,.62);color:#F3DE9C;font:700 11px -apple-system,\'Segoe UI\',sans-serif;line-height:1.4;cursor:pointer;text-shadow:0 1px 4px rgba(0,0,0,.9);-webkit-tap-highlight-color:transparent;';
+  if(host === head) {
+    var right = Math.max(4, head.clientWidth - bell.offsetLeft + 6), top = bell.offsetTop + bell.offsetHeight / 2;
+    pill.style.cssText = base + 'right:' + right + 'px;top:' + Math.round(top) + 'px;transform:translateY(-50%)';
+  } else {
+    if(getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    pill.style.cssText = base + 'left:10px;top:10px';
+  }
+  pill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#22C55E;box-shadow:0 0 0 2px rgba(34,197,94,.35),0 0 6px #22C55E"></span>' + list.length;
 }
 function openOnlineList() {
   var list = onlineUsersList();
