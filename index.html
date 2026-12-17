@@ -25796,7 +25796,15 @@ function openLiveScoring(eid, gIdx) {
         holePars: course.holePars, holeHcpIndex: course.holeHcpIndex || [],
         players: players, scores: scores, putts: putts, shcpConfirmed: false, simulator: isSimTour(t), updatedAt: Date.now()
       };
-      ref.set(initData).then(function(){ if(_liveScoring === session) subscribeLiveScoring(ref); });
+      // Release 709: innan bollen skapas – har andra spelat banan på ett annat scorekort? Fråga då vilket som gäller.
+      liveCardChooser(e.course || '', isSimTour(t), eid, initData.holePars, initData.holeHcpIndex, session, function(pars, idx){
+        if(_liveScoring !== session) return;
+        initData.holePars = pars; initData.holeHcpIndex = idx;
+        ref.get().then(function(d2){ // någon annan i bollen kan ha hunnit skapa den under tiden
+          if(d2.exists) { if(_liveScoring === session) subscribeLiveScoring(ref); return; }
+          ref.set(initData).then(function(){ if(_liveScoring === session) subscribeLiveScoring(ref); });
+        });
+      });
     } else if(_liveScoring === session) {
       reconcileLiveDocPlayers(ref, doc.data(), g, t, e)
         .catch(function(err){ console.warn('Kunde inte stämma av bollens spelare', err); })
@@ -25948,6 +25956,66 @@ function confirmLiveShcp() {
 // Release 707: bollens scorekort sparas när ronden startar. Har banans scorekort (eller dess Trackman-version
 // i simulator-tourer) ändrats efter det visas en ruta med knappen "Använd banans scorekort". Slagen ligger kvar –
 // bara par och index byts, och nettot räknas om.
+// ===== Release 709: VILKET SCOREKORT? =====
+// Samlar scorekorten som använts i tidigare ronder på banan (livescoring + sällskapsronder, samma sort:
+// simulator eller riktig bana). Skiljer sig något från kortet appen tänker använda frågar den innan
+// bollen skapas. Tidigare kunde t.ex. en gammal Trackman-version smyga in fast alla andra spelat rätt kort.
+function liveCardKey(p, i) { return (p || []).map(Number).join(',') + '|' + (i || []).map(Number).join(','); }
+function liveCardChooser(courseName, sim, eid, pars, idx, session, done) {
+  var nm = String(courseName || '').trim(); if(!nm || !firebaseReady) { done(pars, idx); return; }
+  var cards = {}, mine = liveCardKey(pars, idx);
+  var add = function(p, i, at, src){
+    p = (p || []).map(Number); i = (i || []).map(Number);
+    if(p.length < 9 || p.length !== (pars || []).length || p.some(function(v){ return !(v >= 3 && v <= 6); }) || i.length !== p.length || i.some(function(v){ return !v; })) return;
+    var k = liveCardKey(p, i), c = cards[k] || (cards[k] = { pars: p, idx: i, n: 0, last: 0, src: {} });
+    c.n++; if(at > c.last) c.last = at; c.src[src] = 1;
+  };
+  var played = function(x){ var sc = x.scores || {}; return Object.keys(sc).some(function(pi){ return Object.keys(sc[pi] || {}).length > 0; }); };
+  var t0 = Date.now(), timedOut = false, timer = setTimeout(function(){ timedOut = true; done(pars, idx); }, 4000);
+  Promise.all([
+    LIVE_SCORING_COL.where('courseName', '==', nm).get().then(function(q){ q.forEach(function(d){ var x = d.data() || {}; if(x.eventId === eid) return;
+      var xs = false; try { xs = !!(x.eventId && isSimEventId(x.eventId)); } catch(e) {} if(xs !== !!sim || !played(x)) return;
+      add(x.holePars, x.holeHcpIndex, +x.updatedAt || 0, 'tour'); }); }).catch(function(){}),
+    CASUAL_COL.where('courseName', '==', nm).get().then(function(q){ q.forEach(function(d){ var x = d.data() || {}; if(!!x.sim !== !!sim) return;
+      add(x.holePars, x.holeHcpIndex, +(x.updatedAt || x.createdAt) || 0, 'sällskap'); }); }).catch(function(){})
+  ]).then(function(){
+    clearTimeout(timer); if(timedOut) return;
+    var list = Object.keys(cards).map(function(k){ cards[k].key = k; return cards[k]; });
+    var others = list.filter(function(c){ return c.key !== mine; });
+    if(!others.length) { done(pars, idx); return; }
+    others.sort(function(a, b){ return b.last - a.last; });
+    var cur = cards[mine] || { pars: pars.map(Number), idx: (idx || []).map(Number), n: 0, last: 0 };
+    var opts = [{ c: cur, label: sim ? 'Banans Trackman-kort i appen' : 'Banans scorekort i appen', db: true }].concat(others.slice(0, 3).map(function(c){ return { c: c }; }));
+    // förval: det kort som använts senast i tidigare ronder
+    var rec = (others[0].last > cur.last) ? 1 : 0;
+    var diffHoles = function(c){ var d = []; c.pars.forEach(function(p, i){ if(p !== +cur.pars[i] || +c.idx[i] !== +cur.idx[i]) d.push(i + 1); }); return d; };
+    var fmt = function(ts){ return ts ? new Date(ts).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
+    window._lcc = { opts: opts, pick: rec, done: done, session: session, sim: sim, name: nm };
+    var row = function(o, k){
+      var c = o.c, tot = c.pars.reduce(function(a, b){ return a + b; }, 0), d = o.db ? [] : diffHoles(c);
+      return '<label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1.5px solid ' + (k === rec ? 'var(--green)' : 'var(--border)') + ';border-radius:10px;margin-bottom:8px;cursor:pointer" onclick="_lcc.pick=' + k + ';document.querySelectorAll(\'.lcc-r\').forEach(function(x,i){x.style.borderColor=i===' + k + '?\'var(--green)\':\'var(--border)\'})" class="lcc-r">' +
+        '<input type="radio" name="lcc" ' + (k === rec ? 'checked' : '') + ' style="margin-top:3px;width:auto">' +
+        '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">' + (o.db ? esc(o.label) : 'Kortet som spelats ' + c.n + ' ' + (c.n === 1 ? 'gång' : 'gånger')) + ' · par ' + tot + '</div>' +
+        '<div style="font-size:12px;color:var(--text-2);margin-top:2px">' + (o.db ? (c.n ? 'Spelat ' + c.n + ' ' + (c.n === 1 ? 'gång' : 'gånger') + (c.last ? ', senast ' + fmt(c.last) : '') : 'Inte använt i någon tidigare rond') : 'Senast ' + fmt(c.last) + ' · skiljer sig på hål ' + d.join(', ')) + '</div>' +
+        '<div style="font-size:11px;color:var(--text-3);margin-top:4px;font-family:ui-monospace,monospace;white-space:nowrap;overflow-x:auto">' + c.pars.map(function(p, i){ return p + '/' + c.idx[i]; }).join(' ') + '</div></div></label>';
+    };
+    showModal('<h3 style="margin:0 0 4px"><i class="ti ti-list-numbers"></i> Vilket scorekort vill du använda?</h3>' +
+      '<p style="font-size:13px;color:var(--text-2);margin:0 0 10px">' + esc(nm) + (sim ? ' (simulator)' : '') + ' har spelats på ett annat scorekort än det appen har på banan. Välj det som stämmer med ' + (sim ? 'Trackman-skärmen' : 'banans scorekort') + '. Siffrorna är par/index per hål.</p>' +
+      opts.map(row).join('') +
+      '<label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin:4px 0 12px"><input type="checkbox" id="lcc-save" checked style="width:auto"> Spara valet som banans ' + (sim ? 'Trackman-kort' : 'scorekort') + ' (gäller nästa gång också)</label>' +
+      '<div class="row" style="justify-content:flex-end;gap:8px"><button class="btn btn-primary" onclick="liveCardChooserGo()"><i class="ti ti-check"></i> Använd valt kort</button></div>', true, true);
+  });
+}
+function liveCardChooserGo() {
+  var L = window._lcc; if(!L) return;
+  var o = L.opts[L.pick] || L.opts[0], sv = document.getElementById('lcc-save');
+  if(!o.db && sv && sv.checked) { try { cfSaveCourse(L.name, L.sim, o.c.pars, o.c.idx, 'Valt vid rondstart (kortet som tidigare ronder spelats på)'); } catch(e) {} }
+  window._lcc = null;
+  showModal('<div id="live-scoring-modal-body"><p style="text-align:center;color:var(--text-3);padding:40px 0">Laddar livescoring…</p></div>', true, true);
+  try { scDecorLive(); } catch(e) {}
+  var s0 = L.session; _afterModalClose = function(){ if(s0 && s0.unsub) { try { s0.unsub(); } catch(x) {} s0.unsub = null; } };
+  L.done(o.c.pars.slice(), o.c.idx.slice());
+}
 function liveCourseCardFor(d) {
   var t = null, e = null;
   try { t = getTour(); e = t && (t.events || []).find(function(x){ return x.id === d.eventId; }); } catch(x) {}
@@ -33900,6 +33968,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '17 december 2026 (709)',
+    items: [
+      { type: 'new', text: 'Livescoring: "Vilket scorekort vill du använda?" När en ny boll startas jämför appen banans kort med de kort som tidigare ronder på banan spelats på (tourer och sällskapsronder, simulator och riktig bana var för sig). Skiljer de sig visas korten sida vid sida – hur många gånger och när de spelats, vilka hål som skiljer – och det senast spelade är förvalt. Valet kan sparas som banans kort direkt.' }
+    ]
+  },
   {
     date: '17 december 2026 (708)',
     items: [
