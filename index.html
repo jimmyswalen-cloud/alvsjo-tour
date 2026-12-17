@@ -1255,6 +1255,8 @@ html.v-rcp body .wrap>div:last-child, html.v-rcp body .wrap>div:last-child *{col
 #trophy-room .tr-players{font-size:9.5px;white-space:normal;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #trophy-room .tr-tool.tr-edit{right:auto;left:3px}
 .ou-w{position:relative;display:inline-flex;flex-shrink:0}
+.ou-dot{display:none;width:9px;height:9px;border-radius:50%;background:#22C55E;margin-left:5px;vertical-align:middle;flex-shrink:0;box-shadow:0 0 0 2px rgba(255,255,255,.75)}
+.ou-dot.ou-on{display:inline-block}
 .ou-on::after{content:'';position:absolute;right:-1px;bottom:-1px;width:30%;height:30%;min-width:9px;min-height:9px;max-width:14px;max-height:14px;border-radius:50%;background:#22C55E;border:2px solid #fff;box-sizing:border-box;pointer-events:none}
 #trophy-room .tr-av.tr-av-s{width:32px;height:32px;font-size:12px;margin-bottom:3px}
 #trophy-room .tr-tool{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:none;background:rgba(0,0,0,.45);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:1}
@@ -1752,6 +1754,7 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
     <div id="home-user-bar" style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 16px;display:flex;align-items:center;gap:12px;margin-bottom:12px"></div>
     <div id="home-photo-reminder"></div>
     <div id="home-friends-widget"></div>
+    <div id="home-online-widget"></div>
     <div id="home-push-banner"></div>
     <div id="home-billing-widget"></div>
     <div id="home-pending-users-widget"></div>
@@ -8912,7 +8915,7 @@ function renderMailRoom() {
       var envW = pw * 0.62, envH = IH * 0.028;
       track += '<button type="button" class="ml-box" id="ml-b-' + i + '-' + p + '" aria-label="' + esc(frName(u)) + (unread ? ', ' + unread + ' olästa' : '') + '" onclick="mailOpen(\'' + esc(u) + '\',' + i + ')" style="left:' + Math.round(bx) + 'px;top:' + Math.round(by) + 'px;width:' + Math.round(cw) + 'px;height:' + Math.round(ch) + 'px">' +
         (unread ? '<div class="ml-env" style="left:' + Math.round(cw / 2 - envW / 2) + 'px;top:' + Math.round(cy - by - IH * g.slot - envH * 0.55) + 'px;width:' + Math.round(envW) + 'px;height:' + Math.round(envH) + 'px"></div>' : '') +
-        '<div class="ml-plate" style="left:' + Math.round(cw / 2 - pw / 2) + 'px;top:' + Math.round(cy - by - ph / 2) + 'px;width:' + Math.round(pw) + 'px;height:' + Math.round(ph) + 'px;font-size:' + fs + 'px">' + esc(label(u)) + '</div>' +
+        '<div class="ml-plate" style="left:' + Math.round(cw / 2 - pw / 2) + 'px;top:' + Math.round(cy - by - ph / 2) + 'px;width:' + Math.round(pw) + 'px;height:' + Math.round(ph) + 'px;font-size:' + fs + 'px">' + esc(label(u)) + onlineDotHTML(u) + '</div>' +
         (unread ? '<span class="ml-badge" style="left:' + Math.round(cw / 2 + pw / 2 - 12) + 'px;top:' + Math.round(cy - by - ph / 2 - 16) + 'px">' + (unread > 9 ? '9+' : unread) + '</span>' : '') +
       '</button>';
     }
@@ -25227,7 +25230,8 @@ function renderDMHeaderOnly() {
   var el = document.getElementById('dm-head'); if(!el || !_fr.chatWith) return;
   var u = frUser(_fr.chatWith);
   el.innerHTML = '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">' + frAvatarHTML(_fr.chatWith, 40) +
-    '<div style="min-width:0"><div style="font-weight:800;font-size:16px">' + esc(frName(_fr.chatWith)) + '</div><div style="font-size:11.5px;color:var(--text-3)">' + frClubLine(u) + ' · privat</div></div></div>';
+    '<div style="min-width:0"><div style="font-weight:800;font-size:16px">' + esc(frName(_fr.chatWith)) + '</div><div style="font-size:11.5px;color:var(--text-3)">' + frClubLine(u) + ' · privat</div>' +
+    '<div data-online-line="' + esc(String(_fr.chatWith).toLowerCase()) + '" style="font-size:11.5px;margin-top:1px">' + pfOnlineLine(_fr.chatWith) + '</div></div></div>'; // release 712
 }
 function dmTimeLbl(ts) {
   var d = new Date(ts), now = new Date(), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
@@ -34132,6 +34136,24 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '17 december 2026 (713)',
+    items: [
+      { type: 'changed', text: '"Online nu" på startsidan är ingen egen rad längre – bara en liten skylt med grön prick och antal uppe i vänstra hörnet (samma stil som klubbväljaren till höger). Tryck för listan.' }
+    ]
+  },
+  {
+    date: '17 december 2026 (712)',
+    items: [
+      { type: 'improved', text: 'Postrummet (Mina vänner & meddelanden): grön prick på mässingsskylten för vänner som är online. Chatten: under namnet högst upp står "Online nu" eller "Senast online X min sedan". Båda uppdateras live.' }
+    ]
+  },
+  {
+    date: '17 december 2026 (711)',
+    items: [
+      { type: 'new', text: 'Startsidan: en liten skylt uppe i vänstra hörnet visar hur många som har appen öppen (● 5). Tryck för listan och tryck på en spelare för att öppna profilen. Uppdateras live och syns bara när någon annan är online. Den som stängt av "Visa när jag är online" syns inte.' }
+    ]
+  },
+  {
     date: '17 december 2026 (710)',
     items: [
       { type: 'new', text: 'Admin: "Flytta, byt & ersätt spelare" under bollarna för varje dag. Tryck på en spelare och sedan på en annan för att byta plats (även mellan bollar), eller på "Flytta hit" vid en boll. Knappar för vald spelare: Ny boll, Ta ur boll, Ersätt med… (någon annan anmäls och tar exakt samma plats, den som hoppar av avanmäls) och Avanmäl. "Anmäl spelare" lägger till någon som inte var anmäld. Inget behov av att logga in som spelaren.' },
@@ -39787,9 +39809,40 @@ function onlineWrap(username, html) {
   var k = String(username || '').toLowerCase(); if(!k || !html) return html;
   return '<span class="ou-w' + (isUserOnline(k) ? ' ou-on' : '') + '" data-ou="' + esc(k) + '">' + html + '</span>';
 }
+function onlineDotHTML(username) { var k = String(username || '').toLowerCase(); return k ? '<span class="ou-dot' + (isUserOnline(k) ? ' ou-on' : '') + '" data-ou="' + esc(k) + '" title="Online nu"></span>' : ''; } // release 712
 function onlineApplyDots() {
-  try { document.querySelectorAll('.ou-w[data-ou]').forEach(function(el){ el.classList.toggle('ou-on', isUserOnline(el.getAttribute('data-ou'))); }); } catch(e) {}
+  try { document.querySelectorAll('.ou-w[data-ou],.ou-dot[data-ou]').forEach(function(el){ el.classList.toggle('ou-on', isUserOnline(el.getAttribute('data-ou'))); }); } catch(e) {}
   try { document.querySelectorAll('[data-online-line]').forEach(function(el){ var u = el.getAttribute('data-online-line'); el.innerHTML = pfOnlineLine(u); }); } catch(e) {}
+  try { renderHomeOnline(); } catch(e) {} // release 711
+}
+// Release 711: "Online nu" på startsidan – vilka andra som har appen öppen (respekterar "Visa när jag är online")
+function onlineUsersList() {
+  var me = currentUser ? String(currentUser.username).toLowerCase() : '';
+  return (S.users || []).filter(function(u){ return u && u.username && !u.isTest && String(u.username).toLowerCase() !== me && isUserOnline(u.username); })
+    .sort(function(a, b){ return String(a.name || a.username).localeCompare(String(b.name || b.username), 'sv'); });
+}
+function renderHomeOnline() {
+  // Release 713: diskret – ingen egen rad, bara en liten pill uppe i hörnet av startsidan (● 5). Tryck = listan.
+  var old = document.getElementById('home-online-widget'); if(old) old.innerHTML = '';
+  var host = document.getElementById('home-screen-content'); if(!host) return;
+  var pill = document.getElementById('home-online-pill');
+  var list = currentUser ? onlineUsersList() : [];
+  if(!list.length) { if(pill) pill.remove(); return; }
+  if(getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  if(!pill) { pill = document.createElement('button'); pill.type = 'button'; pill.id = 'home-online-pill'; pill.onclick = openOnlineList; host.insertBefore(pill, host.firstChild); }
+  pill.setAttribute('aria-label', list.length + ' online nu');
+  pill.title = list.length + ' online nu';
+  pill.style.cssText = 'position:absolute;top:calc(34px + env(safe-area-inset-top));left:10px;z-index:6;display:flex;align-items:center;gap:5px;padding:5px 10px 5px 8px;border-radius:16px;border:1px solid rgba(233,207,133,.75);background:rgba(18,11,4,.82);color:#F3DE9C;font:700 12.5px Georgia,\'Times New Roman\',serif;line-height:1.3;cursor:pointer'; // samma stil som klubbväljaren uppe till höger
+  pill.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#22C55E;box-shadow:0 0 0 2px rgba(34,197,94,.3)"></span>' + list.length;
+}
+function openOnlineList() {
+  var list = onlineUsersList();
+  showModal('<h3 style="margin:0 0 4px"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#22C55E;margin-right:6px"></span>Online nu</h3>' +
+    '<p style="font-size:12.5px;color:var(--text-2);margin:0 0 10px">Har haft appen öppen de senaste minuterna. Den som stängt av "Visa när jag är online" syns inte här.</p>' +
+    (list.length ? list.map(function(u){ return '<div onclick="closeModal();setTimeout(function(){wallOpenProfile(\'' + esc(u.username).replace(/'/g, '&#39;') + '\')},60)" style="display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid var(--border);cursor:pointer">' +
+      chAvatar(u.username, 36) + '<span style="flex:1;font-weight:600;font-size:14px">' + esc(u.name || u.username) + '</span><i class="ti ti-chevron-right" style="color:var(--text-3)"></i></div>'; }).join('')
+      : '<p style="font-size:13px;color:var(--text-3)">Ingen annan är online just nu.</p>') +
+    '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true);
 }
 function myHideOnline() { var u = currentUser ? findUser(currentUser.username) : null; return !!(u && u.hideOnline); }
 function onlineBeat(off) {
