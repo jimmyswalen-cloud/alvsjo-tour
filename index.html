@@ -1254,6 +1254,8 @@ html.v-rcp body .wrap>div:last-child, html.v-rcp body .wrap>div:last-child *{col
 #trophy-room .tr-rc-p .cap:after{content:' (K)';font-weight:400;font-size:9px}
 #trophy-room .tr-players{font-size:9.5px;white-space:normal;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #trophy-room .tr-tool.tr-edit{right:auto;left:3px}
+.ou-w{position:relative;display:inline-flex;flex-shrink:0}
+.ou-on::after{content:'';position:absolute;right:-1px;bottom:-1px;width:30%;height:30%;min-width:9px;min-height:9px;max-width:14px;max-height:14px;border-radius:50%;background:#22C55E;border:2px solid #fff;box-sizing:border-box;pointer-events:none}
 #trophy-room .tr-av.tr-av-s{width:32px;height:32px;font-size:12px;margin-bottom:3px}
 #trophy-room .tr-tool{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:none;background:rgba(0,0,0,.45);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:1}
 .wb-bagimg{width:62px;height:80px;border-radius:10px;background-size:cover;background-position:center;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.15)}
@@ -3279,6 +3281,7 @@ function initFirebaseSync(onFirstLoad) {
       if (_saveAfterReady) { _saveAfterReady = false; save(); }
       setTimeout(stateDailyBackup, 6000); // release 678
       setTimeout(function(){ try { trophyRecoverFromDaily(false); } catch(e) {} }, 4000); // release 705
+      setTimeout(function(){ try { onlineStart(); } catch(e) {} }, 3000); // release 708
       setTimeout(fixStorageCacheHeadersOnce, 8000);
     } else if (!firebaseReady) {
       firebaseReady = true;
@@ -3295,6 +3298,7 @@ function initFirebaseSync(onFirstLoad) {
       if (_saveAfterReady) { _saveAfterReady = false; save(); }
       setTimeout(stateDailyBackup, 6000); // release 678
       setTimeout(function(){ try { trophyRecoverFromDaily(false); } catch(e) {} }, 4000); // release 705
+      setTimeout(function(){ try { onlineStart(); } catch(e) {} }, 3000); // release 708
       setTimeout(preloadPlayerAvatars, 300);          // release 429
       setTimeout(fixStorageCacheHeadersOnce, 8000);   // release 429 (bara admin, en gång)
     } else {
@@ -6446,6 +6450,10 @@ function cfEditorSave() {
   var c = (courseDb || []).find(function(x){ return x.id === _cfEd.id; }); if(!c) return;
   if(_cfEd.idx.some(function(v){ return !v; })) { alert('Alla hål behöver ett index.'); return; }
   cfSaveCourse(c.name, _cfEd.which === 'tm', _cfEd.pars, _cfEd.idx, 'Redigerat i banprofilen');
+  // Release 708: rättat riktiga scorekortet men en avvikande Trackman-version finns kvar – annars får simulatorronder fortfarande det gamla kortet
+  if(_cfEd.which !== 'tm' && c.tm && c.tm.holePars && (JSON.stringify(c.tm.holePars.map(Number)) !== JSON.stringify(_cfEd.pars.map(Number)) || JSON.stringify((c.tm.holeHcpIndex || []).map(Number)) !== JSON.stringify(_cfEd.idx.map(Number)))) {
+    if(confirm('Banan har också en Trackman-version med ett annat scorekort, och den används i simulator-tourer.\n\nTa bort Trackman-versionen så att simulatorronder också använder det kort du just sparade?')) { delete c.tm; saveCourseDb(); }
+  }
   var id = _cfEd.id, from = _cfEd.from; _cfEd = null; closeModal();
   try { showPushToast('Sparat', c.name); } catch(e) {}
   if(from === 'home') { setTimeout(function(){ try { renderHomeNextRoundWidget(); } catch(e) {} }, 60); return; }
@@ -7452,6 +7460,9 @@ function chIsIn(c, u) { return (c.participants||[]).indexOf(u || (currentUser &&
 function chIsInvited(c, u) { u = u || (currentUser && currentUser.username); return (c.invited||[]).indexOf(u) >= 0 && !chIsIn(c, u) && (c.declined||[]).indexOf(u) < 0; }
 function chName(u) { var x = findUser(u); return (x && (x.name || x.username)) || u; }
 function chAvatar(u, size) {
+  return onlineWrap(u, chAvatar0(u, size)); // release 708
+}
+function chAvatar0(u, size) {
   var x = findUser(u) || {}; size = size || 36;
   var img = playerPhoto(u, x.img);
   return img ? '<img src="'+img+'" alt="" style="width:'+size+'px;height:'+size+'px;border-radius:50%;object-fit:cover;flex-shrink:0">'
@@ -17045,7 +17056,7 @@ function wallPlayerLink(username, name) {
 function wallOpenProfile(username) { try { showUsersView(); showGlobalPlayerProfile(username); } catch(e) { console.warn('wallOpenProfile', e); } }
 function wallAvatarLink(username, avatarHTML) {
   if(!username || !(S.users || []).some(function(x){ return x && (x.username || '').toLowerCase() === String(username).toLowerCase(); })) return avatarHTML;
-  return '<span style="cursor:pointer;flex-shrink:0;display:inline-flex" onclick="event.stopPropagation();wallOpenProfile(\'' + esc(username).replace(/'/g, '&#39;') + '\')">' + avatarHTML + '</span>';
+  return '<span class="ou-w" data-ou="' + esc(String(username).toLowerCase()) + '" style="cursor:pointer;flex-shrink:0;display:inline-flex" onclick="event.stopPropagation();wallOpenProfile(\'' + esc(username).replace(/'/g, '&#39;') + '\')">' + avatarHTML + '</span>';
 }
 // Release 646: när en spelare byter klubbor eller boll i bagen postas ett kort, lite skämtsamt inlägg på väggen
 var BAG_FUN = {
@@ -24534,6 +24545,9 @@ function frClubLine(u) {
   return '<span style="font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--text-3)">KLUBBHUS:</span> <span style="font-weight:600;color:var(--text-2)">' + esc(l) + '</span>';
 }
 function frAvatarHTML(username, size) {
+  return onlineWrap(username, frAvatarHTML0(username, size)); // release 708
+}
+function frAvatarHTML0(username, size) {
   size = size || 40; var u = frUser(username), img = u ? playerPhoto(u.username, u.img) : null;
   return img ? '<img src="' + img + '" style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;object-fit:cover;flex-shrink:0">'
              : '<div class="avatar-ph" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size / 2.8) + 'px;flex-shrink:0">' + esc(ini(frName(username))) + '</div>';
@@ -28459,7 +28473,7 @@ function buildProfileHTML(pi){
       '<div style="font-size:13px;color:var(--text-2);margin-top:3px">HCP '+fmtHcp(p.hcp)+' &nbsp;·&nbsp; '+esc(t.name+(t.season?' '+t.season:''))+'</div>'+
       '<div style="font-size:12px;color:var(--text-3);margin-top:2px">'+ptsLabel+'</div></div>'+
     '</div>'+
-    (p.username ? pfAvatarHTML(p.username) : '')+
+    (p.username ? pfAvatarHTML(p.username) + pfOnlineHTML(p.username) : '')+
     '%%PFNAV%%'+
     pfSec('rundor', (p.username && buildAllScorecardsHTML(p.username, 'tp')) || recentRoundsHTML)+
     '<div class="pf-sec" data-pf="tour">'+
@@ -33886,6 +33900,14 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '17 december 2026 (708)',
+    items: [
+      { type: 'new', text: 'Online nu: spelare som har appen öppen får en grön prick på sin bild – i vänlistan, chatten, på väggen och i profilen. I profilen står "Online nu" eller "Senast online X min sedan". En webbapp fryses i bakgrunden, så online betyder att appen varit öppen på skärmen de senaste minuterna.' },
+      { type: 'new', text: 'Varje spelare väljer själv: "Visa när jag är online" i den egna profilen. Av = ingen grön prick och ingen "senast online" för andra. Admin ser fortfarande "Senast aktiv" under Inställningar, nu med grön prick för den som är online.' },
+      { type: 'improved', text: 'Banprofilen: när du sparar banans scorekort och banan har en Trackman-version som skiljer sig, frågar appen om Trackman-versionen ska tas bort så att simulatorronder också använder det rättade kortet.' }
+    ]
+  },
   {
     date: '16 december 2026 (707)',
     items: [
@@ -39454,7 +39476,7 @@ function renderPresenceSection(el) {
       '<div class="card" style="padding:0;overflow:hidden">' + users.map(function(x, i){
         var p = x.p, old = p && p.appVer && cur && p.appVer < cur;
         return '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:9px 14px;' + (i < users.length - 1 ? 'border-bottom:1px solid var(--border)' : '') + '">' +
-          '<span style="font-size:13px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.u.name || x.u.username) + '</span>' +
+          '<span style="font-size:13px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (p && isOnlineRec(p, true) ? '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#22C55E;margin-right:6px" title="Online nu"></span>' : '') + esc(x.u.name || x.u.username) + '</span>' +
           '<span style="font-size:12px;color:var(--text-3);text-align:right;flex-shrink:0">' + (p ? ago(p.lastSeen) + ' · ' + esc(p.os || '') + ' · <b style="color:' + (old ? '#B7791F' : '#1D9E75') + '">v' + esc(p.appVer) + '</b>' : '<span style="color:#B7791F">ingen uppgift</span>') + '</span></div>';
       }).join('') + '</div>';
   }).catch(function(e){ var box = document.getElementById('presence-list'); if(box) box.innerHTML = '<p style="font-size:12px;color:var(--text-3)">Kunde inte hämta "senast aktiv" (' + esc(e.message || '') + ').</p>'; });
@@ -39505,6 +39527,79 @@ function renderLoginLogSection() {
 // Release 395: "senast aktiv" per spelare – skrivs varje gång appen öppnas eller väcks (högst var
 // 5:e minut), med appversion och enhet. Visar admin exakt vem som använder appen och vem som
 // fortfarande kör en gammal version (som inte loggar något alls).
+// ===== Release 708: ONLINE NU =====
+// Medan appen är öppen på skärmen skickar den en signal var 90:e sekund (fältet "online" på spelarens
+// presence-dokument i loginLog). Den som skickat signal de senaste 4 minuterna räknas som online och får en grön
+// prick på sin bild (vänner, chatt, väggen, profilen). En webbapp i bakgrunden fryses, så "online" betyder
+// "har haft appen öppen de senaste minuterna". Varje spelare kan stänga av det i sin profil (u.hideOnline).
+var ONLINE_WINDOW = 4 * 60 * 1000, _online = {}, _onlineUnsub = null, _onlineBeat = null;
+function isOnlineRec(r, ignoreHide) { return !!(r && r.online && Date.now() - r.online < ONLINE_WINDOW && (ignoreHide || !r.hideOnline)); }
+function isUserOnline(username) {
+  var k = String(username || '').toLowerCase(); if(!k) return false;
+  var me = currentUser && String(currentUser.username).toLowerCase() === k;
+  return isOnlineRec(_online[k], me);
+}
+function onlineWrap(username, html) {
+  var k = String(username || '').toLowerCase(); if(!k || !html) return html;
+  return '<span class="ou-w' + (isUserOnline(k) ? ' ou-on' : '') + '" data-ou="' + esc(k) + '">' + html + '</span>';
+}
+function onlineApplyDots() {
+  try { document.querySelectorAll('.ou-w[data-ou]').forEach(function(el){ el.classList.toggle('ou-on', isUserOnline(el.getAttribute('data-ou'))); }); } catch(e) {}
+  try { document.querySelectorAll('[data-online-line]').forEach(function(el){ var u = el.getAttribute('data-online-line'); el.innerHTML = pfOnlineLine(u); }); } catch(e) {}
+}
+function myHideOnline() { var u = currentUser ? findUser(currentUser.username) : null; return !!(u && u.hideOnline); }
+function onlineBeat(off) {
+  try {
+    if(!firebaseReady || !currentUser || currentUser.isTest || impersonatorAdmin) return;
+    var pu = parseUserAgent(navigator.userAgent);
+    LOGIN_LOG_COL.doc('presence_' + currentUser.username).set({ presence: true, username: currentUser.username, online: off ? 0 : Date.now(), hideOnline: myHideOnline(),
+      lastSeen: Date.now(), appVer: currentReleaseNo(), browser: pu.browser, os: pu.os }, { merge: true }).catch(function(){});
+  } catch(e) {}
+}
+function onlineStart() {
+  if(!firebaseReady || !currentUser || document.hidden) return;
+  if(!_onlineUnsub) {
+    try {
+      _onlineUnsub = LOGIN_LOG_COL.where('presence', '==', true).onSnapshot(function(snap){
+        var m = {}; snap.forEach(function(d){ var x = d.data(); if(x && x.username) m[String(x.username).toLowerCase()] = x; });
+        _online = m; onlineApplyDots();
+      }, function(){ _onlineUnsub = null; });
+    } catch(e) {}
+  }
+  if(!_onlineBeat) { onlineBeat(false); _onlineBeat = setInterval(function(){ if(!document.hidden) onlineBeat(false); onlineApplyDots(); }, 90000); }
+}
+function onlineStop() {
+  if(_onlineUnsub) { try { _onlineUnsub(); } catch(e) {} _onlineUnsub = null; }
+  if(_onlineBeat) { clearInterval(_onlineBeat); _onlineBeat = null; }
+  onlineBeat(true); // försök markera offline direkt – hinner det inte försvinner man efter 4 min
+}
+document.addEventListener('visibilitychange', function(){ if(document.hidden) onlineStop(); else onlineStart(); });
+window.addEventListener('pagehide', function(){ onlineStop(); });
+function onlineCount() { return Object.keys(_online).filter(function(k){ return isOnlineRec(_online[k]); }).length; }
+function pfOnlineLine(username) {
+  var r = _online[String(username || '').toLowerCase()];
+  if(isUserOnline(username)) return '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#22C55E;margin-right:6px"></span><b style="color:#15803D">Online nu</b>';
+  if(r && r.lastSeen && !r.hideOnline) { var m = Math.round((Date.now() - r.lastSeen) / 60000); return '<span style="color:var(--text-3)">Senast online ' + (m < 60 ? Math.max(1, m) + ' min sedan' : m < 1440 ? Math.round(m / 60) + ' tim sedan' : Math.round(m / 1440) + ' d sedan') + '</span>'; }
+  return '';
+}
+function pfOnlineHTML(username) {
+  try {
+    var me = currentUser && String(currentUser.username).toLowerCase() === String(username || '').toLowerCase();
+    if(!me) return '<div data-online-line="' + esc(String(username).toLowerCase()) + '" style="font-size:13px;margin:-4px 0 10px 4px">' + pfOnlineLine(username) + '</div>';
+    var hide = myHideOnline();
+    return '<div class="card" id="pf-online-card" style="display:flex;align-items:center;gap:12px;padding:12px 14px">' +
+      '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:700"><i class="ti ti-circle-filled" style="color:' + (hide ? 'var(--text-3)' : '#22C55E') + ';font-size:12px"></i> Visa när jag är online</div>' +
+      '<div style="font-size:12px;color:var(--text-2);margin-top:2px">' + (hide ? 'Av – andra ser inte när du har appen öppen.' : 'På – andra ser en grön prick på din bild när du har appen öppen.') + '</div></div>' +
+      '<label style="position:relative;display:inline-block;width:50px;height:30px;flex-shrink:0;cursor:pointer"><input type="checkbox" ' + (hide ? '' : 'checked') + ' onchange="setHideOnline(!this.checked)" style="opacity:0;width:0;height:0;position:absolute">' +
+      '<span style="position:absolute;inset:0;border-radius:15px;background:' + (hide ? 'var(--border-strong)' : 'var(--green)') + '"></span>' +
+      '<span style="position:absolute;top:3px;left:' + (hide ? '3px' : '23px') + ';width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)"></span></label></div>';
+  } catch(e) { return ''; }
+}
+function setHideOnline(hide) {
+  var u = currentUser ? findUser(currentUser.username) : null; if(!u) return;
+  u.hideOnline = !!hide; save(); onlineBeat(false);
+  try { document.querySelectorAll('#pf-online-card').forEach(function(c){ c.outerHTML = pfOnlineHTML(currentUser.username); }); } catch(e) {}
+}
 function touchPresence() {
   try {
     if(!currentUser || currentUser.isTest || impersonatorAdmin) return;
@@ -39517,6 +39612,7 @@ function touchPresence() {
 }
 function logAppOpenOnce() {
   try { touchPresence(); } catch(e) {}
+  try { onlineStart(); } catch(e) {} // release 708
   try {
     if(!currentUser || currentUser.isTest) return;
     if(impersonatorAdmin) return; // inte när admin är inloggad som någon annan
@@ -40877,7 +40973,7 @@ function buildGlobalPlayerProfileHTML(username) {
   h += '</div>';
   try { h += frProfileButtonsHTML(u.username); } catch(e) {} // release 521: Lägg till vän / Skicka meddelande
 
-  h += pfAvatarHTML(u.username);
+  h += pfAvatarHTML(u.username) + pfOnlineHTML(u.username);
   h += '%%PFNAV%%';
   h += pfSec('rundor', buildAllScorecardsHTML(u.username, 'gp'));
   h += pfSec('stat', buildProfileStatsBlockHTML(u.username, displayName));
