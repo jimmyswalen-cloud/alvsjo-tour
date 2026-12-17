@@ -19313,22 +19313,127 @@ function renderPairing() {
       '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + [['random', 'Slumpvis'], ['hcp', 'Efter HCP – jämna bollar'], ['fill', 'Fyll befintliga först']].map(function(m){ var on = _pr.lotMode === m[0]; return '<button class="btn btn-sm" style="' + (on ? 'background:var(--gold);color:#2a1a00;border-color:transparent' : '') + '" onclick="_pr.lotMode=\'' + m[0] + '\';renderPairing()">' + m[1] + '</button>'; }).join('') + '</div>' +
       '<button class="btn btn-sm btn-primary" style="margin-top:8px" onclick="prLottery()"><i class="ti ti-dice"></i> Lotta</button></div>';
   } else {
-    var gs = prGroupsForKey(t, e).sort(function(a, b){ return (a.time || '').localeCompare(b.time || ''); }), allInKey = gs;
+    // Release 717: GRANSKA BOLLAR med dra-och-släpp. Håll fingret på en spelare och dra till en annan boll,
+    // släpp på en spelare = byt plats, släpp i "Utan boll" = ta ur bollen. Kort tryck = markera (alternativ utan att dra).
+    var gs = prGroupsForKey(t, e).sort(function(a, b){ return (a.time || '').localeCompare(b.time || ''); });
+    var unR = prUnassigned(t, e, _pr.groups).filter(function(r){ return prKey(t, e, r) === _pr.key; });
+    var tsel = _pr.tsel;
+    var pRow = function(pi, g){
+      var mv = _pr.moved[pi], on = tsel === pi, hc = hcpOf(pi);
+      return '<div data-pr-pi="' + pi + '" class="pr-dd" style="display:flex;align-items:center;gap:8px;padding:6px 8px;margin-top:5px;border-radius:9px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;' +
+        (on ? 'background:color-mix(in srgb, var(--green-dark) 16%, transparent);border:1.5px solid var(--green-dark)' : 'background:var(--surface);border:1px solid var(--border)') + '">' +
+        '<i class="ti ti-grip-vertical" style="color:var(--text-3);font-size:15px"></i>' + sfAvatars(t, [pi], 0) +
+        '<span style="flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' + (mv ? 'color:var(--gold);font-weight:700' : 'font-weight:600') + '">' + esc(sfName(t, pi)) + (g && g.host === pi ? ' <span style="font-weight:500;color:var(--text-3)">(värd)</span>' : '') + '</span>' +
+        '<span style="font-size:11px;color:var(--text-3)">' + (isNaN(hc) ? '' : fmtHcp(hc)) + '</span></div>';
+    };
+    var chip = function(icon, txt, empty){ return '<span style="display:inline-flex;align-items:center;gap:3px;font-size:11.5px;padding:2px 7px;border-radius:999px;background:' + (empty ? 'transparent;border:1px dashed var(--border)' : 'var(--surface2)') + ';color:' + (empty ? 'var(--text-3)' : 'var(--text)') + ';white-space:nowrap"><i class="ti ' + icon + '" style="font-size:11px"></i>' + esc(txt) + '</span>'; };
+    h += '<div data-pr-none="1" class="pr-drop" style="position:sticky;top:-1px;z-index:3;background:var(--surface);padding:8px 10px;border:1.5px dashed ' + (tsel != null ? 'var(--gold)' : 'var(--border)') + ';border-radius:12px;margin-bottom:10px">' +
+      '<div class="row" style="justify-content:space-between;align-items:center"><b style="font-size:13px;color:#B45309"><i class="ti ti-user-off"></i> Utan boll (' + unR.length + ')</b>' +
+      '<span style="font-size:11px;color:var(--text-3)">' + (tsel != null ? 'Tryck här = ta ur boll · <a href="#" onclick="event.preventDefault();_pr.tsel=null;renderPairing()">avbryt</a>' : 'Håll och dra en spelare') + '</span></div>' +
+      (unR.length ? '<div style="max-height:22vh;overflow:auto">' + unR.map(function(r){ return pRow(r.pi, null); }).join('') + '</div>' : '<div style="font-size:12px;color:var(--text-3);margin-top:2px">Släpp en spelare här för att ta hen ur bollen.</div>') + '</div>';
     h += gs.length ? gs.map(function(g){
-      var editing = _pr.editing === g.id;
-      return '<div style="padding:10px 12px;border-radius:12px;border:1px solid ' + (editing ? 'var(--gold)' : 'var(--border)') + ';margin-bottom:8px">' +
-        '<div class="row" style="justify-content:space-between;align-items:center;gap:6px"><b>' + esc(sfTimeLbl(g) || 'Utan tid') + (g.simNo ? ' · ' + esc(g.simNo) : '') + '</b><span class="row" style="gap:6px;align-items:center"><span style="font-size:11px;color:var(--text-3)">' + (g.createdBy === 'player' ? 'spelarnas' : (g.createdBy === 'lottery' ? 'lottade' : 'parade')) + ' · ' + g.playerPis.length + '/' + sfSeats(g) + '</span>' +
+      var editing = _pr.editing === g.id, free = sfSeats(g) - g.playerPis.length;
+      return '<div data-pr-gid="' + g.id + '" class="pr-drop" style="padding:10px 12px;border-radius:12px;border:1.5px solid ' + (editing ? 'var(--gold)' : 'var(--border)') + ';margin-bottom:8px">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;gap:6px">' +
+          '<div onclick="_pr.editing=' + (editing ? 'null' : '\'' + g.id + '\'') + ';renderPairing()" style="flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:4px;align-items:center;cursor:pointer" title="Ändra datum, tid' + (sim ? ', anläggning och SIM' : '') + '">' +
+            chip('ti-calendar', sfDateLbl(g.date)) + chip('ti-clock', sfTimeLbl(g) || 'Sätt tid', !sfTimeLbl(g)) +
+            (sim ? chip('ti-building', g.venue || 'Anläggning', !g.venue) + chip('ti-device-desktop', g.simNo ? 'SIM ' + g.simNo : 'SIM', !g.simNo) : '') + '</div>' +
+          '<span class="row" style="gap:6px;align-items:center;flex-shrink:0"><span style="font-size:11px;color:' + (free > 0 ? 'var(--text-3)' : '#1D9E75') + '">' + g.playerPis.length + '/' + sfSeats(g) + '</span>' +
           '<button class="btn btn-sm" style="padding:3px 8px" title="Ändra bollen" onclick="_pr.editing=' + (editing ? 'null' : '\'' + g.id + '\'') + ';renderPairing()"><i class="ti ti-' + (editing ? 'x' : 'pencil') + '"></i></button></span></div>' +
         (editing ? prEditFormHTML(t, e, g) : '') +
-        g.playerPis.map(function(pi){ var mv = _pr.moved[pi];
-          return '<div class="row" style="justify-content:space-between;align-items:center;gap:6px;margin-top:5px"><span style="font-size:13px;' + (mv ? 'color:var(--gold);font-weight:700' : '') + '">' + esc(sfName(t, pi)) + (g.host === pi ? ' (värd)' : '') + '</span>' +
-            '<select style="margin:0;width:auto;font-size:12px;padding:4px 6px" onchange="prMove(' + pi + ',this.value)"><option value="">Flytta…</option>' + allInKey.filter(function(x){ return x.id !== g.id && x.playerPis.length < sfSeats(x); }).map(function(x){ return '<option value="' + x.id + '">' + esc(sfTimeLbl(x) || 'Utan tid') + (x.simNo ? ' ' + esc(x.simNo) : '') + '</option>'; }).join('') + '<option value="__none">Ta ur boll</option></select></div>'; }).join('') +
+        g.playerPis.map(function(pi){ return pRow(pi, g); }).join('') +
+        (free > 0 ? '<div style="margin-top:5px;padding:6px 8px;border:1px dashed var(--border);border-radius:9px;font-size:12px;color:var(--text-3);text-align:center">' + (tsel != null && g.playerPis.indexOf(tsel) < 0 ? '<b style="color:var(--green-dark)">Tryck här för att flytta hit</b>' : free + ' ledig' + (free === 1 ? '' : 'a') + ' plats' + (free === 1 ? '' : 'er')) + '</div>' : '') +
         ((g.invites || []).length ? '<div style="font-size:11px;color:var(--text-3);margin-top:4px">Inbjudna: ' + g.invites.map(function(pi){ return esc(sfFirst(t, pi)); }).join(', ') + '</div>' : '') + '</div>';
     }).join('') : '<p style="font-size:13px;color:var(--text-3)">Inga bollar här än.</p>';
-    h += '<p style="font-size:11px;color:var(--text-3)">Orange = placerad av dig. Inget syns för spelarna förrän du publicerar.</p>';
+    h += '<p style="font-size:11px;color:var(--text-3)">Håll fingret på en spelare och dra: till en annan boll = flytta, på en spelare = byt plats, till "Utan boll" = ta ur. Eller tryck på en spelare och sedan där hen ska. Tryck på datum/tid för att ändra bollen. Orange = placerad av dig. Inget syns för spelarna förrän du publicerar.</p>';
   }
   h += '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px"><button class="btn" onclick="_pr=null;closeModal()">Avbryt</button><button class="btn btn-primary" onclick="prPublish()"><i class="ti ti-check"></i> Publicera bollarna</button></div>';
+  var keepTop = (function(){ var m = document.querySelector('#modal-mc .modal'); return m ? m.scrollTop : 0; })();
   showModal(h, true, true);
+  try { var m2 = document.querySelector('#modal-mc .modal'); if(m2) m2.scrollTop = keepTop; } catch(x) {}
+  if(_pr.view !== 'pick') prDnDInit();
+}
+// ===== Release 717: dra-och-släpp i Granska bollar =====
+function prSwap(a, b) {
+  if(a === b) return;
+  var ga = _pr.groups.find(function(g){ return g.playerPis.indexOf(a) >= 0; }), gb = _pr.groups.find(function(g){ return g.playerPis.indexOf(b) >= 0; });
+  if(ga === gb && ga) { var ia = ga.playerPis.indexOf(a), ib = ga.playerPis.indexOf(b); ga.playerPis[ia] = b; ga.playerPis[ib] = a; }
+  else {
+    if(ga) { ga.playerPis[ga.playerPis.indexOf(a)] = b; if(ga.host === a) ga.host = b; }
+    if(gb) { gb.playerPis[gb.playerPis.indexOf(b)] = a; if(gb.host === b) gb.host = a; }
+  }
+  _pr.moved[a] = true; _pr.moved[b] = true;
+}
+function prDropAction(pi, target) {
+  if(!target) return false;
+  var tp = target.getAttribute('data-pr-pi'), gid = target.getAttribute('data-pr-gid'), none = target.getAttribute('data-pr-none');
+  if(tp != null) { tp = parseInt(tp, 10); if(tp === pi) return false;
+    var tg = _pr.groups.find(function(g){ return g.playerPis.indexOf(tp) >= 0; }), sg = _pr.groups.find(function(g){ return g.playerPis.indexOf(pi) >= 0; });
+    if(!tg && !sg) return false; // båda utan boll
+    if(!tg) { prMove(pi, '__none'); return true; } // släppt på någon utan boll = ta ur
+    prSwap(pi, tp); return true; }
+  if(none) { if(!_pr.groups.some(function(g){ return g.playerPis.indexOf(pi) >= 0; })) return false; prMove(pi, '__none'); return true; }
+  if(gid) { var g = _pr.groups.find(function(x){ return x.id === gid; }); if(!g || g.playerPis.indexOf(pi) >= 0) return false;
+    if(g.playerPis.length >= sfSeats(g)) { try { showPushToast('Bollen är full', 'Släpp på en spelare för att byta plats.'); } catch(x) { alert('Bollen är full – släpp på en spelare för att byta plats.'); } return false; }
+    prMove(pi, gid); return true; }
+  return false;
+}
+var _prDrag = null;
+function prDnDInit() {
+  var modal = document.querySelector('#modal-mc .modal'); if(!modal) return;
+  var findTarget = function(x, y){
+    var el = document.elementFromPoint(x, y); if(!el) return null;
+    return el.closest('[data-pr-pi]') || el.closest('[data-pr-gid]') || el.closest('[data-pr-none]');
+  };
+  var clearHi = function(){ modal.querySelectorAll('.pr-hi').forEach(function(x){ x.classList.remove('pr-hi'); x.style.outline = ''; }); };
+  var start = function(row, x, y){
+    var r = row.getBoundingClientRect(), gh = row.cloneNode(true);
+    gh.style.cssText += ';position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;z-index:99999;pointer-events:none;opacity:.95;box-shadow:0 10px 24px rgba(0,0,0,.35);transform:scale(1.03);background:var(--surface)';
+    document.body.appendChild(gh); row.style.opacity = '.35';
+    _prDrag = { pi: parseInt(row.getAttribute('data-pr-pi'), 10), row: row, gh: gh, dx: x - r.left, dy: y - r.top, tgt: null, active: true };
+    try { if(navigator.vibrate) navigator.vibrate(15); } catch(e) {}
+  };
+  var move = function(x, y){
+    var d = _prDrag; if(!d || !d.active) return;
+    d.gh.style.left = (x - d.dx) + 'px'; d.gh.style.top = (y - d.dy) + 'px';
+    var mr = modal.getBoundingClientRect();
+    if(y < mr.top + 50) modal.scrollTop -= 12; else if(y > mr.bottom - 50) modal.scrollTop += 12;
+    var tg = findTarget(x, y); if(tg && tg.getAttribute('data-pr-pi') == d.pi) tg = tg.parentNode.closest('[data-pr-gid],[data-pr-none]');
+    if(tg !== d.tgt) { clearHi(); d.tgt = tg; if(tg) { tg.classList.add('pr-hi'); tg.style.outline = '2.5px solid var(--green-dark)'; } }
+  };
+  var end = function(){
+    var d = _prDrag; _prDrag = null; if(!d) return;
+    clearHi(); try { d.gh.remove(); } catch(e) {} d.row.style.opacity = '';
+    if(d.active && d.tgt) { if(prDropAction(d.pi, d.tgt)) { _pr.tsel = null; renderPairing(); } }
+  };
+  modal.querySelectorAll('[data-pr-pi]').forEach(function(row){
+    var timer = null, sx = 0, sy = 0, touch = false;
+    var cancelTimer = function(){ if(timer) { clearTimeout(timer); timer = null; } };
+    row.addEventListener('touchstart', function(ev){ touch = true; var t0 = ev.touches[0]; sx = t0.clientX; sy = t0.clientY;
+      cancelTimer(); timer = setTimeout(function(){ timer = null; start(row, sx, sy); }, 320); }, { passive: true });
+    row.addEventListener('touchmove', function(ev){ var t0 = ev.touches[0];
+      if(_prDrag && _prDrag.row === row) { ev.preventDefault(); move(t0.clientX, t0.clientY); return; }
+      if(timer && (Math.abs(t0.clientX - sx) > 8 || Math.abs(t0.clientY - sy) > 8)) cancelTimer(); }, { passive: false });
+    row.addEventListener('touchend', function(ev){ if(_prDrag && _prDrag.row === row) { ev.preventDefault(); end(); return; } if(timer) { cancelTimer(); prTapSel(row); } }, { passive: false });
+    row.addEventListener('touchcancel', function(){ cancelTimer(); if(_prDrag && _prDrag.row === row) end(); });
+    row.addEventListener('contextmenu', function(ev){ ev.preventDefault(); });
+    row.addEventListener('mousedown', function(ev){ if(touch || ev.button !== 0) return; ev.preventDefault(); sx = ev.clientX; sy = ev.clientY; var moved = false;
+      var mm = function(e2){ if(!_prDrag && (Math.abs(e2.clientX - sx) > 5 || Math.abs(e2.clientY - sy) > 5)) { moved = true; start(row, sx, sy); } if(_prDrag) move(e2.clientX, e2.clientY); };
+      var mu = function(){ document.removeEventListener('mousemove', mm); document.removeEventListener('mouseup', mu); if(_prDrag) end(); else if(!moved) prTapSel(row); };
+      document.addEventListener('mousemove', mm); document.addEventListener('mouseup', mu); });
+  });
+  // Tryck-alternativ: markerad spelare + tryck på bollen / "Utan boll"
+  modal.querySelectorAll('[data-pr-gid],[data-pr-none]').forEach(function(box){
+    box.addEventListener('click', function(ev){
+      if(_pr.tsel == null || ev.target.closest('[data-pr-pi]') || ev.target.closest('button,input,select,a,[onclick]')) return;
+      if(prDropAction(_pr.tsel, box)) { _pr.tsel = null; renderPairing(); }
+    });
+  });
+}
+function prTapSel(row) {
+  var pi = parseInt(row.getAttribute('data-pr-pi'), 10);
+  if(_pr.tsel == null || _pr.tsel === pi) { _pr.tsel = _pr.tsel === pi ? null : pi; renderPairing(); return; }
+  var tg = row; if(prDropAction(_pr.tsel, tg)) { _pr.tsel = null; renderPairing(); } else { _pr.tsel = pi; renderPairing(); }
 }
 // Release 399: admin kan ändra allt på en boll – tid, sluttid, anläggning, SIM, antal platser
 // och värd. Ändringen gäller utkastet och syns för spelarna först när bollarna publiceras.
@@ -20207,6 +20312,21 @@ function isRegistrationDeadlinePassed(e) {
   return new Date() >= new Date(e.date + 'T00:00:00');
 }
 
+// Release 716: bygg om modalen utan att scrollen hoppar till toppen – sparar scrollläget för modalen och alla
+// scrollbara rutor i den, och återställer det efter ombyggnaden (även en gång till efter nästa ritning).
+function keepModalScroll(fn) {
+  var root = document.getElementById('modal-mc'), saved = [];
+  if(root) { var all = [root].concat(Array.prototype.slice.call(root.querySelectorAll('*'))); all.forEach(function(el, k){ if(el.scrollTop > 0) saved.push({ k: k, tag: el.tagName, cls: el.className, top: el.scrollTop }); }); }
+  var win = window.scrollY;
+  fn();
+  var restore = function(){
+    var r = document.getElementById('modal-mc'); if(!r) return;
+    var all2 = [r].concat(Array.prototype.slice.call(r.querySelectorAll('*')));
+    saved.forEach(function(sv){ var el = all2[sv.k]; if(!el || el.tagName !== sv.tag || el.className !== sv.cls) el = all2.find(function(x){ return x.tagName === sv.tag && x.className === sv.cls && x.scrollHeight > x.clientHeight; }); if(el) el.scrollTop = sv.top; });
+    if(window.scrollY !== win) window.scrollTo(0, win);
+  };
+  restore(); requestAnimationFrame(restore); setTimeout(restore, 60);
+}
 function setRegStatus(ei, pi, statusCode) {
   var status = statusCode === 0 ? 'registered' : statusCode === 1 ? 'unknown' : 'declined';
   var t = getTour(), e = t.events[ei];
@@ -20242,7 +20362,7 @@ function setRegStatus(ei, pi, statusCode) {
   }
   var pruneResult = pruneUnregisteredFromTeeGroups(e); // ta direkt bort spelaren ur ev. boll om hen inte längre är anmäld
   save();
-  openRegister(ei);
+  keepModalScroll(function(){ openRegister(ei); }); // release 716: stanna kvar där man var i listan
   var pruneMsg = describeTeeGroupPruneResult(t, pruneResult);
   if(pruneMsg) alert(pruneMsg);
 }
@@ -34136,6 +34256,19 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '17 december 2026 (717)',
+    items: [
+      { type: 'new', text: 'Sätt bollar → Granska bollar: dra och släpp. Håll fingret på en spelare och dra – till en annan boll = flytta, på en spelare = byt plats, till "Utan boll" överst = ta ur bollen. Fungerar med mus också. Vill man inte dra: tryck på spelaren och sedan där hen ska.' },
+      { type: 'improved', text: 'Granska bollar: rullistan "Flytta…" är borttagen. Varje boll visar datum, tid' + ' och – i simulatortourer – anläggning och SIM som små etiketter överst; tryck på dem för att ändra. Lediga platser visas som en streckad rad, och spelare utan boll ligger i en egen ruta överst.' }
+    ]
+  },
+  {
+    date: '17 december 2026 (716)',
+    items: [
+      { type: 'fix', text: 'Anmälningar: när man trycker Anmäld, Oklart eller Deltar ej på en spelare stannar listan där den var i stället för att hoppa upp till toppen. Det går att anmäla flera i rad utan att scrolla ner igen.' }
+    ]
+  },
   {
     date: '17 december 2026 (715)',
     items: [
