@@ -20318,8 +20318,10 @@ function ecoStat(lbl, val, col) { return '<div style="flex:1;min-width:0;padding
 function ecoOverviewHTML(d) {
   var Y = ecoOvYear(), cyr = hcpTodayISO().slice(0, 4), t = ecoTotals(d, Y), clo = (d.closings || {})[Y];
   var h = ecoAttestBoxHTML(d) + ecoYearBar(d, Y) + (clo ? '<div style="font-size:12px;color:#1D9E75;margin:-4px 0 8px"><i class="ti ti-lock"></i> Bokslut gjort ' + new Date(clo.at).toLocaleDateString('sv-SE') + ' av ' + esc(ecoUserName(clo.by)) + '</div>' : '') +
-    '<div style="display:flex;gap:8px;margin-bottom:8px">' + ecoStat(Y < cyr ? 'Behållning 31 dec' : Y > cyr ? 'Saldo' : 'Saldo idag', ecoKr(t.saldo), t.saldo < 0 ? '#dc2626' : 'var(--green-dark)') + ecoStat('Ej inbetalt', ecoKr(t.owed), t.owed ? '#B45309' : null) + '</div>' +
+    (function(){ t.pend = Y >= cyr ? ecoPendingNet(d) : 0; t.cashNow = t.saldo + t.pend; return ''; })() +
+    '<div style="display:flex;gap:8px;margin-bottom:8px">' + ecoStat(Y < cyr ? 'Behållning 31 dec' : Y > cyr ? 'Saldo' : 'Saldo idag', ecoKr(t.cashNow), t.cashNow < 0 ? '#dc2626' : 'var(--green-dark)') + ecoStat('Ej inbetalt', ecoKr(t.owed), t.owed ? '#B45309' : null) + '</div>' +
     '<div style="display:flex;gap:8px;margin-bottom:12px">' + ecoStat('Intäkter', ecoKr(t.inAll)) + ecoStat('Utgifter', ecoKr(t.out)) + '</div>';
+  if(t.pend) h += '<div style="font-size:12px;color:var(--text-2);margin:-2px 0 8px"><i class="ti ti-hourglass"></i> Saldot inkluderar ' + (t.pend < 0 ? '−' : '') + ecoKr(Math.abs(t.pend)) + ' för pågående tourer. Det bokförs som intäkt när touren avslutas. Bokfört saldo: ' + ecoKr(t.saldo) + '.</div>';
   if(t.owedLater) h += '<div style="font-size:12px;padding:7px 10px;border-radius:10px;background:var(--surface2);margin-bottom:8px"><i class="ti ti-calendar-time"></i> Dessutom ' + ecoKr(t.owedLater) + ' i avgifter för kommande år som inte är betalda än – de räknas på ' + (Number(Y) + 1) + ' och senare.</div>';
   h += '<div style="font-size:12px;color:var(--text-2);margin-bottom:12px">' + Y + ': intäkter = betalda avgifter (' + ecoKr(t.inFees) + ') + övriga intäkter (' + ecoKr(t.inOther) + ').' + (clubSbUnwon() === 'club' ? ' Side bets räknas bara in när ingen vann och potten gick till klubbkassan.' : ' Side bets ingår inte.') + '</div>';
   // Release 728: saldo per konto
@@ -20509,6 +20511,13 @@ function ecoEntryAcct(x) { return x.acct || (x.goalId ? 'goal:' + x.goalId : 'ca
 // Release 739: en tours prispott bokförs först när touren är avslutad (finalen eller alla deltävlingar stängda).
 // Innan dess syns den som "pågående" med det som samlats in hittills, men räknas inte i saldot.
 function ecoPotPending(acct) { if(!acct || String(acct).indexOf('pot:') !== 0) return false; var t = (S.tours || []).find(function(x){ return x.id === acct.slice(4); }); return !!(t && !isTourConcluded(t)); }
+function ecoPotRaw(d, acct) { // release 741: poster som bokats mot en pågående tours pott (syns inte i bokföringen förrän touren avslutas)
+  var R = [];
+  ((d && d.ledger) || []).forEach(function(x){ if(ecoEntryAcct(x) === acct) R.push({ date: x.date, amount: x.kind === 'out' ? -(Number(x.amount) || 0) : Number(x.amount) || 0, text: x.text || x.cat, cat: x.cat, id: x.id, by: x.by, kind: x.kind }); });
+  ((d && d.transfers) || []).forEach(function(x){ if(x.to === acct) R.push({ date: x.date, amount: Number(x.amount) || 0, text: x.text || 'Flytt', transfer: x.id, kind: 'move' }); if(x.from === acct) R.push({ date: x.date, amount: -(Number(x.amount) || 0), text: x.text || 'Flytt', transfer: x.id, kind: 'move' }); });
+  return R.sort(function(a, b){ return (b.date || '').localeCompare(a.date || ''); });
+}
+function ecoPendingNet(d) { var s = 0; ecoAccounts(d).forEach(function(a){ if(!a.pending) return; var t = (S.tours || []).find(function(x){ return x.id === a.tourId; }); if(t) s += ecoPotPrelim(t).sum; ecoPotRaw(d, a.id).forEach(function(x){ s += x.amount; }); }); return s; }
 function ecoPotPrelim(t) { var pl = getPlayersForTour(t), pay = t.payments || {}, n = 0, p = 0; pl.forEach(function(q, pi){ if(!q) return; n++; if(pay[pi]) p++; }); return { n: n, paid: p, sum: p * (Number(t.fee) || 0) }; }
 function ecoTourEndDate(t) { var ds = (t.events || []).filter(function(e){ return e.closed; }).map(function(e){ return e.date || ''; }).filter(Boolean).sort(); return ds.length ? ds[ds.length - 1] : ecoTourDate(t); }
 function ecoBookCheck() {
@@ -20560,7 +20569,7 @@ function ecoAccounts(d) {
 function ecoAcctNames(d) { var m = {}; ecoAccounts(d).forEach(function(a){ m[a.id] = a.name; }); return m; }
 function ecoBalances(d) { var b = {}; ecoPostings(d).forEach(function(p){ b[p.acct] = (b[p.acct] || 0) + p.amount; }); return b; }
 function ecoAcctSelect(d, id, sel, filter) {
-  return '<select id="' + id + '">' + ecoAccounts(d).filter(function(a){ return (!a.done || a.id === sel) && !a.pending && (!filter || filter(a)); }).map(function(a){ return '<option value="' + esc(a.id) + '"' + (a.id === sel ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select>';
+  return '<select id="' + id + '">' + (function(){ var bl = ecoBalances(d); return ecoAccounts(d).filter(function(a){ return (!a.done || a.id === sel || (a.type === 'pot' && Math.round(bl[a.id] || 0) !== 0)) && !a.pending && (!filter || filter(a)); }); })().map(function(a){ return '<option value="' + esc(a.id) + '"' + (a.id === sel ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select>';
 }
 function ecoAccountsHTML(d) {
   var A = ecoAccounts(d), bal = ecoBalances(d), tot = 0;
@@ -20581,7 +20590,7 @@ function ecoPendingPotsHTML(d, compact) {
   return '<div style="font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--text-2);margin:14px 0 2px">PÅGÅENDE TOURER</div><div style="font-size:11px;color:var(--text-3);margin-bottom:4px">Bokförs automatiskt när touren är avslutad. Räknas inte i saldot än.</div>' +
     list.map(function(a){ var t = (S.tours || []).find(function(x){ return x.id === a.tourId; }), pr = t ? ecoPotPrelim(t) : { n: 0, paid: 0, sum: 0 };
       return '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:8px 4px;border-top:1px solid var(--border);cursor:pointer;opacity:.85" onclick="_eco.acctId=\'' + esc(a.id) + '\';' + (compact ? '_eco.tab=\'' + (ecoLv() >= 3 ? 'accounts' : 'pots') + '\';' : '') + 'renderEconomy()"><span style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><i class="ti ti-hourglass" style="color:var(--text-3)"></i> ' + esc(a.name) + '</span>' +
-        '<span style="font-size:12px;color:var(--text-2);white-space:nowrap">' + pr.paid + '/' + pr.n + ' · ' + ecoKr(pr.sum) + '</span></div>'; }).join('');
+        '<span style="font-size:12px;color:var(--text-2);white-space:nowrap">' + pr.paid + '/' + pr.n + ' · ' + ecoKr(pr.sum) + (function(){ var raw = ecoPotRaw(d, a.id), net = raw.reduce(function(s, x){ return s + x.amount; }, 0); return raw.length ? ' <b style="color:' + (net < 0 ? '#dc2626' : 'var(--text)') + '">' + (net < 0 ? '−' : '+') + ecoKr(Math.abs(net)) + '</b> <i class="ti ti-alert-triangle" style="color:#B45309"></i>' : ''; })() + '</span></div>'; }).join('');
 }
 // Release 730: Enkel/Standard har ingen kontoflik – bara tourernas prispotter (avgifter in, vinster ut)
 function ecoPotsListHTML(d) {
@@ -20593,7 +20602,8 @@ function ecoPotsListHTML(d) {
 function ecoAccountDetailHTML(d) {
   var a = ecoAccounts(d).find(function(x){ return x.id === _eco.acctId; }); if(!a) { _eco.acctId = null; return ecoAccountsHTML(d); }
   var bal = ecoBalances(d)[a.id] || 0;
-  if(a.pending) { var tP = (S.tours || []).find(function(x){ return x.id === a.tourId; }); bal = tP ? ecoPotPrelim(tP).sum : 0; }
+  var rawP = a.pending ? ecoPotRaw(d, a.id) : [];
+  if(a.pending) { var tP = (S.tours || []).find(function(x){ return x.id === a.tourId; }); bal = (tP ? ecoPotPrelim(tP).sum : 0) + rawP.reduce(function(s, x){ return s + x.amount; }, 0); }
   var h = (a.pending ? '<div style="font-size:12px;padding:8px 10px;border-radius:10px;background:#FFF4E0;color:#7A4100;margin-bottom:10px"><i class="ti ti-hourglass"></i> Touren pågår. Prispotten bokförs automatiskt i ekonomin när touren är avslutad – beloppet nedan är det som samlats in hittills.</div>' : '') + '<button class="btn btn-sm" style="margin-bottom:10px" onclick="_eco.acctId=null;renderEconomy()"><i class="ti ti-arrow-left"></i> ' + (ecoLv() >= 3 ? 'Alla konton' : 'Alla prispotter') + '</button>' +
     '<div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div style="font-size:17px;font-weight:800;min-width:0"><i class="ti ' + a.icon + '" style="color:var(--green-dark)"></i> ' + esc(a.name) + '</div><b style="font-size:18px;color:' + (bal < 0 ? '#dc2626' : 'var(--green-dark)') + '">' + ecoKr(bal) + '</b></div>' +
     (a.note ? '<div style="font-size:12px;color:var(--text-2);margin-top:2px">' + esc(a.note) + '</div>' : '');
@@ -20606,6 +20616,9 @@ function ecoAccountDetailHTML(d) {
   if(a.type === 'goal') h += '<button class="btn btn-sm" style="margin-top:8px" onclick="_eco.acctId=null;openEconomy(\'goals\');_eco.goalId=\'' + a.goalId + '\';renderEconomy()"><i class="ti ti-target-arrow"></i> Visa sparmålet</button>';
   if(canEco() && ecoLv() >= 3) h += '<div class="row" style="gap:6px;flex-wrap:wrap;margin:10px 0"><button class="btn btn-sm" onclick="ecoTransferOpen(\'' + esc(a.id) + '\')"><i class="ti ti-arrow-up-right"></i> Flytta härifrån</button><button class="btn btn-sm" onclick="ecoTransferOpen(null,\'' + esc(a.id) + '\')"><i class="ti ti-arrow-down-left"></i> Flytta hit</button>' +
     ((a.type === 'custom' || a.type === 'project') && a.id.indexOf('acc:') === 0 ? '<button class="btn btn-sm" onclick="ecoEditAccount(\'' + esc(a.id.slice(4)) + '\')"><i class="ti ti-pencil"></i> Ändra</button>' : '') + '</div>';
+  if(rawP.length) h += '<div style="font-size:12px;padding:8px 10px;border-radius:10px;border:1.5px solid #E8A33D;margin:10px 0"><b><i class="ti ti-alert-triangle" style="color:#B45309"></i> Poster bokade mot den här potten</b><div style="font-size:11px;color:var(--text-3);margin-bottom:4px">Touren pågår, så de räknas med först när den avslutas. Har en post hamnat här av misstag – tryck på den och byt konto.</div>' +
+    rawP.map(function(x){ var oc = canEco() ? (x.id ? 'ecoEditEntry(\'' + x.id + '\')' : x.transfer ? 'ecoTransferDelete(\'' + x.transfer + '\')' : '') : '';
+      return '<div class="row" style="justify-content:space-between;gap:8px;padding:6px 2px;border-top:1px solid var(--border)' + (oc ? ';cursor:pointer" onclick="' + oc : '') + '"><span style="font-size:13px;min-width:0">' + esc(x.text || '') + '<div style="font-size:11px;color:var(--text-3)">' + esc(x.date ? dateShortSv(x.date, true) : '') + (x.cat ? ' · ' + esc(x.cat) : '') + (x.by ? ' · ' + esc(ecoUserName(x.by)) : '') + '</div></span><b style="white-space:nowrap;color:' + (x.amount < 0 ? '#dc2626' : 'var(--green-dark)') + '">' + (x.amount < 0 ? '−' : '+') + ecoKr(Math.abs(x.amount)) + '</b></div>'; }).join('') + '</div>';
   h += '<div style="font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--text-2);margin:12px 0 4px">HÄNDELSER</div>' + ecoRowsHTML(d, ecoLedgerRows(d, a.id));
   return h;
 }
@@ -36755,6 +36768,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '21 december 2026 (741)',
+    items: [
+      { type: 'improve', text: 'Ekonomi: Saldo idag räknar med pengarna som redan kommit in för pågående tourer (de bokförs som intäkt först när touren avslutas). Poster som av misstag bokats mot en pågående tours pott visas med en varning och kan flyttas till rätt konto. Utbetalningar kan bokas mot en avslutad tours pott så länge det finns pengar kvar i den.' }
+    ]
+  },
   {
     date: '21 december 2026 (740)',
     items: [
