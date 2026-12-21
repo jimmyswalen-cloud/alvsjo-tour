@@ -19206,7 +19206,7 @@ function ecoData(clubId) {
   return d;
 }
 function ecoPeek(clubId) { var d = S.economy && S.economy[clubId || currentClubId()]; return d || null; }
-function isTreasurer(u) { var d = ecoPeek(); u = u || (currentUser && currentUser.username); if(!u) return false; if(d && (d.treasurers || []).indexOf(u) >= 0) return true; return (mtPeek().board || []).indexOf(u) >= 0 && mtRole(u) === 'Kassör'; } // release 736: Kassör i styrelsen = kassör i ekonomin
+function isTreasurer(u) { var d = ecoPeek(); u = u || (currentUser && currentUser.username); if(!u) return false; if(d && (d.treasurers || []).indexOf(u) >= 0) return true; return mtHasRole(u, 'Kassör'); } // release 736/743: Kassör i styrelsen = kassör i ekonomin
 function canEco() { return isAdmin() || (isTreasurer() && ecoLv() >= 2); } // kassörsrollen finns från nivå Standard
 function ecoKr(n) { n = Math.round(Number(n) || 0); return n.toLocaleString('sv-SE') + ' kr'; }
 function ecoId() { return 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
@@ -19444,7 +19444,7 @@ function mtData(clubId) {
 }
 function mtPeek() { return (S.meetingRoom && S.meetingRoom[currentClubId()]) || { board: [], meetings: [] }; }
 function clubMeetingsOn(id) { var c = clubById(id || currentClubId()); if(!c) return false; if(c.meetings != null) return !!c.meetings; return c.id === DEFAULT_CLUB_ID; }
-function isBoardMember(u) { u = u || (currentUser && currentUser.username); return !!(u && (mtPeek().board || []).indexOf(u) >= 0 && OFFICER_ROLES.indexOf(mtRole(u)) < 0); } // release 736: revisor/valberedning sitter inte i styrelsen
+function isBoardMember(u) { u = u || (currentUser && currentUser.username); return !!(u && (mtPeek().board || []).indexOf(u) >= 0 && mtRolesIn(null, u).some(function(r){ return OFFICER_ROLES.indexOf(r) < 0; })); } // release 736: revisor/valberedning sitter inte i styrelsen
 function canMeet() { return isAdmin() || isBoardMember(); }
 function mtVisible(m) { return canMeet() || isAuditor() || mtIsAll(m) || !!(m && m.published); } // release 736: medlemsmöten och publicerade protokoll syns för alla
 function mtList() { return (mtPeek().meetings || []).filter(mtVisible); }
@@ -19452,7 +19452,7 @@ function mtFind(id) { return (mtData().meetings || []).find(function(m){ return 
 function mtWhen(m) { return (m.date ? dateShortSv(m.date, true) : 'Datum ej satt') + (m.time ? ' · ' + m.time + (m.timeTo ? '–' + m.timeTo : '') : ''); }
 function mtAudience(m) {
   if(mtIsAll(m)) return clubUsers().filter(function(u){ return !u.inactive; }).map(function(u){ return u.username; });
-  return (mtPeek().board || []).filter(function(u){ return OFFICER_ROLES.indexOf(mtRole(u)) < 0 && !userInactive(u); });
+  return (mtPeek().board || []).filter(function(u){ return mtRolesIn(null, u).some(function(r){ return OFFICER_ROLES.indexOf(r) < 0; }) && !userInactive(u); });
 }
 function mtPush(users, title, body) {
   users = (users || []).filter(function(u){ return u && u !== (currentUser && currentUser.username); }); if(!users.length) return;
@@ -19470,7 +19470,7 @@ function openMeetingRoom(tab) {
 function renderMeetings() {
   var asRoom = !!roomImg('meet'), d = mtPeek(), h = '';
   if(!asRoom) h += '<h3 style="margin-bottom:2px"><i class="ti ti-gavel" style="color:var(--green-dark)"></i> Mötesrummet</h3>';
-  h += '<p style="font-size:12px;color:var(--text-3);margin:0 0 10px">' + esc((currentClub() && currentClub().name) || '') + (mtOnBoardList() ? ' · du är ' + esc(mtRole(currentUser.username).toLowerCase()) : '') + (canMeet() ? '' : isAuditor() ? ' (läsläge)' : ' · medlemsmöten och publicerade protokoll') + '</p>';
+  h += '<p style="font-size:12px;color:var(--text-3);margin:0 0 10px">' + esc((currentClub() && currentClub().name) || '') + (mtOnBoardList() ? ' · du är ' + esc(mtRolesTxt(currentUser.username).toLowerCase()) : '') + (canMeet() ? '' : isAuditor() ? ' (läsläge)' : ' · medlemsmöten och publicerade protokoll') + '</p>';
   var tabs = mtTabs();
   h += '<div style="display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px">' + tabs.map(function(x){ return '<button class="btn btn-sm' + (_mt.tab === x[0] && !_mt.id ? ' btn-primary' : '') + '" style="white-space:nowrap;flex-shrink:0" onclick="_mt.id=null;_mt.tab=\'' + x[0] + '\';renderMeetings()">' + x[1] + '</button>'; }).join('') + '</div>';
   if(_mt.id) h += mtDetailHTML();
@@ -19569,8 +19569,13 @@ function mtDecisionsHTML() {
   return h;
 }
 // Styrelsen: alla medlemmar ser vilka som sitter i styrelsen och deras roll. Admin lägger till, tar bort och sätter roll.
-var BOARD_ROLES = ['Ordförande', 'Vice ordförande', 'Sekreterare', 'Kassör', 'Tävlingsansvarig', 'Ledamot', 'Suppleant'];
-function mtRole(u) { var r = (mtPeek().roles || {})[u]; return r || 'Ledamot'; }
+var BOARD_ROLES = ['Ordförande', 'Vice ordförande', 'Sekreterare', 'Kassör', 'Klubbchef', 'Ledamot', 'Suppleant']; // release 743: Klubbchef (ansvarar bl.a. för tävlingarna) ersätter Tävlingsansvarig
+function mtRoleName(r) { return r === 'Tävlingsansvarig' ? 'Klubbchef' : r; }
+function mtRole(u) { var r = (mtPeek().roles || {})[u]; return mtRoleName(r || 'Ledamot'); }
+// Release 743: en person kan ha flera roller – huvudroll i roles[u], övriga i roles2[u]
+function mtRolesIn(cid, u) { var d = mtBoardOf(cid), a = [mtRoleName(((d.roles || {})[u]) || 'Ledamot')]; ((d.roles2 || {})[u] || []).forEach(function(r){ r = mtRoleName(r); if(a.indexOf(r) < 0) a.push(r); }); return a; }
+function mtHasRole(u, role, cid) { return mtOnBoardList(u, cid) && mtRolesIn(cid, u).indexOf(role) >= 0; }
+function mtRolesTxt(u, cid) { return mtRolesIn(cid, u).join(' · '); }
 function mtBoardHTML() {
   var d = mtPeek(), ord = function(x, y){ var all = BOARD_ROLES.concat(OFFICER_ROLES), ix = all.indexOf(mtRole(x)), iy = all.indexOf(mtRole(y)); return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || ecoUserName(x).localeCompare(ecoUserName(y), 'sv'); };
   var list = (d.board || []).slice().sort(ord), b = list.filter(function(u){ return OFFICER_ROLES.indexOf(mtRole(u)) < 0; }), rev = list.filter(function(u){ return /^Revisor/.test(mtRole(u)); }), val = list.filter(function(u){ return mtRole(u) === 'Valberedning'; });
@@ -19578,10 +19583,10 @@ function mtBoardHTML() {
   var row = function(u){ var usr = findUser(u) || {};
     return '<div class="row" style="align-items:center;gap:10px;padding:9px 4px;border-top:1px solid var(--border);cursor:pointer" onclick="mtShowProfile(\'' + esc(u) + '\')">' +
       (typeof frAvatarHTML === 'function' ? frAvatarHTML(u, 40) : '<i class="ti ti-user-circle" style="font-size:36px"></i>') +
-      '<div style="flex:1;min-width:0"><div class="hw-font" style="font-size:20px;font-weight:700;color:#13301F;line-height:1.05">' + esc(usr.name || u) + '</div><div style="font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--green-dark);text-transform:uppercase">' + esc(mtRole(u)) + '</div>' + mtTermLbl(u) + '</div>' +
+      '<div style="flex:1;min-width:0"><div class="hw-font" style="font-size:20px;font-weight:700;color:#13301F;line-height:1.05">' + esc(usr.name || u) + '</div><div style="font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--green-dark);text-transform:uppercase">' + esc(mtRolesTxt(u)) + '</div>' + mtTermLbl(u) + '</div>' +
       (isAdmin() ? '<button class="btn btn-sm" style="padding:3px 8px" onclick="event.stopPropagation();mtRoleEdit(\'' + esc(u) + '\')"><i class="ti ti-pencil"></i></button>' : '<i class="ti ti-chevron-right" style="color:var(--text-3)"></i>') + '</div>'; };
   // Release 737: roller som ska finnas men saknar person visas som vakanta – admin tillsätter med ett tryck
-  var all = BOARD_ROLES.concat(OFFICER_ROLES), held = list.map(mtRole), vac = MT_REQUIRED_ROLES.filter(function(r){ return held.indexOf(r) < 0; });
+  var all = BOARD_ROLES.concat(OFFICER_ROLES), held = [].concat.apply([], list.map(function(u){ return mtRolesIn(null, u); })), vac = MT_REQUIRED_ROLES.filter(function(r){ return held.indexOf(r) < 0; });
   var grp = function(t, a, roles){ var items = a.map(function(u){ return { u: u, i: all.indexOf(mtRole(u)) }; }).concat(vac.filter(function(r){ return roles.indexOf(r) >= 0; }).map(function(r){ return { vac: r, i: all.indexOf(r) }; }));
     items.sort(function(x, y){ return x.i - y.i; });
     return items.length ? '<div style="font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--text-2);margin:12px 0 2px">' + t + '</div>' + items.map(function(x){ return x.vac ? mtVacantRow(x.vac) : row(x.u); }).join('') : ''; };
@@ -19598,7 +19603,7 @@ function mtBoardHTML() {
   return h;
 }
 function mtShowProfile(u) { _officeBack = false; closeMeetingRoom(); frOpenProfile(u); }
-var MT_REQUIRED_ROLES = ['Ordförande', 'Sekreterare', 'Kassör', 'Revisor', 'Valberedning']; // visas som vakanta när ingen har dem
+var MT_REQUIRED_ROLES = ['Ordförande', 'Sekreterare', 'Kassör', 'Klubbchef', 'Revisor', 'Valberedning']; // visas som vakanta när ingen har dem
 function mtVacantRow(role) {
   return '<div class="row" style="align-items:center;gap:10px;padding:9px 4px;border-top:1px solid var(--border)' + (isAdmin() ? ';cursor:pointer" onclick="mtFill(\'' + role + '\')' : '') + '">' +
     '<span style="width:40px;height:40px;border-radius:50%;border:2px dashed #B8A77A;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:#B8A77A"><i class="ti ti-user-question" style="font-size:20px"></i></span>' +
@@ -19611,45 +19616,50 @@ function mtFill(role) {
   var to = new Date(); to.setFullYear(to.getFullYear() + (role === 'Revisor' || role === 'Valberedning' ? 1 : 2)); var toIso = to.getFullYear() + '-12-31';
   showModal('<h3><i class="ti ti-user-plus"></i> Tillsätt ' + esc(role.toLowerCase()) + '</h3>' +
     '<div class="field"><label>Person</label><select id="mtf-u"><option value="">Välj person …</option>' + users.map(function(u){ var on = (d.board || []).indexOf(u.username) >= 0;
-      return '<option value="' + esc(u.username) + '">' + esc(u.name || u.username) + (on ? ' (nu ' + esc(mtRole(u.username).toLowerCase()) + ')' : '') + '</option>'; }).join('') + '</select></div>' +
+      return '<option value="' + esc(u.username) + '">' + esc(u.name || u.username) + (on ? ' (nu ' + esc(mtRolesTxt(u.username).toLowerCase()) + ')' : '') + '</option>'; }).join('') + '</select></div>' +
     '<div class="row" style="gap:8px"><div class="field" style="flex:1;min-width:0"><label>Vald från</label><input id="mtf-from" type="date" value="' + today + '"></div><div class="field" style="flex:1;min-width:0"><label>Vald till</label><input id="mtf-to" type="date" value="' + toIso + '"></div></div>' +
-    (role === 'Kassör' ? '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Kassören får automatiskt kassörsrättigheterna i ekonomin.</div>' : role === 'Ordförande' ? '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Ordföranden attesterar utgifter över attestgränsen.</div>' : /^Revisor/.test(role) ? '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Revisorn kan läsa hela ekonomin och styrelsens möten men inte ändra något.</div>' : '') +
+    (role === 'Klubbchef' ? '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Klubbchefen ansvarar bland annat för klubbens tävlingar.</div>' : role === 'Kassör' ? '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Kassören får automatiskt kassörsrättigheterna i ekonomin.</div>' : role === 'Ordförande' ? '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Ordföranden attesterar utgifter över attestgränsen.</div>' : /^Revisor/.test(role) ? '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Revisorn kan läsa hela ekonomin och styrelsens möten men inte ändra något.</div>' : '') +
     '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn" onclick="renderMeetings()">Avbryt</button><button class="btn btn-primary" onclick="mtFillSave(\'' + role + '\')">Tillsätt</button></div>', true, true);
 }
 function mtFillSave(role) {
   if(!isAdmin()) return; var g = function(id){ return (document.getElementById(id) || {}).value || ''; }, u = g('mtf-u'); if(!u) { alert('Välj en person.'); return; }
-  var d = mtData(); d.roles = d.roles || {}; d.terms = d.terms || {};
-  var was = d.board.indexOf(u) >= 0 ? mtRole(u) : null;
-  if(was && was !== role && !confirm(ecoUserName(u) + ' är i dag ' + was.toLowerCase() + '. En person kan bara ha en roll – byta till ' + role.toLowerCase() + '? Då blir ' + was.toLowerCase() + ' vakant.')) return;
-  if(d.board.indexOf(u) < 0) d.board.push(u); d.roles[u] = role;
+  var d = mtData(); d.roles = d.roles || {}; d.roles2 = d.roles2 || {}; d.terms = d.terms || {};
+  if(d.board.indexOf(u) >= 0) { // redan med: rollen läggs till, den gamla behålls
+    if(mtRolesIn(null, u).indexOf(role) < 0) { d.roles2[u] = (d.roles2[u] || []).concat([role]); }
+  } else { d.board.push(u); d.roles[u] = role; }
   if(g('mtf-from') || g('mtf-to')) d.terms[u] = { from: g('mtf-from') || null, to: g('mtf-to') || null };
   save(); renderMeetings();
-  mtPush([u], '🏛️ Du är ' + role.toLowerCase(), 'Du är ' + role.toLowerCase() + ' i ' + ((currentClub() && currentClub().name) || 'klubbhuset') + (d.terms[u] && d.terms[u].to ? ' t.o.m. ' + dateShortSv(d.terms[u].to, true) : '') + '. ' + (role === 'Kassör' ? 'Du sköter ekonomin under Mer → Klubbhusets ekonomi.' : /^Revisor/.test(role) ? 'Du kan granska ekonomin och styrelsens möten.' : 'Mötesrummet finns under Mer.'));
+  mtPush([u], '🏛️ Du är ' + role.toLowerCase(), 'Du är ' + mtRolesTxt(u).toLowerCase() + ' i ' + ((currentClub() && currentClub().name) || 'klubbhuset') + (d.terms[u] && d.terms[u].to ? ' t.o.m. ' + dateShortSv(d.terms[u].to, true) : '') + '. ' + (role === 'Kassör' ? 'Du sköter ekonomin under Mer → Kansliet → Ekonomin.' : /^Revisor/.test(role) ? 'Du kan granska ekonomin och styrelsens möten.' : 'Mötesrummet finns under Mer → Kansliet.'));
 }
 function mtRoleOptions(cur) { return '<optgroup label="Styrelsen">' + BOARD_ROLES.map(function(r){ return '<option' + (r === cur ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</optgroup><optgroup label="Funktionärer">' + OFFICER_ROLES.map(function(r){ return '<option' + (r === cur ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</optgroup>'; }
 function mtBoardAdd() {
   if(!isAdmin()) return; var g = function(id){ return (document.getElementById(id) || {}).value || ''; }, u = g('mt-add-u'), r = g('mt-add-r') || 'Ledamot'; if(!u) return;
-  var d = mtData(); d.roles = d.roles || {}; d.terms = d.terms || {}; if(d.board.indexOf(u) < 0) d.board.push(u); d.roles[u] = r;
+  var d = mtData(); d.roles = d.roles || {}; d.roles2 = d.roles2 || {}; d.terms = d.terms || {};
+  if(d.board.indexOf(u) < 0) { d.board.push(u); d.roles[u] = r; } else if(mtRolesIn(null, u).indexOf(r) < 0) d.roles2[u] = (d.roles2[u] || []).concat([r]); // release 743: fler roller
   if(g('mt-add-from') || g('mt-add-to')) d.terms[u] = { from: g('mt-add-from') || null, to: g('mt-add-to') || null };
   save(); renderMeetings();
   var cn = (currentClub() && currentClub().name) || 'klubbhuset', off = OFFICER_ROLES.indexOf(r) >= 0;
   mtPush([u], off ? '🏛️ Du är ' + r.toLowerCase() : '🏛️ Du sitter i styrelsen', 'Du är ' + r.toLowerCase() + ' i ' + cn + (d.terms[u] && d.terms[u].to ? ' t.o.m. ' + dateShortSv(d.terms[u].to, true) : '') + '. ' + (r === 'Kassör' ? 'Du sköter ekonomin under Mer → Klubbhusets ekonomi.' : /^Revisor/.test(r) ? 'Du kan granska ekonomin och styrelsens möten.' : 'Mötesrummet finns under Mer.'));
 }
 function mtRoleEdit(u) {
-  if(!isAdmin()) return; var cur = mtRole(u), t = mtTerm(u) || {};
-  showModal('<h3><i class="ti ti-id-badge-2"></i> ' + esc(ecoUserName(u)) + '</h3><div class="field"><label>Roll</label><select id="mt-role">' + mtRoleOptions(cur) + '</select></div>' +
+  if(!isAdmin()) return; var cur = mtRole(u), t = mtTerm(u) || {}, ex = ((mtPeek().roles2 || {})[u] || []);
+  showModal('<h3><i class="ti ti-id-badge-2"></i> ' + esc(ecoUserName(u)) + '</h3><div class="field"><label>Huvudroll</label><select id="mt-role" onchange="var v=this.value;document.querySelectorAll(\'.mt-r2\').forEach(function(c){var l=c.closest(\'label\');if(c.value===v){c.checked=false;l.style.display=\'none\';}else l.style.display=\'\';})">' + mtRoleOptions(cur) + '</select></div>' +
+    '<div style="font-size:12px;font-weight:700;color:var(--text-2);margin:-2px 0 4px">Har även rollen</div><div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:10px">' +
+      BOARD_ROLES.concat(OFFICER_ROLES).filter(function(r){ return r !== 'Ledamot'; }).map(function(r){ return '<label class="row" style="gap:5px;align-items:center;font-size:13px' + (r === cur ? ';display:none' : '') + '"><input type="checkbox" class="mt-r2" value="' + r + '"' + (ex.indexOf(r) >= 0 ? ' checked' : '') + '> ' + r + '</label>'; }).join('') + '</div>' +
     '<div class="row" style="gap:8px"><div class="field" style="flex:1"><label>Vald från</label><input id="mt-tfrom" type="date" value="' + esc(t.from || '') + '"></div><div class="field" style="flex:1"><label>Vald till (mandatperiod)</label><input id="mt-tto" type="date" value="' + esc(t.to || '') + '"></div></div>' +
     '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">60 dagar innan mandatet går ut får valberedningen och ordföranden en påminnelse.</div>' +
     '<div class="row" style="justify-content:space-between;gap:8px;margin-top:10px"><button class="btn" style="color:#dc2626" onclick="mtBoardRemove(\'' + esc(u) + '\')"><i class="ti ti-user-minus"></i> Ta bort</button><div class="row" style="gap:8px"><button class="btn" onclick="renderMeetings()">Avbryt</button><button class="btn btn-primary" onclick="mtRoleSave(\'' + esc(u) + '\')">Spara</button></div></div>', true, true);
 }
 function mtRoleSave(u) {
-  var d = mtData(), g = function(id){ return (document.getElementById(id) || {}).value || ''; }; d.roles = d.roles || {}; d.terms = d.terms || {};
-  var was = d.roles[u] || 'Ledamot'; d.roles[u] = g('mt-role') || 'Ledamot';
+  var d = mtData(), g = function(id){ return (document.getElementById(id) || {}).value || ''; }; d.roles = d.roles || {}; d.roles2 = d.roles2 || {}; d.terms = d.terms || {};
+  var was = mtRolesTxt(u); d.roles[u] = g('mt-role') || 'Ledamot';
+  var ex = []; document.querySelectorAll('.mt-r2').forEach(function(c){ if(c.checked && c.value !== d.roles[u]) ex.push(c.value); });
+  if(ex.length) d.roles2[u] = ex; else delete d.roles2[u];
   if(g('mt-tfrom') || g('mt-tto')) d.terms[u] = { from: g('mt-tfrom') || null, to: g('mt-tto') || null }; else delete d.terms[u];
   save(); renderMeetings();
-  if(was !== d.roles[u]) mtPush([u], '🏛️ Ny roll: ' + d.roles[u], 'Du är nu ' + d.roles[u].toLowerCase() + ' i ' + ((currentClub() && currentClub().name) || 'klubbhuset') + '.');
+  if(was !== mtRolesTxt(u)) mtPush([u], '🏛️ Ny roll: ' + mtRolesTxt(u), 'Du är nu ' + mtRolesTxt(u).toLowerCase() + ' i ' + ((currentClub() && currentClub().name) || 'klubbhuset') + '.');
 }
-function mtBoardRemove(u) { if(!confirm('Ta bort ' + ecoUserName(u) + ' (' + mtRole(u).toLowerCase() + ')?')) return; var d = mtData(), i = d.board.indexOf(u); if(i >= 0) d.board.splice(i, 1); if(d.roles) delete d.roles[u]; if(d.terms) delete d.terms[u]; save(); renderMeetings(); }
+function mtBoardRemove(u) { if(!confirm('Ta bort ' + ecoUserName(u) + ' (' + mtRolesTxt(u).toLowerCase() + ') ur styrelsen och alla roller?')) return; var d = mtData(), i = d.board.indexOf(u); if(i >= 0) d.board.splice(i, 1); if(d.roles) delete d.roles[u]; if(d.roles2) delete d.roles2[u]; if(d.terms) delete d.terms[u]; save(); renderMeetings(); }
 // Skapa/ändra möte
 function mtEdit(id) {
   if(!canMeet()) return; var m = id ? mtFind(id) : null, today = hcpTodayISO();
@@ -19738,11 +19748,11 @@ function mtDecDone(mid, did) { var m = mtFind(mid), x = m && (m.decisions || [])
 // ══════════════════════════════════════════════════════════════════════════
 var OFFICER_ROLES = ['Revisor', 'Revisorssuppleant', 'Valberedning']; // funktionärer – inte ledamöter i styrelsen
 function mtBoardOf(cid) { return (S.meetingRoom && S.meetingRoom[cid || currentClubId()]) || { board: [], roles: {}, meetings: [] }; }
-function mtRoleIn(cid, u) { return ((mtBoardOf(cid).roles || {})[u]) || 'Ledamot'; }
+function mtRoleIn(cid, u) { return mtRoleName(((mtBoardOf(cid).roles || {})[u]) || 'Ledamot'); }
 function mtOnBoardList(u, cid) { u = u || (currentUser && currentUser.username); return !!(u && (mtBoardOf(cid).board || []).indexOf(u) >= 0); }
-function mtHolders(role, cid) { return (mtBoardOf(cid).board || []).filter(function(u){ return mtRoleIn(cid, u) === role && !userInactive(u); }); }
-function isAuditor(u) { u = u || (currentUser && currentUser.username); return mtOnBoardList(u) && /^Revisor/.test(mtRole(u)); }
-function isNominator(u) { u = u || (currentUser && currentUser.username); return mtOnBoardList(u) && mtRole(u) === 'Valberedning'; }
+function mtHolders(role, cid) { return (mtBoardOf(cid).board || []).filter(function(u){ return mtRolesIn(cid, u).indexOf(role) >= 0 && !userInactive(u); }); }
+function isAuditor(u) { u = u || (currentUser && currentUser.username); return mtOnBoardList(u) && mtRolesIn(null, u).some(function(r){ return /^Revisor/.test(r); }); }
+function isNominator(u) { u = u || (currentUser && currentUser.username); return mtHasRole(u, 'Valberedning'); }
 function ecoTreasurers(d) { var a = ((d && d.treasurers) || []).slice(); mtHolders('Kassör').forEach(function(u){ if(a.indexOf(u) < 0) a.push(u); }); return a; }
 // Läsrätt till allt i ekonomin (vem som betalat, loggen, rapporten): admin, kassör, styrelsen och revisorn
 function ecoSeeAll() { return canEco() || ((isAuditor() || isBoardMember()) && ecoLv() >= 2); }
@@ -20165,7 +20175,7 @@ function mtTermWatch() { var today = hcpTodayISO(), soon = ecoIsoAdd(today, 60),
 function mtTermBannerHTML() {
   if(!(isAdmin() || isBoardMember() || isNominator())) return ''; var w = mtTermWatch(); if(!w.length) return '';
   return '<div style="padding:10px 12px;border-radius:12px;border:1.5px solid #E8A33D;margin-bottom:10px"><b style="font-size:13px"><i class="ti ti-hourglass" style="color:#B45309"></i> Mandat som går ut</b>' +
-    w.map(function(u){ var t = mtTerm(u); return '<div style="font-size:13px;padding:4px 0;border-top:1px solid var(--border)">' + esc(ecoUserName(u)) + ' · ' + esc(mtRole(u).toLowerCase()) + ' <span style="color:' + (t.to < hcpTodayISO() ? '#dc2626' : '#B45309') + '">· ' + (t.to < hcpTodayISO() ? 'gick ut ' : 't.o.m. ') + esc(dateShortSv(t.to, true)) + '</span></div>'; }).join('') +
+    w.map(function(u){ var t = mtTerm(u); return '<div style="font-size:13px;padding:4px 0;border-top:1px solid var(--border)">' + esc(ecoUserName(u)) + ' · ' + esc(mtRolesTxt(u).toLowerCase()) + ' <span style="color:' + (t.to < hcpTodayISO() ? '#dc2626' : '#B45309') + '">· ' + (t.to < hcpTodayISO() ? 'gick ut ' : 't.o.m. ') + esc(dateShortSv(t.to, true)) + '</span></div>'; }).join('') +
     '<div style="font-size:11px;color:var(--text-3);margin-top:4px">' + (mtHolders('Valberedning').length ? 'Valberedningen (' + esc(mtHolders('Valberedning').map(ecoUserName).join(', ')) + ') får en påminnelse.' : 'Lägg in en valberedning i listan nedan så får den en påminnelse inför årsmötet.') + '</div></div>';
 }
 
@@ -20173,7 +20183,7 @@ function mtTermBannerHTML() {
 function mtTitlePlateHTML(u) {
   var out = [];
   Object.keys(S.meetingRoom || {}).forEach(function(cid){ var d = S.meetingRoom[cid]; if(!d || (d.board || []).indexOf(u) < 0 || !clubMeetingsOn(cid)) return; var c = clubById(cid);
-    out.push('<span class="role-plate"><b>' + esc(mtRoleIn(cid, u)) + '</b>' + (c ? '<small>' + esc(clubShort(c)) + '</small>' : '') + '</span>'); });
+    out.push('<span class="role-plate"><b>' + esc(mtRolesTxt(u, cid)) + '</b>' + (c ? '<small>' + esc(clubShort(c)) + '</small>' : '') + '</span>'); });
   return out.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px">' + out.join('') + '</div>' : '';
 }
 
@@ -20216,7 +20226,7 @@ function mtTermCheck() {
   mtTermWatch().forEach(function(u){ var t = mtTerm(u); if(!t || t.to < today) return;
     var to = mtHolders('Valberedning').concat(mtHolders('Ordförande')); if(!to.length) to = ecoClubAdmins();
     remOnce('term_' + cid + '_' + u + '_' + t.to, function(){
-      autoPush(cid, to, '🗳️ Mandat går ut: ' + ecoUserName(u), ecoUserName(u) + ' (' + mtRole(u).toLowerCase() + ') är vald t.o.m. ' + dateShortSv(t.to, true) + '. Dags för valberedningen att förbereda årsmötet.', 'meeting');
+      autoPush(cid, to, '🗳️ Mandat går ut: ' + ecoUserName(u), ecoUserName(u) + ' (' + mtRolesTxt(u).toLowerCase() + ') är vald t.o.m. ' + dateShortSv(t.to, true) + '. Dags för valberedningen att förbereda årsmötet.', 'meeting');
     });
   });
 }
@@ -20256,7 +20266,7 @@ function officeTodo() {
     var unans = up.filter(function(m){ return mtIsAll(m) && !(m.rsvp && m.rsvp[me]); }).length;
     r.meet = mine + up.filter(function(m){ return !mtIsAll(m); }).length;
     var agm = officeNextAgm(); r.agm = agm && !(agm.rsvp && agm.rsvp[me]) ? 1 : 0; r.meet += Math.max(0, unans - r.agm);
-    if(isAdmin()) { var held = (mtPeek().board || []).map(mtRole); r.board = MT_REQUIRED_ROLES.filter(function(x){ return held.indexOf(x) < 0; }).length; }
+    if(isAdmin()) { var held = [].concat.apply([], (mtPeek().board || []).map(function(u){ return mtRolesIn(null, u); })); r.board = MT_REQUIRED_ROLES.filter(function(x){ return held.indexOf(x) < 0; }).length; }
     else if(isBoardMember() || isNominator()) r.board = mtTermWatch().length;
     var nx = up.sort(function(a, b){ return ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')); })[0];
     r.sub.meet = mine ? mine + ' att göra för dig' : nx ? 'Nästa: ' + nx.title + ' ' + dateShortSv(nx.date, false) : canMeet() ? 'Möten, protokoll & beslut' : 'Medlemsmöten & protokoll';
@@ -20284,7 +20294,7 @@ function openOffice() {
   if(!officeOn()) { alert('Kansliet är avstängt. Admin kan slå på Mötesrummet eller Ekonomin under Inställningar → Klubbhus → Funktioner.'); return; }
   _officeBack = false;
   var td = officeTodo(), doors = officeDoors(), img = roomImg('office');
-  var cards = '<p style="font-size:12px;color:var(--text-3);margin:0 0 10px">' + esc((currentClub() && currentClub().name) || '') + (mtOnBoardList() ? ' · du är ' + esc(mtRole(currentUser.username).toLowerCase()) : isTreasurer() ? ' · du är kassör' : '') + '</p>' +
+  var cards = '<p style="font-size:12px;color:var(--text-3);margin:0 0 10px">' + esc((currentClub() && currentClub().name) || '') + (mtOnBoardList() ? ' · du är ' + esc(mtRolesTxt(currentUser.username).toLowerCase()) : isTreasurer() ? ' · du är kassör' : '') + '</p>' +
     '<div class="of-grid">' + doors.map(function(x){ return '<button type="button" class="of-card" style="background:' + x.bg + '" onclick="officeGo(\'' + x.k + '\')">' + officeBadge(td[x.k]) +
       '<i class="ti ' + x.ic + '" style="color:' + x.fg + '"></i><b style="color:' + x.fg + '">' + x.t + '</b><small style="color:' + x.fg + '">' + esc(td.sub[x.k] || '') + '</small></button>'; }).join('') + '</div>';
   if(img) {
@@ -20913,7 +20923,7 @@ function ecoSettingsHTML(d) {
   if(ecoLv() < 2) return h + '<div style="font-size:12px;color:var(--text-3);margin-top:16px"><i class="ti ti-info-circle"></i> Kassörsroll, intäkter och utgifter finns från ekonominivå Standard (Inställningar → Klubbhus → Funktioner).</div>';
   h += '<div style="font-size:13px;font-weight:700;margin:16px 0 4px"><i class="ti ti-user-dollar"></i> Kassör</div>' +
     '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Kassören kan skapa avgifter, markera betalningar, påminna och lägga in intäkter och utgifter – men har inga andra adminrättigheter. Den som har rollen Kassör i styrelsen (Mötesrummet) är kassör automatiskt.' + (isAdmin() ? '' : ' Bara admin kan ändra vem som är kassör.') + '</div>';
-  h += users.map(function(u){ var on = (d.treasurers || []).indexOf(u.username) >= 0, bk = (mtPeek().board || []).indexOf(u.username) >= 0 && mtRole(u.username) === 'Kassör';
+  h += users.map(function(u){ var on = (d.treasurers || []).indexOf(u.username) >= 0, bk = mtHasRole(u.username, 'Kassör');
     return '<label class="row" style="justify-content:space-between;align-items:center;padding:6px 2px;border-top:1px solid var(--border)"><span style="font-size:13px">' + esc(u.name || u.username) + (bk ? ' <span style="font-size:11px;color:var(--green-dark)">· kassör i styrelsen</span>' : '') + '</span>' +
       '<input type="checkbox" ' + (on || bk ? 'checked ' : '') + (isAdmin() && !bk ? '' : 'disabled ') + 'onchange="ecoSetTreasurer(\'' + esc(u.username) + '\',this.checked)"></label>'; }).join('');
   var ord = mtHolders('Ordförande'), lim = ecoAttestLimit(d);
@@ -36778,6 +36788,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '21 december 2026 (743)',
+    items: [
+      { type: 'new', text: 'Styrelsen: en person kan ha flera roller, t.ex. Kassör och Klubbchef. Tillsätt på en vakant roll lägger till rollen utan att ta bort den gamla. Under pennan väljer admin huvudroll och kryssar i övriga roller. Alla roller visas i listan, i profilens mässingsskylt och styr rättigheterna (kassör, attest, revisor).' },
+      { type: 'improve', text: 'Rollen Tävlingsansvarig heter nu Klubbchef (ansvarar bl.a. för klubbens tävlingar). Den som hade Tävlingsansvarig är automatiskt Klubbchef. Klubbchef visas som vakant om ingen har den.' }
+    ]
+  },
   {
     date: '21 december 2026 (742)',
     items: [
