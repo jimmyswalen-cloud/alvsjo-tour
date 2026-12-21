@@ -19233,19 +19233,79 @@ function ecoChargeStats(c) {
     if(ecoIsPaid(c, u)) { st.paid++; st.got += a; } else if(ecoIsReported(c, u)) st.rep++; else st.open++; });
   return st;
 }
-function ecoTotals(d) {
+// Release 740: räkenskapsår. En avgift hör till året för sista betaldag (annars när den skapades), en touravgift till året då touren startar.
+function ecoChargeYear(c) { var ca = c.createdAt || c.at; return String(c.due || (ca ? new Date(ca).toISOString().slice(0, 10) : hcpTodayISO())).slice(0, 4); }
+function ecoTotals(d, year) {
   // Release 728: allt räknas från bokföringsposterna (konton). Flyttar mellan konton påverkar inte totalen.
-  var t = { inFees: 0, inOther: 0, out: 0, owed: 0 };
+  // Med år: intäkter/utgifter det året, saldo = behållning vid årets slut, ej inbetalt = avgifter för året och tidigare år.
+  var t = { inFees: 0, inOther: 0, out: 0, owed: 0, owedLater: 0, bal: 0 }, Y = year ? String(year) : null, end = Y ? Y + '-12-31' : null;
   ecoPostings(d).forEach(function(p){
+    if(!Y || (p.date || '') <= end) t.bal += p.amount;
+    if(Y && String(p.date || '').slice(0, 4) !== Y) return;
     if(p.kind === 'in') { if(p.charge || p.tour) t.inFees += p.amount; else t.inOther += p.amount; }
     else if(p.kind === 'out') t.out += -p.amount;
   });
-  d.charges.forEach(function(c){ if(c.kind === 'tour' || c.archived) return; var s = ecoChargeStats(c); t.owed += s.sum - s.got; });
-  ecoFeeTours().forEach(function(tr){ if(isTourConcluded(tr)) return; var pl = getPlayersForTour(tr), pay = tr.payments || {};
-    pl.forEach(function(p, pi){ if(p && !pay[pi] && !(p.username && userInactive(p.username))) t.owed += Number(tr.fee) || 0; }); });
-  t.inAll = t.inFees + t.inOther; t.saldo = t.inAll - t.out;
+  d.charges.forEach(function(c){ if(c.kind === 'tour' || c.archived) return; var s = ecoChargeStats(c), v = s.sum - s.got; if(Y && ecoChargeYear(c) > Y) t.owedLater += v; else t.owed += v; });
+  ecoFeeTours().forEach(function(tr){ if(isTourConcluded(tr)) return; var pl = getPlayersForTour(tr), pay = tr.payments || {}, later = Y && ecoTourDate(tr).slice(0, 4) > Y;
+    pl.forEach(function(p, pi){ if(p && !pay[pi] && !(p.username && userInactive(p.username))) { if(later) t.owedLater += Number(tr.fee) || 0; else t.owed += Number(tr.fee) || 0; } }); });
+  t.inAll = t.inFees + t.inOther; t.saldo = Y ? t.bal : t.inAll - t.out;
   return t;
 }
+function ecoYears(d) {
+  var cy = Number(hcpTodayISO().slice(0, 4)), ys = {}; ys[cy] = 1;
+  ecoPostings(d).forEach(function(p){ var y = String(p.date || '').slice(0, 4); if(/^\d{4}$/.test(y) && Number(y) <= cy + 1) ys[y] = 1; });
+  Object.keys(d.closings || {}).forEach(function(y){ ys[y] = 1; });
+  return Object.keys(ys).sort();
+}
+function ecoYearBar(d, cur) {
+  return '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px"><span style="font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--text-3)">RÄKENSKAPSÅR</span>' + ecoYears(d).map(function(y){ var cl = (d.closings || {})[y];
+    return '<button class="btn btn-sm' + (y === cur ? ' btn-primary' : '') + '" style="padding:3px 10px" onclick="_eco.ovYear=\'' + y + '\';renderEconomy()">' + y + (cl ? ' <i class="ti ti-lock" style="font-size:12px"></i>' : '') + '</button>'; }).join('') + '</div>';
+}
+function ecoOvYear() { return _eco.ovYear || hcpTodayISO().slice(0, 4); }
+// ── Bokslut ────────────────────────────────────────────────────────────────
+// d.closings[år] = { at, by, inAll, out, result, closing, balances, owed } – ett stängt år kan inte ändras (admin kan öppna det igen).
+function ecoClosed(d, dateOrYear) { var y = String(dateOrYear || '').slice(0, 4); return !!(d && y && (d.closings || {})[y]); }
+function ecoLocked(d) {
+  var ys = Array.prototype.slice.call(arguments, 1).map(function(x){ return String(x || '').slice(0, 4); }).filter(function(y){ return y && (d.closings || {})[y]; });
+  if(!ys.length) return false; var y = ys[0], c = d.closings[y];
+  alert('Räkenskapsåret ' + y + ' är stängt – bokslut gjordes ' + new Date(c.at).toLocaleDateString('sv-SE') + ' av ' + ecoUserName(c.by) + '.\n\nPoster i ett stängt år kan inte läggas till, ändras eller tas bort. Bokför rättelsen på det nya året, eller be admin öppna året igen under Ekonomi → Rapport.');
+  return true;
+}
+function ecoBalancesTo(d, end) { var b = {}; ecoPostings(d).forEach(function(p){ if((p.date || '') <= end) b[p.acct] = (b[p.acct] || 0) + p.amount; }); return b; }
+function ecoClosingHTML(d) {
+  var cy = hcpTodayISO().slice(0, 4), ys = ecoYears(d).filter(function(y){ return y <= cy; }).reverse(), h = '<div style="font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--text-2);margin:0 0 4px">BOKSLUT</div>';
+  h += ys.map(function(y){ var c = (d.closings || {})[y];
+    if(c) { var t = ecoTotals(d, y), diff = Math.round(t.saldo) !== Math.round(c.closing) || Math.round(t.inAll - t.out) !== Math.round(c.result);
+      return '<div style="padding:9px 10px;border:1px solid var(--border);border-radius:12px;margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><b style="font-size:14px"><i class="ti ti-lock" style="color:#1D9E75"></i> ' + y + ' – stängt</b>' + (isAdmin() ? '<button class="btn btn-sm" style="padding:2px 8px" onclick="ecoReopenYear(\'' + y + '\')">Öppna igen</button>' : '') + '</div>' +
+        '<div style="font-size:12px;color:var(--text-2);margin-top:2px">Bokslut ' + new Date(c.at).toLocaleDateString('sv-SE') + ' av ' + esc(ecoUserName(c.by)) + ' · Resultat ' + (c.result < 0 ? '−' : '+') + ecoKr(Math.abs(c.result)) + ' · Behållning 31 dec ' + ecoKr(c.closing) + '</div>' +
+        (diff ? '<div style="font-size:12px;color:#dc2626;margin-top:2px"><i class="ti ti-alert-triangle"></i> Siffrorna har ändrats efter bokslutet (nu ' + ecoKr(t.saldo) + '). Kontrollera loggen.</div>' : '') + '</div>'; }
+    if(y === cy) return '<div style="padding:9px 10px;border:1px dashed var(--border);border-radius:12px;margin-bottom:6px;font-size:13px"><b>' + y + '</b> <span style="color:var(--text-3)">– pågår. Bokslut kan göras efter 31 december.</span></div>';
+    return '<div style="padding:9px 10px;border:1.5px solid #E8A33D;border-radius:12px;margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><b style="font-size:14px"><i class="ti ti-lock-open" style="color:#B45309"></i> ' + y + ' – öppet</b>' + (canEco() ? '<button class="btn btn-sm btn-primary" style="padding:2px 10px" onclick="ecoCloseYear(\'' + y + '\')">Gör bokslut</button>' : '') + '</div><div style="font-size:12px;color:var(--text-2);margin-top:2px">Året är slut men inte stängt.</div></div>'; }).join('');
+  return h + '<div style="font-size:11px;color:var(--text-3);margin:2px 0 16px">När ett år är stängt kan poster i det året inte ändras. Behållningen den 31 december blir ingående balans för nästa år.</div>';
+}
+function ecoCloseYear(y) {
+  if(!canEco()) return; var d = ecoData(), y0 = y + '-01-01', y1 = y + '-12-31', warn = [];
+  var pend = (d.ledger || []).filter(function(x){ return x.date >= y0 && x.date <= y1 && x.attest && x.attest.st !== 'ok'; }); if(pend.length) warn.push(pend.length + ' utgift(er) är inte attesterade');
+  var rep = 0; (d.charges || []).forEach(function(c){ (c.users || []).forEach(function(u){ if(ecoIsReported(c, u)) rep++; }); }); if(rep) warn.push(rep + ' betalning(ar) väntar på att bekräftas');
+  var nor = (d.ledger || []).filter(function(x){ return x.kind === 'out' && x.date >= y0 && x.date <= y1 && !x.receipt && x.payoutTour == null; }); if(nor.length) warn.push(nor.length + ' utgift(er) saknar kvitto');
+  var open = ecoFeeTours().filter(function(t){ return !isTourConcluded(t) && (t.events || []).some(function(e){ return (e.date || '') >= y0 && (e.date || '') <= y1; }); });
+  if(open.length) warn.push('Pågående tourer bokförs det år de avslutas: ' + open.map(ecoTourName).join(', '));
+  var t = ecoTotals(d, y);
+  if(!confirm('Gör bokslut för ' + y + '?\n\nIntäkter ' + ecoKr(t.inAll) + '\nUtgifter ' + ecoKr(t.out) + '\nResultat ' + ((t.inAll - t.out) < 0 ? '−' : '+') + ecoKr(Math.abs(t.inAll - t.out)) + '\nBehållning 31 dec ' + ecoKr(t.saldo) +
+    (warn.length ? '\n\nObs:\n• ' + warn.join('\n• ') : '\n\nInga varningar.') + '\n\nEfter bokslutet kan poster i ' + y + ' inte ändras.')) return;
+  d.closings = d.closings || {};
+  d.closings[y] = { at: Date.now(), by: currentUser.username, inAll: Math.round(t.inAll), out: Math.round(t.out), result: Math.round(t.inAll - t.out), closing: Math.round(t.saldo), owed: Math.round(t.owed), balances: ecoBalancesTo(d, y1), warnings: warn };
+  save(); renderEconomy();
+  var to = mtAudience({ aud: 'board' }).concat(mtHolders('Revisor')).concat(ecoTreasurers(d)).filter(function(u, i, a){ return a.indexOf(u) === i && u !== currentUser.username; });
+  ecoPush(to, '📘 Bokslut ' + y + ' klart', 'Resultat ' + ((t.inAll - t.out) < 0 ? '−' : '+') + ecoKr(Math.abs(t.inAll - t.out)) + ', behållning ' + ecoKr(t.saldo) + '. Rapporten finns under Ekonomi → Rapport.');
+}
+function ecoReopenYear(y) {
+  if(!isAdmin()) return; var d = ecoData(); if(!(d.closings || {})[y]) return;
+  var why = prompt('Varför öppnas ' + y + ' igen? (sparas i loggen)', ''); if(why == null) return; why = why.trim(); if(!why) { alert('Skriv en kort orsak.'); return; }
+  d.reopened = (d.reopened || []).concat([{ year: y, at: Date.now(), by: currentUser.username, why: why.slice(0, 140) }]).slice(-50);
+  delete d.closings[y]; save(); renderEconomy();
+}
+
 function ecoMyOpen(clubId) {
   var d = ecoPeek(clubId), me = currentUser && currentUser.username; if(!d || !me) return [];
   return (d.charges || []).filter(function(c){ return !c.archived && (c.users || []).indexOf(me) >= 0 && !ecoIsPaid(c, me); })
@@ -19831,6 +19891,9 @@ function ecoDiff(a, b) {
   var tra = a.treasurers || [], trb = b.treasurers || [];
   trb.forEach(function(u){ if(tra.indexOf(u) < 0) R.push({ area: 'Behörighet', act: 'edit', text: nm(u) + ' blev kassör' }); });
   tra.forEach(function(u){ if(trb.indexOf(u) < 0) R.push({ area: 'Behörighet', act: 'del', text: nm(u) + ' är inte längre kassör' }); });
+  ecoUnion(a.closings, b.closings).forEach(function(y){ var x = (a.closings || {})[y], z = (b.closings || {})[y]; if(!!x === !!z) return;
+    if(z) R.push({ area: 'Bokslut', act: 'add', text: 'Bokslut ' + y + ' gjort – året är stängt', after: 'Resultat ' + ecoKr(z.result) + ' · Behållning 31 dec ' + ecoKr(z.closing) });
+    else { var rw = (b.reopened || []).filter(function(q){ return q.year === y; }).pop(); R.push({ area: 'Bokslut', act: 'del', text: 'Räkenskapsåret ' + y + ' öppnat igen', before: 'Resultat ' + ecoKr(x.result) + ' · Behållning ' + ecoKr(x.closing), after: rw ? 'Orsak: ' + rw.why : null }); } });
   var st = ecoFieldDiff(a, b, [['swish', 'Swish-nummer'], ['swishName', 'Swish-mottagare'], ['sideBetSwish', 'Swish side bets'], ['sideBetSwishName', 'Mottagare side bets'], ['attestLimit', 'Attestgräns', kr],
     ['autoRemind', 'Automatiska påminnelser', function(v){ return !v ? 'standard' : v.on ? 'på (' + v.before + ' dagar före, ' + v.after + ' dag efter)' : 'av'; }]]);
   if(st) R.push({ area: 'Inställning', act: 'edit', text: 'Ändrade inställningar', before: st.before, after: st.after });
@@ -19867,7 +19930,7 @@ function ecoLogFilter(r) {
   if(f === 'pay' && ['paid', 'unpaid', 'report', 'remind', 'auto'].indexOf(r.act) < 0 && r.area !== 'Touravgift') return false;
   if(f === 'entry' && ['Utgift', 'Intäkt', 'Attest', 'Flytt'].indexOf(r.area) < 0) return false;
   if(f === 'del' && r.act !== 'del' && r.act !== 'unpaid') return false;
-  if(f === 'set' && ['Inställning', 'Behörighet', 'Budget', 'Konto', 'Sparmål'].indexOf(r.area) < 0) return false;
+  if(f === 'set' && ['Inställning', 'Behörighet', 'Budget', 'Konto', 'Sparmål', 'Bokslut'].indexOf(r.area) < 0) return false;
   if(q && ((r.text || '') + ' ' + (r.before || '') + ' ' + (r.after || '') + ' ' + (r.byName || '')).toLowerCase().indexOf(q) < 0) return false;
   return true;
 }
@@ -19934,6 +19997,7 @@ function ecoReportBuild(d, year, opt) {
   var obT = sumO(ob), cbT = sumO(cb), me = currentUser ? (currentUser.name || currentUser.username) : '';
   var h = '<div class="er-club">' + esc((club && club.name) || 'Klubbhuset') + '</div><h1>Ekonomisk rapport ' + Y + '</h1>' +
     '<div class="er-sub">Räkenskapsår 1 januari – 31 december ' + Y + ' · Framtagen ' + esc(dateShortSv(today, true)) + ' av ' + esc(me) + '</div>' +
+    ((d.closings || {})[Y] ? '<div class="er-note"><b>Bokslut gjort ' + esc(new Date(d.closings[Y].at).toLocaleDateString('sv-SE')) + ' av ' + esc(ecoUserName(d.closings[Y].by)) + '.</b></div>' : '') +
     (open ? '<div class="er-warn">Året är inte avslutat – siffrorna gäller till och med ' + esc(dateShortSv(today, true)) + '.</div>' : '');
   h += '<div class="er-kpi"><div><small>Intäkter</small><b>' + ecoKr(tin) + '</b></div><div><small>Utgifter</small><b>' + ecoKr(tout) + '</b></div><div><small>Årets resultat</small><b class="' + (res < 0 ? 'er-neg' : 'er-pos') + '">' + (res < 0 ? '−' : '+') + ecoKr(Math.abs(res)) + '</b></div><div><small>Behållning ' + endLbl + '</small><b>' + ecoSk(cbT) + '</b></div></div>';
   // Resultaträkning mot budget
@@ -19996,7 +20060,7 @@ function ecoReportTabHTML(d) {
   var cy = new Date().getFullYear(), ys = {}; ys[cy] = 1; ys[cy - 1] = 1;
   ecoPostings(d).forEach(function(p){ if(/^\d{4}/.test(p.date || '')) ys[p.date.slice(0, 4)] = 1; }); Object.keys(d.budgets || {}).forEach(function(y){ ys[y] = 1; });
   var years = Object.keys(ys).filter(function(y){ return /^\d{4}$/.test(y) && Number(y) <= cy + 1; }).sort().reverse(), y = _eco.repYear || ecoReportDefaultYear(), o = _eco.repOpt || (_eco.repOpt = { all: true, names: false });
-  var h = '<div style="font-size:12px;color:var(--text-2);margin-bottom:10px">En färdig sammanställning för styrelsen, revisorn och årsmötet: resultat mot budget, behållning per konto, avgifter, sparmål, attest och alla poster – med plats för underskrifter.</div>' +
+  var h = ecoClosingHTML(d) + '<div style="font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--text-2);margin:0 0 4px">RAPPORT</div><div style="font-size:12px;color:var(--text-2);margin-bottom:10px">En färdig sammanställning för styrelsen, revisorn och årsmötet: resultat mot budget, behållning per konto, avgifter, sparmål, attest och alla poster – med plats för underskrifter.</div>' +
     '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">' + years.map(function(x){ return '<button class="btn btn-sm' + (x === y ? ' btn-primary' : '') + '" onclick="_eco.repYear=\'' + x + '\';renderEconomy()">' + x + '</button>'; }).join('') + '</div>' +
     '<label class="row" style="gap:8px;align-items:center;font-size:13px;margin-bottom:4px"><input type="checkbox"' + (o.all ? ' checked' : '') + ' onchange="_eco.repOpt.all=this.checked"> Ta med alla poster (verifikationslista)</label>' +
     '<label class="row" style="gap:8px;align-items:center;font-size:13px;margin-bottom:2px"><input type="checkbox"' + (o.names ? ' checked' : '') + ' onchange="_eco.repOpt.names=this.checked"> Visa namn på dem som inte betalat</label>' +
@@ -20252,11 +20316,14 @@ function syncOfficeBtn() {
 
 function ecoStat(lbl, val, col) { return '<div style="flex:1;min-width:0;padding:10px 12px;border-radius:12px;background:var(--surface2)"><div style="font-size:11px;color:var(--text-3)">' + lbl + '</div><div style="font-size:17px;font-weight:800;' + (col ? 'color:' + col : '') + '">' + val + '</div></div>'; }
 function ecoOverviewHTML(d) {
-  var t = ecoTotals(d), h = ecoAttestBoxHTML(d) + '<div style="display:flex;gap:8px;margin-bottom:8px">' + ecoStat('Saldo', ecoKr(t.saldo), t.saldo < 0 ? '#dc2626' : 'var(--green-dark)') + ecoStat('Ej inbetalt', ecoKr(t.owed), t.owed ? '#B45309' : null) + '</div>' +
+  var Y = ecoOvYear(), cyr = hcpTodayISO().slice(0, 4), t = ecoTotals(d, Y), clo = (d.closings || {})[Y];
+  var h = ecoAttestBoxHTML(d) + ecoYearBar(d, Y) + (clo ? '<div style="font-size:12px;color:#1D9E75;margin:-4px 0 8px"><i class="ti ti-lock"></i> Bokslut gjort ' + new Date(clo.at).toLocaleDateString('sv-SE') + ' av ' + esc(ecoUserName(clo.by)) + '</div>' : '') +
+    '<div style="display:flex;gap:8px;margin-bottom:8px">' + ecoStat(Y < cyr ? 'Behållning 31 dec' : Y > cyr ? 'Saldo' : 'Saldo idag', ecoKr(t.saldo), t.saldo < 0 ? '#dc2626' : 'var(--green-dark)') + ecoStat('Ej inbetalt', ecoKr(t.owed), t.owed ? '#B45309' : null) + '</div>' +
     '<div style="display:flex;gap:8px;margin-bottom:12px">' + ecoStat('Intäkter', ecoKr(t.inAll)) + ecoStat('Utgifter', ecoKr(t.out)) + '</div>';
-  h += '<div style="font-size:12px;color:var(--text-2);margin-bottom:12px">Intäkter = betalda avgifter (' + ecoKr(t.inFees) + ') + övriga intäkter (' + ecoKr(t.inOther) + ').' + (clubSbUnwon() === 'club' ? ' Side bets räknas bara in när ingen vann och potten gick till klubbkassan.' : ' Side bets ingår inte.') + '</div>';
+  if(t.owedLater) h += '<div style="font-size:12px;padding:7px 10px;border-radius:10px;background:var(--surface2);margin-bottom:8px"><i class="ti ti-calendar-time"></i> Dessutom ' + ecoKr(t.owedLater) + ' i avgifter för kommande år som inte är betalda än – de räknas på ' + (Number(Y) + 1) + ' och senare.</div>';
+  h += '<div style="font-size:12px;color:var(--text-2);margin-bottom:12px">' + Y + ': intäkter = betalda avgifter (' + ecoKr(t.inFees) + ') + övriga intäkter (' + ecoKr(t.inOther) + ').' + (clubSbUnwon() === 'club' ? ' Side bets räknas bara in när ingen vann och potten gick till klubbkassan.' : ' Side bets ingår inte.') + '</div>';
   // Release 728: saldo per konto
-  var bals = ecoBalances(d), accs = ecoLv() < 3 ? [] : ecoAccounts(d).filter(function(a){ return !a.pending && (!a.done || Math.round(bals[a.id] || 0) !== 0); });
+  var bals = Y < cyr ? ecoBalancesTo(d, Y + '-12-31') : ecoBalances(d), accs = ecoLv() < 3 ? [] : ecoAccounts(d).filter(function(a){ return !a.pending && (!a.done || Math.round(bals[a.id] || 0) !== 0); });
   if(accs.length > 1) h += '<div style="padding:8px 12px;border-radius:12px;border:1px solid var(--border);margin-bottom:12px;cursor:pointer" onclick="openEconomy(\'accounts\')"><b style="font-size:13px"><i class="ti ti-wallet"></i> Konton</b>' +
     accs.map(function(a){ var v = Math.round(bals[a.id] || 0); return '<div class="row" style="justify-content:space-between;font-size:13px;padding:3px 0"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><i class="ti ' + a.icon + '" style="color:var(--text-3)"></i> ' + esc(a.name) + '</span><b style="white-space:nowrap;color:' + (v < 0 ? '#dc2626' : 'var(--text)') + '">' + ecoKr(v) + '</b></div>'; }).join('') + '</div>';
   if(ecoLv() >= 2) { var ppd = ecoPendingPotsHTML(d, true); if(ppd) h += '<div style="padding:2px 12px 8px;border-radius:12px;border:1px dashed var(--border);margin-bottom:12px">' + ppd + '</div>'; } // release 739
@@ -20410,6 +20477,7 @@ function ecoDeleteGoal() {
 }
 function ecoGoalDeposit(id, sign) {
   var d = ecoData(), g = ecoGoals(d).find(function(x){ return x.id === id; }); if(!g) return;
+  if(ecoLocked(d, hcpTodayISO())) return;
   var free = ecoBalances(d).cash || 0, saved = ecoGoalSaved(d, g).saved;
   var a = prompt(sign > 0 ? 'Hur mycket ska avsättas från kassan till "' + g.name + '"?\n\nI Kassan just nu: ' + ecoKr(free) : 'Hur mycket ska flyttas tillbaka från "' + g.name + '" till kassan?\n\nSparat i målet: ' + ecoKr(saved), ''); if(a == null) return;
   var amt = Math.round(Number(String(a).replace(/[^0-9]/g, ''))); if(!(amt > 0)) return;
@@ -20597,6 +20665,7 @@ function ecoTransferOpen(from, to) {
 function ecoTransferSave() {
   var d = ecoData(), g = function(id){ return (document.getElementById(id) || {}).value || ''; };
   var from = g('etr-from'), to = g('etr-to'), amt = Math.round(Number(g('etr-amount')));
+  if(ecoLocked(d, g('etr-date') || hcpTodayISO())) return;
   if(from === to) { alert('Välj två olika konton.'); return; }
   if(!(amt > 0)) { alert('Ange ett belopp.'); return; }
   var have = ecoBalances(d)[from] || 0;
@@ -20607,6 +20676,7 @@ function ecoTransferSave() {
 }
 function ecoTransferDelete(id) {
   var d = ecoData(), x = (d.transfers || []).find(function(t){ return t.id === id; }); if(!x) return;
+  if(ecoLocked(d, x.date)) return;
   if(!confirm('Ångra flytten av ' + ecoKr(x.amount) + ' (' + (ecoAcctNames(d)[x.from] || '') + ' → ' + (ecoAcctNames(d)[x.to] || '') + ')?')) return;
   d.transfers = d.transfers.filter(function(t){ return t.id !== id; }); save(); renderEconomy();
 }
@@ -20678,7 +20748,7 @@ function ecoBudgetHTML(d) {
   return h;
 }
 function ecoEditBudget(year) {
-  if(!canEco()) return; var d = ecoData(), b = d.budgets[year];
+  if(!canEco()) return; var d = ecoData(), b = d.budgets[year]; if(ecoLocked(d, year)) return;
   var prev = d.budgets[String(Number(year) - 1)];
   _eco.bdraft = { year: year, decided: b ? b.decided || '' : '', note: b ? b.note || '' : '',
     out: b ? b.out.map(function(r){ return { cat: r.cat, amount: r.amount }; }) : (prev ? prev.out.map(function(r){ return { cat: r.cat, amount: r.amount }; }) : ['IT', 'Merchandise', 'Resa/flyg', 'Hotell/boende', 'Greenfees', 'Priser', 'Avslutning/fest', 'Övrigt'].map(function(c){ return { cat: c, amount: '' }; })),
@@ -20765,10 +20835,10 @@ function ecoChargeDetailHTML(d) {
   return h;
 }
 function ecoLedgerHTML(d) {
-  var t = ecoTotals(d);
-  var h = '<div style="display:flex;gap:8px;margin-bottom:10px">' + ecoStat('Intäkter', ecoKr(t.inAll)) + ecoStat('Utgifter', ecoKr(t.out)) + ecoStat('Saldo', ecoKr(t.saldo), t.saldo < 0 ? '#dc2626' : 'var(--green-dark)') + '</div>' +
+  var Y = ecoOvYear(), t = ecoTotals(d, Y), res = t.inAll - t.out;
+  var h = ecoYearBar(d, Y) + '<div style="display:flex;gap:8px;margin-bottom:10px">' + ecoStat('Intäkter', ecoKr(t.inAll)) + ecoStat('Utgifter', ecoKr(t.out)) + ecoStat('Resultat', (res < 0 ? '−' : '+') + ecoKr(Math.abs(res)), res < 0 ? '#dc2626' : 'var(--green-dark)') + '</div>' +
     (canEco() ? '<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn btn-sm btn-primary" onclick="ecoNewEntry(\'out\')"><i class="ti ti-minus"></i> Ny utgift</button><button class="btn btn-sm" onclick="ecoNewEntry(\'in\')"><i class="ti ti-plus"></i> Ny intäkt</button>' + (ecoLv() >= 3 ? '<button class="btn btn-sm" onclick="ecoTransferOpen()"><i class="ti ti-arrows-exchange"></i> Flytta pengar</button>' : '') + '<button class="btn btn-sm" onclick="ecoExportCsv()"><i class="ti ti-file-spreadsheet"></i> Exportera (Excel)</button></div>' : '');
-  h += ecoRowsHTML(d, ecoLedgerRows(d, null));
+  h += ecoRowsHTML(d, ecoLedgerRows(d, null).filter(function(x){ return String(x.date || '').slice(0, 4) === Y; }));
   return h;
 }
 function ecoLedgerRows(d, acct) {
@@ -20929,6 +20999,7 @@ function ecoFindCharge(id) { return ecoData().charges.find(function(c){ return c
 function ecoTogglePaid(id, u) {
   var c = ecoFindCharge(id); if(!c || !canEco()) return;
   var p = ecoIsPaid(c, u);
+  var pd = c.paid && c.paid[u]; if(p && pd && pd.at && ecoLocked(ecoData(), new Date(pd.at).toISOString())) return;
   if(p && !confirm('Markera ' + ecoUserName(u) + ' som EJ betald?')) return;
   ecoSetPaid(c, u, !p); save(); renderEconomy();
 }
@@ -21003,7 +21074,8 @@ function ecoNewEntry(kind, goalId) { if(!canEco()) return; _eco.entry = { id: nu
 function ecoEditEntry(id) { var x = ecoData().ledger.find(function(l){ return l.id === id; }); if(!x || !canEco()) return; _eco.entry = Object.assign({}, x); renderEntryForm(); }
 function renderEntryForm() {
   var x = _eco.entry, out = x.kind === 'out', cats = ecoCats(ecoData(), x.kind);
-  var h = '<h3><i class="ti ' + (out ? 'ti-minus' : 'ti-plus') + '" style="color:' + (out ? '#dc2626' : 'var(--green-dark)') + '"></i> ' + (x.id ? 'Ändra ' : 'Ny ') + (out ? 'utgift' : 'intäkt') + '</h3>' +
+  var lk = x.id && ecoClosed(ecoData(), x.date);
+  var h = (lk ? '<div style="font-size:12px;padding:8px 10px;border-radius:10px;background:#FFF4E0;color:#7A4100;margin-bottom:8px"><i class="ti ti-lock"></i> Posten ligger i ett stängt räkenskapsår och kan inte ändras.</div>' : '') + '<h3><i class="ti ' + (out ? 'ti-minus' : 'ti-plus') + '" style="color:' + (out ? '#dc2626' : 'var(--green-dark)') + '"></i> ' + (x.id ? 'Ändra ' : 'Ny ') + (out ? 'utgift' : 'intäkt') + '</h3>' +
     '<div class="row" style="gap:10px"><div class="field" style="flex:1"><label>Belopp (kr)</label><input id="ece-amount" type="number" min="0" step="1" value="' + esc(x.amount) + '"></div><div class="field" style="flex:1"><label>Datum</label><input id="ece-date" type="date" value="' + esc(x.date || '') + '"></div></div>' +
     '<div class="field"><label>Kategori</label><select id="ece-cat">' + cats.map(function(c){ return '<option' + (c === x.cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
     (ecoLv() < 3 ? '' : '<div class="field"><label>' + (out ? 'Betalas från konto' : 'Till konto') + '</label>' + ecoAcctSelect(ecoData(), 'ece-acct', ecoEntryAcct(x)) + '<div style="font-size:11px;color:var(--text-3)">' + (out ? 'T.ex. Kassa för vanliga utgifter, sparmålet för resekostnader eller tourens prispott för priser.' : 'Oftast Kassa.') + '</div></div>') +
@@ -21031,6 +21103,7 @@ function ecoSaveEntry() {
   var x = _eco.entry, amt = Math.round(Number(x.amount));
   if(!(amt > 0)) { alert('Ange ett belopp.'); return; }
   if(!x.date) { alert('Ange datum.'); return; }
+  if(ecoLocked(ecoData(), x.date, x.id ? (ecoData().ledger.find(function(l){ return l.id === x.id; }) || {}).date : null)) return;
   var d = ecoData(), row = { id: x.id || ecoId(), kind: x.kind, amount: amt, date: x.date, cat: x.cat, text: (x.text || '').trim().slice(0, 80), receipt: x.receipt || null,
     by: x.by || currentUser.username, at: x.at || Date.now(), acct: x.acct || 'cash', goalId: x.acct && x.acct.indexOf('goal:') === 0 ? x.acct.slice(5) : null };
   if(x.payoutTour) { row.payoutTour = x.payoutTour; row.payoutPi = x.payoutPi; }
@@ -21045,6 +21118,7 @@ function ecoSaveEntry() {
 }
 function ecoDeleteEntry() {
   var x = _eco.entry; if(!x || !x.id || !confirm('Ta bort ' + (x.kind === 'out' ? 'utgiften' : 'intäkten') + ' ' + ecoKr(x.amount) + '?')) return;
+  if(ecoLocked(ecoData(), x.date)) return;
   var d = ecoData(); d.ledger = d.ledger.filter(function(l){ return l.id !== x.id; }); save(); _eco.entry = null; openEconomy('ledger');
 }
 function ecoExportCsv() {
@@ -36681,6 +36755,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '21 december 2026 (740)',
+    items: [
+      { type: 'new', text: 'Ekonomi per räkenskapsår: Översikt och Intäkter & utgifter visar ett år i taget (välj år överst). Ej inbetalt räknar bara avgifter för året och tidigare – avgifter för nästa års tourer visas separat och hamnar på rätt år.' },
+      { type: 'new', text: 'Bokslut (Ekonomi → Rapport): när året är slut gör kassören bokslut. Appen varnar för det som inte är klart (attest, obekräftade betalningar, kvitton som saknas), sparar resultat och behållning och stänger året – poster i ett stängt år kan inte ändras. Styrelsen och revisorn får en notis. Admin kan öppna ett år igen med en orsak som loggas.' }
+    ]
+  },
   {
     date: '21 december 2026 (739)',
     items: [
