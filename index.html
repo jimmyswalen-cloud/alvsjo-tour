@@ -703,6 +703,10 @@ html.v-book body .modal-overlay .modal{color:#111827}
   background:linear-gradient(160deg,#F3DE9C 0%,#D2B062 45%,#A8843E 100%);color:#2A2010;font-family:Georgia,'Times New Roman',serif;box-shadow:0 5px 12px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.5)}
 .paper-room .ec-sign small{display:block;font-size:9px;letter-spacing:.22em;font-weight:800;text-transform:uppercase;color:#5A4515}
 .paper-room .ec-sign b{font-size:17px}
+.paper-room .ec-sign.eng{background:none!important;border:none!important;box-shadow:none!important;padding:0 6px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Georgia,'Times New Roman',serif;color:#2A1B08;text-shadow:0 1px 0 rgba(255,240,200,.7);overflow:hidden}
+.paper-room .ec-sign.eng::before,.paper-room .ec-sign.eng::after{display:none!important}
+.paper-room .ec-sign.eng small{display:block;letter-spacing:.22em;text-transform:uppercase;font-weight:700;color:#2A1B08;opacity:.82;line-height:1.2}
+.paper-room .ec-sign.eng b{font-weight:700;line-height:1.08;letter-spacing:.02em;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .paper-room .ec-paper{position:absolute;z-index:4;background:#FBF8F0;color:#111827;border-radius:4px;box-shadow:0 14px 28px rgba(0,0,0,.6);padding:16px 14px 20px;box-sizing:border-box;
   color-scheme:light;--green-light:#E1F5EE;--green-dark:#0F6E56;--gold:#BA7517;--gold-light:#FAEEDA;--bg:#f0f4f1;--surface:#ffffff;--surface2:#f3f4f6;--border:#e5e7eb;--border-strong:#d1d5db;--text:#111827;--text-2:#4b5563;--text-3:#6f7782;--danger-bg:#fef2f2;--danger-border:#fecaca;--danger-text:#dc2626;--info-text:#123A4D}
 .paper-room .ec-paper::before{content:'';position:absolute;left:0;right:0;top:0;height:5px;border-radius:4px 4px 0 0;background:repeating-linear-gradient(90deg,#0F6E56 0 18px,#BA7517 18px 22px)}
@@ -19398,7 +19402,7 @@ function renderEconomy() {
 // ── Release 731: EKONOMIRUMMET – kassörens kontor ────────────────────────────
 // Bilden (941×1672) laddas upp under Rumsbilder som "Ekonomi – kassörens kontor". Mässingsskylten på väggen
 // får klubbhusets namn, och innehållet ligger på ett papper över skrivbordets framsida. Utan bild: vanlig ruta.
-var ECO_IMG = { get src(){ return roomImg('eco'); }, ar: 941 / 1672, sign: { x: 0.379, y: 0.186 }, paper: { l: 0.045, r: 0.955, t: 0.515 } };
+var ECO_IMG = { get src(){ return roomImg('eco'); }, ar: 941 / 1672, sign: { x: 0.378, y: 0.186, w: 0.187, h: 0.054 }, paper: { l: 0.045, r: 0.955, t: 0.515 } };
 function renderEcoRoom(inner) { renderPaperRoom('eco-room', ECO_IMG, 'Ekonomi', inner, 'closeEcoRoom()'); }
 // Release 735: gemensamt "papper i ett rum" – används av Ekonomi och Mötesrummet
 function renderPaperRoom(id, g, title, inner, closeJs) {
@@ -19415,7 +19419,11 @@ function renderPaperRoom(id, g, title, inner, closeJs) {
   var c = currentClub(), sx = Math.min(Math.max(X(g.sign.x), 90), W - 90);
   el.innerHTML = '<div class="ec-bg" style="width:' + W + 'px;height:' + H + 'px;background-image:url(&quot;' + g.src + '&quot;);background-size:' + Math.round(IW) + 'px ' + Math.round(IH) + 'px;background-position:' + Math.round(ox) + 'px 0">' +
       // Release 737: skylten sitter i bakgrunden (som står still) så att den stannar på mässingsplattan när man scrollar
-      '<div class="ec-sign" style="left:' + sx + 'px;top:' + Y(g.sign.y) + 'px"><small>' + esc((c && c.name) || 'Klubbhuset') + '</small><b>' + esc(title) + '</b></div></div>' +
+      // Release 744: med mått på plattan skrivs texten direkt på bildens mässingsskylt (samma stil som receptionen)
+      (g.sign.w ? (function(){ var pw = Math.round(IW * g.sign.w), ph = Math.round(IH * g.sign.h), fit = function(txt, font, max, ls){ try { var cv = fit.c || (fit.c = document.createElement('canvas')).getContext('2d'), z = max; for(; z > 7; z -= 0.5) { cv.font = font.replace('#', z); if(cv.measureText(txt).width + txt.length * z * ls <= pw - 12) break; } return z; } catch(e) { return max * 0.6; } };
+          var fb = fit(title, '700 #px Georgia', Math.round(ph * 0.44), 0.02), fs = Math.min(Math.max(7, Math.round(fb * 0.5)), fit(((c && c.name) || 'Klubbhuset').toUpperCase(), '700 #px Georgia', Math.round(ph * 0.22), 0.22));
+          return '<div class="ec-sign eng" style="left:' + X(g.sign.x) + 'px;top:' + Y(g.sign.y) + 'px;width:' + pw + 'px;height:' + ph + 'px"><small style="font-size:' + fs + 'px">' + esc((c && c.name) || 'Klubbhuset') + '</small><b style="font-size:' + fb + 'px">' + esc(title) + '</b></div>'; })()
+        : '<div class="ec-sign" style="left:' + sx + 'px;top:' + Y(g.sign.y) + 'px"><small>' + esc((c && c.name) || 'Klubbhuset') + '</small><b>' + esc(title) + '</b></div>') + '</div>' +
     '<div class="ec-spacer"></div>' +
     '<button class="ec-x" onclick="' + closeJs + '" aria-label="Stäng"><i class="ti ti-x"></i></button>' +
     '<div class="ec-room" style="width:' + W + 'px;min-height:' + H + 'px">' +
@@ -19482,7 +19490,7 @@ function renderMeetings() {
   h += '<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" onclick="closeModal();officeBack()">' + (_officeBack ? '<i class="ti ti-arrow-left"></i> Kansliet' : 'Stäng') + '</button></div>';
   showModal(h, true, true);
 }
-var MEET_IMG = { get src(){ return roomImg('meet'); }, ar: 941 / 1672, sign: { x: 0.527, y: 0.141 }, paper: { l: 0.045, r: 0.955, t: 0.555 } };
+var MEET_IMG = { get src(){ return roomImg('meet'); }, ar: 941 / 1672, sign: { x: 0.528, y: 0.1405, w: 0.156, h: 0.038 }, paper: { l: 0.045, r: 0.955, t: 0.555 } };
 function closeMeetingRoom() { var el = document.getElementById('meet-room'); if(el) el.remove(); roomSyncNav(); officeBack(); }
 function mtCard(m) {
   var nd = (m.decisions || []).length, today = hcpTodayISO();
@@ -36788,6 +36796,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '21 december 2026 (744)',
+    items: [
+      { type: 'improve', text: 'Mötesrummet och Ekonomin: klubbhusets namn och rummets namn skrivs nu direkt på mässingsskylten i bilden, i samma ingraverade stil som skylten i receptionen, i stället för en egen skylt ovanpå.' }
+    ]
+  },
   {
     date: '21 december 2026 (743)',
     items: [
