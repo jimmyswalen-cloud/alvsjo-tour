@@ -19277,7 +19277,7 @@ function ecoClosingHTML(d) {
   h += ys.map(function(y){ var c = (d.closings || {})[y];
     if(c) { var t = ecoTotals(d, y), diff = Math.round(t.saldo) !== Math.round(c.closing) || Math.round(t.inAll - t.out) !== Math.round(c.result);
       return '<div style="padding:9px 10px;border:1px solid var(--border);border-radius:12px;margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><b style="font-size:14px"><i class="ti ti-lock" style="color:#1D9E75"></i> ' + y + ' – stängt</b>' + (isAdmin() ? '<button class="btn btn-sm" style="padding:2px 8px" onclick="ecoReopenYear(\'' + y + '\')">Öppna igen</button>' : '') + '</div>' +
-        '<div style="font-size:12px;color:var(--text-2);margin-top:2px">Bokslut ' + new Date(c.at).toLocaleDateString('sv-SE') + ' av ' + esc(ecoUserName(c.by)) + ' · Resultat ' + (c.result < 0 ? '−' : '+') + ecoKr(Math.abs(c.result)) + ' · Behållning 31 dec ' + ecoKr(c.closing) + '</div>' +
+        '<div style="font-size:12px;color:var(--text-2);margin-top:2px">Bokslut ' + new Date(c.at).toLocaleDateString('sv-SE') + ' av ' + esc(ecoUserName(c.by)) + ' · Resultat ' + (c.result < 0 ? '−' : '+') + ecoKr(Math.abs(c.result)) + ' · Behållning 31 dec ' + ecoKr(c.closing) + (c.pending ? ' · + ' + ecoKr(c.pending) + ' för pågående tourer = ' + ecoKr(c.closing + c.pending) + ' på kontot' : '') + '</div>' +
         (diff ? '<div style="font-size:12px;color:#dc2626;margin-top:2px"><i class="ti ti-alert-triangle"></i> Siffrorna har ändrats efter bokslutet (nu ' + ecoKr(t.saldo) + '). Kontrollera loggen.</div>' : '') + '</div>'; }
     if(y === cy) return '<div style="padding:9px 10px;border:1px dashed var(--border);border-radius:12px;margin-bottom:6px;font-size:13px"><b>' + y + '</b> <span style="color:var(--text-3)">– pågår. Bokslut kan göras efter 31 december.</span></div>';
     return '<div style="padding:9px 10px;border:1.5px solid #E8A33D;border-radius:12px;margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><b style="font-size:14px"><i class="ti ti-lock-open" style="color:#B45309"></i> ' + y + ' – öppet</b>' + (canEco() ? '<button class="btn btn-sm btn-primary" style="padding:2px 10px" onclick="ecoCloseYear(\'' + y + '\')">Gör bokslut</button>' : '') + '</div><div style="font-size:12px;color:var(--text-2);margin-top:2px">Året är slut men inte stängt.</div></div>'; }).join('');
@@ -19291,10 +19291,11 @@ function ecoCloseYear(y) {
   var open = ecoFeeTours().filter(function(t){ return !isTourConcluded(t) && (t.events || []).some(function(e){ return (e.date || '') >= y0 && (e.date || '') <= y1; }); });
   if(open.length) warn.push('Pågående tourer bokförs det år de avslutas: ' + open.map(ecoTourName).join(', '));
   var t = ecoTotals(d, y);
-  if(!confirm('Gör bokslut för ' + y + '?\n\nIntäkter ' + ecoKr(t.inAll) + '\nUtgifter ' + ecoKr(t.out) + '\nResultat ' + ((t.inAll - t.out) < 0 ? '−' : '+') + ecoKr(Math.abs(t.inAll - t.out)) + '\nBehållning 31 dec ' + ecoKr(t.saldo) +
+  if(!confirm('Gör bokslut för ' + y + '?\n\nIntäkter ' + ecoKr(t.inAll) + '\nUtgifter ' + ecoKr(t.out) + '\nResultat ' + ((t.inAll - t.out) < 0 ? '−' : '+') + ecoKr(Math.abs(t.inAll - t.out)) + '\nBehållning 31 dec ' + ecoKr(t.saldo) + (ecoPendingTo(d, y1).sum ? '\n+ inbetalt för pågående tourer ' + ecoKr(ecoPendingTo(d, y1).sum) + ' = pengar på kontot ' + ecoKr(t.saldo + ecoPendingTo(d, y1).sum) : '') +
     (warn.length ? '\n\nObs:\n• ' + warn.join('\n• ') : '\n\nInga varningar.') + '\n\nEfter bokslutet kan poster i ' + y + ' inte ändras.')) return;
   d.closings = d.closings || {};
-  d.closings[y] = { at: Date.now(), by: currentUser.username, inAll: Math.round(t.inAll), out: Math.round(t.out), result: Math.round(t.inAll - t.out), closing: Math.round(t.saldo), owed: Math.round(t.owed), balances: ecoBalancesTo(d, y1), warnings: warn };
+  var ppc = ecoPendingTo(d, y1);
+  d.closings[y] = { at: Date.now(), by: currentUser.username, inAll: Math.round(t.inAll), out: Math.round(t.out), result: Math.round(t.inAll - t.out), closing: Math.round(t.saldo), pending: Math.round(ppc.sum), owed: Math.round(t.owed), balances: ecoBalancesTo(d, y1), warnings: warn };
   save(); renderEconomy();
   var to = mtAudience({ aud: 'board' }).concat(mtHolders('Revisor')).concat(ecoTreasurers(d)).filter(function(u, i, a){ return a.indexOf(u) === i && u !== currentUser.username; });
   ecoPush(to, '📘 Bokslut ' + y + ' klart', 'Resultat ' + ((t.inAll - t.out) < 0 ? '−' : '+') + ecoKr(Math.abs(t.inAll - t.out)) + ', behållning ' + ecoKr(t.saldo) + '. Rapporten finns under Ekonomi → Rapport.');
@@ -20018,8 +20019,11 @@ function ecoReportBuild(d, year, opt) {
   var A = ecoAccounts(d).filter(function(a){ return Math.round(ob[a.id] || 0) || Math.round(cb[a.id] || 0) || mv[a.id]; });
   h += '<h2>Behållning per konto</h2><table class="er-t"><tr><th>Konto</th><th class="n">1 jan</th><th class="n">Förändring</th><th class="n">' + (open ? 'Idag' : '31 dec') + '</th></tr>' +
     (A.length ? A.map(function(a){ var o = ob[a.id] || 0, c = cb[a.id] || 0; return '<tr><td>' + esc(a.name) + '</td><td class="n">' + ecoSk(o) + '</td><td class="n ' + (c - o < 0 ? 'er-neg' : '') + '">' + ecoSk(c - o) + '</td><td class="n">' + ecoSk(c) + '</td></tr>'; }).join('') : '<tr><td colspan="4" class="sub">Inga konton med saldo.</td></tr>') +
-    '<tr class="sum"><td>Total behållning</td><td class="n">' + ecoSk(obT) + '</td><td class="n">' + ecoSk(cbT - obT) + '</td><td class="n">' + ecoSk(cbT) + '</td></tr></table>' +
-    '<div class="er-note">Kontona är öronmärkningar av samma pengar (bankkonto/Swish). Flyttar mellan konton påverkar inte totalen. Totalen bör stämma mot kontoutdraget per ' + (open ? 'idag' : '31 december') + '.</div>';
+    '<tr class="sum"><td>Total behållning</td><td class="n">' + ecoSk(obT) + '</td><td class="n">' + ecoSk(cbT - obT) + '</td><td class="n">' + ecoSk(cbT) + '</td></tr>' +
+    (function(){ var pp = ecoPendingTo(d, y1); if(!pp.list.length) return '</table>';
+      return pp.list.map(function(x){ return '<tr><td class="sub">+ Inbetalt för pågående tour: ' + esc(x.name.replace(/^Prispott /, '')) + ' (bokförs när touren avslutas)</td><td></td><td></td><td class="n">' + ecoSk(x.v) + '</td></tr>'; }).join('') +
+        '<tr class="res"><td>Pengar på kontot</td><td></td><td></td><td class="n">' + ecoSk(cbT + pp.sum) + '</td></tr></table>'; })() +
+    '<div class="er-note">Kontona är öronmärkningar av samma pengar (bankkonto/Swish). Flyttar mellan konton påverkar inte totalen. Avgifter för tourer som inte är avslutade bokförs som intäkt det år touren avslutas – fram till dess är de pengar som hålls för prispotten. <b>Pengar på kontot</b> (eller total behållning om det inte finns pågående tourer) bör stämma mot kontoutdraget per ' + (open ? 'idag' : '31 december') + '.</div>';
   // Avgifter
   var fr = [], unpaid = [];
   (d.charges || []).forEach(function(c){ if(c.kind === 'tour') return; var ca = c.createdAt || c.at, cy = (c.due || (ca ? new Date(ca).toISOString().slice(0, 10) : '')).slice(0, 4); if(cy !== Y) return;
@@ -20517,6 +20521,12 @@ function ecoPotRaw(d, acct) { // release 741: poster som bokats mot en pågåend
   ((d && d.transfers) || []).forEach(function(x){ if(x.to === acct) R.push({ date: x.date, amount: Number(x.amount) || 0, text: x.text || 'Flytt', transfer: x.id, kind: 'move' }); if(x.from === acct) R.push({ date: x.date, amount: -(Number(x.amount) || 0), text: x.text || 'Flytt', transfer: x.id, kind: 'move' }); });
   return R.sort(function(a, b){ return (b.date || '').localeCompare(a.date || ''); });
 }
+function ecoPendingTo(d, end) { // pågående tourer som startat senast 'end': inbetalda avgifter + poster mot potten
+  var s = 0, L = [];
+  ecoAccounts(d).forEach(function(a){ if(!a.pending) return; var t = (S.tours || []).find(function(x){ return x.id === a.tourId; }); if(!t || ecoTourDate(t) > end) return;
+    var v = ecoPotPrelim(t).sum + ecoPotRaw(d, a.id).reduce(function(q, x){ return q + x.amount; }, 0); if(!Math.round(v)) return; s += v; L.push({ name: a.name, v: v }); });
+  return { sum: s, list: L };
+}
 function ecoPendingNet(d) { var s = 0; ecoAccounts(d).forEach(function(a){ if(!a.pending) return; var t = (S.tours || []).find(function(x){ return x.id === a.tourId; }); if(t) s += ecoPotPrelim(t).sum; ecoPotRaw(d, a.id).forEach(function(x){ s += x.amount; }); }); return s; }
 function ecoPotPrelim(t) { var pl = getPlayersForTour(t), pay = t.payments || {}, n = 0, p = 0; pl.forEach(function(q, pi){ if(!q) return; n++; if(pay[pi]) p++; }); return { n: n, paid: p, sum: p * (Number(t.fee) || 0) }; }
 function ecoTourEndDate(t) { var ds = (t.events || []).filter(function(e){ return e.closed; }).map(function(e){ return e.date || ''; }).filter(Boolean).sort(); return ds.length ? ds[ds.length - 1] : ecoTourDate(t); }
@@ -20671,7 +20681,7 @@ function ecoTransferOpen(from, to) {
     '<div class="field"><label>Från</label>' + ecoAcctSelect(d, 'etr-from', from) + '</div><div class="field"><label>Till</label>' + ecoAcctSelect(d, 'etr-to', to) + '</div>' +
     '<div class="row" style="gap:10px"><div class="field" style="flex:1"><label>Belopp (kr)</label><input id="etr-amount" type="number" min="1" step="1"></div><div class="field" style="flex:1"><label>Datum</label><input id="etr-date" type="date" value="' + hcpTodayISO() + '"></div></div>' +
     '<div class="field"><label>Kommentar</label><input id="etr-text" maxlength="80" placeholder="T.ex. Klubbhuset sponsrar prispotten"></div>' +
-    '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Saldo: ' + ecoAccounts(d).filter(function(a){ return !a.done; }).map(function(a){ return esc(a.name) + ' ' + ecoKr(bal[a.id] || 0); }).join(' · ') + '</div>' +
+    '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Saldo: ' + ecoAccounts(d).filter(function(a){ return !a.pending && (!a.done || Math.round(bal[a.id] || 0) !== 0); }).map(function(a){ return esc(a.name) + ' ' + ecoKr(bal[a.id] || 0); }).join(' · ') + '</div>' +
     '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn" onclick="renderEconomy()">Avbryt</button><button class="btn btn-primary" onclick="ecoTransferSave()">Flytta</button></div>';
   showModal(h, true, true);
 }
@@ -36771,6 +36781,7 @@ var RELEASE_NOTES = [
   {
     date: '21 december 2026 (741)',
     items: [
+      { type: 'improve', text: 'Rapport och bokslut visar pengar som hålls för pågående tourer på en egen rad och summerar till Pengar på kontot, som ska stämma mot kontoutdraget.' },
       { type: 'improve', text: 'Ekonomi: Saldo idag räknar med pengarna som redan kommit in för pågående tourer (de bokförs som intäkt först när touren avslutas). Poster som av misstag bokats mot en pågående tours pott visas med en varning och kan flyttas till rätt konto. Utbetalningar kan bokas mot en avslutad tours pott så länge det finns pengar kvar i den.' }
     ]
   },
