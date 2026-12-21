@@ -19171,6 +19171,25 @@ function mrCasualScore(cr) {
     return bits.join(' · ');
   } catch(x) { return ''; }
 }
+// Release 755: tryck på en spelad rond i Mina ronder → scorekortet som pop-up (eller besked om att inget finns)
+function mrCardBtns(goJs, goLbl) {
+  return '<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn" onclick="openMyRounds()"><i class="ti ti-arrow-left"></i> Mina ronder</button>' +
+    '<span class="row" style="gap:6px"><button class="btn" onclick="' + goJs + '"><i class="ti ti-external-link"></i> ' + goLbl + '</button><button class="btn btn-primary" onclick="closeModal()">Stäng</button></span></div>';
+}
+function mrNoCard(title, sub, goJs, goLbl) {
+  showModal('<h3 style="margin-bottom:2px;font-size:16px">' + esc(title) + '</h3><p style="font-size:12px;color:var(--text-3);margin-bottom:14px">' + esc(sub) + '</p>' +
+    '<div style="text-align:center;padding:22px 12px;border:1px dashed var(--border-strong);border-radius:12px;background:var(--surface2)"><i class="ti ti-file-off" style="font-size:30px;color:var(--text-3)"></i>' +
+    '<div style="font-weight:700;margin-top:6px">Inget scorekort finns för den här ronden</div><div style="font-size:12px;color:var(--text-3);margin-top:4px">Resultatet fördes in utan hål-för-hål-score.</div></div>' + mrCardBtns(goJs, goLbl), true);
+}
+function mrCasualCard(id) {
+  var cr = (_casualAll || []).find(function(x){ return x.id === id; }); if(!cr) return;
+  var me = currentUser.username, pl = (cr.players || []).find(function(p){ return !p.guest && p.username === me; });
+  var go = 'closeModal();openCasualRound(\'' + cr.id + '\')', sub = hcpFmtDate(cr.date) + ' · ' + casualRoundTypeLabel(cr);
+  var tt = null; try { tt = pl ? casualTotals(cr, pl) : null; } catch(x) {}
+  if(!pl || !tt || !tt.thru) { mrNoCard(cr.courseName || 'Sällskapsrond', sub, go, 'Öppna ronden'); return; }
+  showModal('<h3 style="margin-bottom:2px">Scorekort · ' + esc(cr.courseName || 'Sällskapsrond') + '</h3><p style="font-size:12px;color:var(--text-3);margin-bottom:8px">' + esc(sub) + (!casualFormat(cr).legacy ? ' · ' + esc(cfLabel(casualFormat(cr).primary)) : '') + '</p>' +
+    SCORECARD_LEGEND_HTML + casualUnitCardHTML(cr, pl, false) + mrCardBtns(go, 'Öppna ronden'), true);
+}
 function openMyRounds() {
   if(!currentUser) return;
   try { subscribeCasualRounds(); } catch(x) {}
@@ -19206,8 +19225,8 @@ function openMyRounds() {
   var pl = c.played.slice(0, _mrMore || 10); // release 739: senaste först, 10 åt gången
   h += mrSec('ti-history', 'SPELADE', c.played.length);
   h += pl.length ? pl.map(function(x){
-    if(x.kind === 'casual') return mrRow(x.date, esc(x.cr.courseName || 'Sällskapsrond'), esc(casualTitleFor(x.cr, false)) + (x.cr.sim ? ' · simulator' : ''), mrCasualScore(x.cr), 'closeModal();openCasualRound(\'' + x.cr.id + '\')');
-    return mrRow(x.date, esc(x.e.name), esc(x.tn) + (x.e.course ? ' · ' + esc(x.e.course) : ''), mrTourScore(x), 'closeModal();goToEventOnTourPage(\'' + x.t.id + '\',\'' + x.e.id + '\')');
+    if(x.kind === 'casual') return mrRow(x.date, esc(x.cr.courseName || 'Sällskapsrond'), esc(casualTitleFor(x.cr, false)) + (x.cr.sim ? ' · simulator' : ''), mrCasualScore(x.cr), 'mrCasualCard(\'' + x.cr.id + '\')');
+    return mrRow(x.date, esc(x.e.name), esc(x.tn) + (x.e.course ? ' · ' + esc(x.e.course) : ''), mrTourScore(x), 'openPastScorecardModal(' + x.pi + ',\'' + x.e.id + '\',\'' + x.t.id + '\',true)');
   }).join('') : '<p style="font-size:13px;color:var(--text-3)">Inga spelade ronder än.</p>';
   if(c.played.length > pl.length) h += '<div class="row" style="justify-content:center;margin:4px 0 6px"><button class="btn btn-sm" onclick="_mrMore=(_mrMore||10)+10;openMyRounds()"><i class="ti ti-chevron-down"></i> Visa fler (' + (c.played.length - pl.length) + ' till)</button></div>';
   var upRest = c.up.filter(function(x){ return x.date !== hcpTodayISO(); });
@@ -32076,15 +32095,15 @@ function toggleAllScorecards(uid, btn, total) {
   btn.textContent = expand ? 'Visa färre' : 'Visa alla ('+total+')';
 }
 
-function openPastScorecardModal(pi, eventId, tourId) {
+function openPastScorecardModal(pi, eventId, tourId, fromMr) {
   var t = tourId ? ((S.tours||[]).find(function(x){ return x.id === tourId; }) || getTour()) : getTour();
   var e = t.events.find(function(x){ return x.id === eventId; });
   if(!e) return;
-  var r = (e.results||[]).find(function(x){ return x.pi === pi; });
+  var r = (e.results||[]).find(function(x){ return x && x.pi == pi; });
   var pendingLabel = '';
   if(!r) {
     // Deltävlingen är inte stängd av admin än - datan finns bara i scoreSubmissions.
-    var sub = (e.scoreSubmissions||[]).find(function(x){ return x.pi === pi; });
+    var sub = (e.scoreSubmissions||[]).find(function(x){ return x && x.pi == pi; });
     if(sub && sub.holes && sub.holes.length) {
       r = sub;
       pendingLabel = isSubmissionApproved(sub)
@@ -32092,6 +32111,8 @@ function openPastScorecardModal(pi, eventId, tourId) {
         : '<span style="color:var(--gold);font-weight:600"><i class="ti ti-clock"></i> Väntar på godkännande</span>';
     }
   }
+  var mrGo = 'closeModal();goToEventOnTourPage(\'' + t.id + '\',\'' + e.id + '\')';
+  if(fromMr && (!r || !r.holes || !r.holes.length)) { mrNoCard(e.name, t.name + ' · ' + e.date + (e.course ? ' · ' + e.course : ''), mrGo, 'Gå till deltävlingen'); return; }
   if(!r || !r.holes || !r.holes.length) {
     alert('Inget hål-för-hål-scorekort sparat för den här rundan (troligen inmatat innan den funktionen fanns).');
     return;
@@ -32124,7 +32145,7 @@ function openPastScorecardModal(pi, eventId, tourId) {
       '<span><span style="display:inline-block;width:8px;height:8px;background:#1E4E8C;border-radius:2px;margin-right:3px"></span>Dubbelbogey+</span>'+
     '</div>'+
     frontBlock + backBlock +
-    '<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" onclick="closeModal()">Stäng</button></div>';
+    (fromMr ? mrCardBtns(mrGo, 'Gå till deltävlingen') : '<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" onclick="closeModal()">Stäng</button></div>');
   showModal(h, true);
 }
 
@@ -37299,6 +37320,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '21 december 2026 (755)',
+    items: [
+      { type: 'improve', text: 'Mina ronder: tryck på en spelad rond så öppnas ditt scorekort som pop-up, för både tourronder och sällskapsronder. Finns inget hål-för-hål-scorekort står det i pop-upen. Därifrån kan du gå tillbaka till Mina ronder eller vidare till deltävlingen eller ronden.' }
+    ]
+  },
   {
     date: '21 december 2026 (754)',
     items: [
