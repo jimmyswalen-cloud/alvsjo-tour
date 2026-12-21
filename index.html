@@ -37273,6 +37273,12 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '21 december 2026 (752)',
+    items: [
+      { type: 'fix', text: 'Online nu: den gröna lampan med antal sitter alltid till vänster om klockan i receptionen. Den kunde tidigare hamna på fel ställe, t.ex. uppe på tourkortet.' }
+    ]
+  },
+  {
     date: '21 december 2026 (751)',
     items: [
       { type: 'improve', text: 'Mer-menyn är indelad i fyra grupper: Spela (Ny sällskapsrond, Mina ronder, Tourer, Utmaningar), Mitt (Min profil, Mitt HCP, Vinster & betting, Vänner & inkorg), Klubbhuset (Kansliet, Troférummet, Shoppen, Spelare, Banor) och Övrigt (Idéer & nyheter, Regler & hjälp, Inställningar). Vänner & inkorg visar en röd siffra för olästa meddelanden och shopärenden.' }
@@ -43232,22 +43238,23 @@ function onlineUsersList() {
 }
 function renderHomeOnline() {
   // Release 713/714: diskret – en liten "lampa" (grön prick + antal) till vänster om klockan i receptionen. Tryck = listan.
-  var pill = document.getElementById('home-online-pill');
+  // Release 752: lampan ligger inuti klockan och följer alltid med den (hamnade ibland på fel kort när receptionen var dold vid ritningen).
+  var old = document.getElementById('home-online-pill');
   var list = currentUser ? onlineUsersList() : [];
   var head = document.getElementById('rcp-head'), bell = head ? head.querySelector('.rcp-bell') : null;
-  var host = (bell && head.offsetParent !== null) ? head : document.getElementById('home-screen-content');
-  if(!list.length || !host) { if(pill) pill.remove(); return; }
-  if(!pill || pill.parentNode !== host) { if(pill) pill.remove(); pill = document.createElement('button'); pill.type = 'button'; pill.id = 'home-online-pill'; pill.onclick = function(ev){ ev.stopPropagation(); openOnlineList(); }; host.appendChild(pill); }
-  pill.setAttribute('aria-label', list.length + ' online nu'); pill.title = list.length + ' online nu';
-  var base = 'position:absolute;z-index:5;display:flex;align-items:center;gap:4px;padding:2px 7px 2px 5px;border-radius:9px;border:none;background:rgba(10,6,2,.62);color:#F3DE9C;font:700 11px -apple-system,\'Segoe UI\',sans-serif;line-height:1.4;cursor:pointer;text-shadow:0 1px 4px rgba(0,0,0,.9);-webkit-tap-highlight-color:transparent;';
-  if(host === head) {
-    var right = Math.max(4, head.clientWidth - bell.offsetLeft + 6), top = bell.offsetTop + bell.offsetHeight / 2;
-    pill.style.cssText = base + 'right:' + right + 'px;top:' + Math.round(top) + 'px;transform:translateY(-50%)';
+  if(!list.length) { if(old) old.remove(); return; }
+  var dot = '<span style="width:7px;height:7px;border-radius:50%;background:#22C55E;box-shadow:0 0 0 2px rgba(34,197,94,.35),0 0 6px #22C55E"></span>' + list.length;
+  var base = 'position:absolute;z-index:6;display:flex;align-items:center;gap:4px;padding:2px 7px 2px 5px;border-radius:9px;border:none;background:rgba(10,6,2,.62);color:#F3DE9C;font:700 11px -apple-system,\'Segoe UI\',sans-serif;line-height:1.4;cursor:pointer;text-shadow:0 1px 4px rgba(0,0,0,.9);white-space:nowrap;';
+  if(bell) {
+    if(!old || old.parentNode !== bell) { if(old) old.remove(); old = document.createElement('span'); old.id = 'home-online-pill'; old.setAttribute('role', 'button'); old.onclick = function(ev){ ev.stopPropagation(); ev.preventDefault(); openOnlineList(); }; bell.appendChild(old); }
+    old.style.cssText = base + 'right:calc(100% + 18px);top:50%;transform:translateY(-50%)';
   } else {
+    var host = document.getElementById('home-screen-content'); if(!host) { if(old) old.remove(); return; }
+    if(!old || old.parentNode !== host) { if(old) old.remove(); old = document.createElement('button'); old.type = 'button'; old.id = 'home-online-pill'; old.onclick = function(ev){ ev.stopPropagation(); openOnlineList(); }; host.insertBefore(old, host.firstChild); }
     if(getComputedStyle(host).position === 'static') host.style.position = 'relative';
-    pill.style.cssText = base + 'left:10px;top:10px';
+    old.style.cssText = base + 'left:10px;top:10px';
   }
-  pill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#22C55E;box-shadow:0 0 0 2px rgba(34,197,94,.35),0 0 6px #22C55E"></span>' + list.length;
+  old.setAttribute('aria-label', list.length + ' online nu'); old.title = list.length + ' online nu'; old.innerHTML = dot;
 }
 function openOnlineList() {
   var list = onlineUsersList();
