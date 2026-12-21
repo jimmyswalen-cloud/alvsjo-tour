@@ -689,6 +689,7 @@ html.v-book body .modal-overlay .modal{color:#111827}
 .of-plate{position:absolute;transform:translate(-50%,-50%);z-index:3;pointer-events:auto;cursor:pointer;border:1px solid #8A6A2A;border-radius:3px;padding:5px 7px;white-space:nowrap;background:linear-gradient(180deg,#F3E3AE 0%,#DDBE6E 42%,#B8913E 58%,#E2C77C 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 2px 5px rgba(0,0,0,.5);font:700 10px/1.2 Georgia,'Times New Roman',serif;letter-spacing:.04em;text-transform:uppercase;color:#3B2A0B;max-width:88px;overflow:visible}
 .of-plate span{display:block;overflow:hidden;text-overflow:ellipsis}
 .sh-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sh-sold .sh-card{opacity:.72}.sh-sold .sh-img{filter:grayscale(.5)}
 .sh-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;cursor:pointer;padding-bottom:8px}
 .sh-img{position:relative;aspect-ratio:1/1;background:#EEE9DD center/cover no-repeat;display:flex;align-items:center;justify-content:center;color:#B8AE95;font-size:34px}
 .sh-b{position:absolute;left:6px;top:6px;color:#fff;font:800 10px/1 system-ui,sans-serif;letter-spacing:.04em;padding:4px 6px;border-radius:6px}
@@ -7200,7 +7201,8 @@ function syncBottomNav() {
   var mtBtn = document.getElementById('bsheet-meet-btn'); if(mtBtn) { mtBtn.classList.toggle('bs-hide', !clubMeetingsOn()); try { var mts = mtBtn.querySelector('.bs-lb'), mtb = mtBtn.querySelector('.bs-sb'); if(mts) mts.textContent = 'Mötesrummet'; if(mtb) mtb.textContent = canMeet() ? 'Möten, protokoll & beslut' : 'Årsmöten, protokoll & styrelsen'; } catch(e) {} } // release 735
   var ecoBtn = document.getElementById('bsheet-eco-btn'); if(ecoBtn) ecoBtn.classList.toggle('bs-hide', !clubEconomyOn()); // release 729
   try { syncOfficeBtn(); } catch(e) {} // release 738
-  var shBtn = document.getElementById('bsheet-shop-btn'); if(shBtn) { shBtn.classList.toggle('bs-hide', !clubShopOn()); try { var sbd = shBtn.querySelector('.of-badge'); if(sbd) sbd.remove(); var stc = clubShopOn() ? shopTodoCount() : 0; if(stc) shBtn.insertAdjacentHTML('beforeend', '<span class="of-badge" style="top:6px;right:8px">' + stc + '</span>'); } catch(e) {} } // release 745/749
+  try { if(currentUser && clubShopOn()) subscribeShopInbox(); } catch(e) {}
+  var shBtn = document.getElementById('bsheet-shop-btn'); if(shBtn) { shBtn.classList.toggle('bs-hide', !clubShopOn()); try { var sbd = shBtn.querySelector('.of-badge'); if(sbd) sbd.remove(); var stc = clubShopOn() ? shopTodoCount() + shopInboxUnread() : 0; if(stc) shBtn.insertAdjacentHTML('beforeend', '<span class="of-badge" style="top:6px;right:8px">' + stc + '</span>'); } catch(e) {} } // release 745/749
   try { var ecoSub = ecoBtn && ecoBtn.querySelector('.bs-sb'); if(ecoSub) ecoSub.textContent = ecoLv() >= 3 ? 'Avgifter, budget, konton & sparmål' : ecoLv() === 2 ? 'Avgifter, intäkter & utgifter' : 'Avgifter & betalningar'; } catch(e) {}
   // Release 529: kortrutnätet har två kolumner – Inställningar (bara admin) ligger alltid på egen rad
 }
@@ -9056,6 +9058,7 @@ function renderMailRoom() {
     '<div class="ml-acts" style="top:' + Math.round(Math.min(H - 52, Y(g.acts))) + 'px">' +
       '<button type="button" onclick="openFriends(\'search\')"><span class="pl"><i class="ti ti-search"></i> Hitta vänner</span></button>' +
       '<button type="button" onclick="openFriends(\'requests\')"><span class="pl"><i class="ti ti-mail-forward"></i> Förfrågningar</span>' + (inc ? '<span class="ml-badge">' + inc + '</span>' : '') + '</button>' +
+      (clubShopOn() ? '<button type="button" onclick="openShopInbox()"><span class="pl"><i class="ti ti-shopping-bag"></i> Shoppen</span>' + (shopInboxUnread() ? '<span class="ml-badge">' + shopInboxUnread() + '</span>' : '') + '</button>' : '') +
     '</div></div>';
   mailBindSwipe(el, pages, W);
 }
@@ -20400,7 +20403,8 @@ function clubShopOn(id) { var c = clubById(id || currentClubId()); if(!c) return
 function shopData(cid) { cid = cid || currentClubId(); if(!S.shop) S.shop = {}; var d = S.shop[cid] || (S.shop[cid] = { items: [] }); d.items = d.items || []; return d; }
 function shopPeek(cid) { return (S.shop && S.shop[cid || currentClubId()]) || { items: [] }; }
 function isMerch(u) { return isAdmin() || mtHasRole(u || (currentUser && currentUser.username), 'Försäljningsansvarig'); }
-function shopFind(id) { return shopData().items.find(function(x){ return x.id === id; }); }
+function shopFind(id) { var it = shopData().items.find(function(x){ return x.id === id; }); if(it) _shopRef = it.id; return it; }
+var _shopRef = null;
 function shopSellerName(it) { return it.kind === 'club' ? ((currentClub() && currentClub().name) || 'Klubbhuset') : ecoUserName(it.seller); }
 function shopCanManage(it) { var me = currentUser && currentUser.username; return it.kind === 'club' ? isMerch() : (it.seller === me || isAdmin()); }
 function shopActive(o) { return o.st !== 'cancelled'; }
@@ -20410,6 +20414,43 @@ function shopLeft(it) { return it.stock == null || it.stock === '' ? null : Math
 function shopPush(users, title, body) {
   users = (users || []).filter(function(u, i, a){ return u && a.indexOf(u) === i && u !== (currentUser && currentUser.username); }); if(!users.length) return;
   try { PUSH_OUTBOX_COL.add({ kind: 'broadcast', sub: 'shop', clubhouse: currentClubId(), toUsers: users, title: title, body: body, createdBy: currentUser ? currentUser.username : null, createdAt: Date.now() }).catch(function(){}); } catch(x) {}
+  // Release 750: varje butiksärende sparas också i mottagarens inkorg (Vänner → Shoppen) och går att klicka till varan/ordern
+  var ref = _shopRef;
+  users.forEach(function(u){ try { SHOP_INBOX_COL.add({ to: u, club: currentClubId(), item: ref || null, title: String(title).slice(0, 120), body: String(body || '').slice(0, 400), from: currentUser ? currentUser.username : null, at: Date.now(), read: false }).catch(function(){}); } catch(x) {} });
+}
+var SHOP_INBOX_COL = db.collection('shopInbox');
+var _shopInbox = { unsub: null, user: null, items: [] };
+function subscribeShopInbox() {
+  if(!currentUser) return; if(_shopInbox.unsub && _shopInbox.user === currentUser.username) return;
+  if(_shopInbox.unsub) { try { _shopInbox.unsub(); } catch(e) {} }
+  _shopInbox.user = currentUser.username;
+  try { _shopInbox.unsub = SHOP_INBOX_COL.where('to', '==', currentUser.username).limit(300).onSnapshot(function(snap){
+    var a = []; snap.forEach(function(d){ var x = d.data(); x.id = d.id; a.push(x); }); a.sort(function(x, y){ return (y.at || 0) - (x.at || 0); }); _shopInbox.items = a;
+    try { syncBottomNav(); } catch(e) {} try { if(document.getElementById('mail-room')) renderMailRoom(); } catch(e) {} try { if(document.getElementById('shi-root')) renderShopInbox(); } catch(e) {}
+  }, function(){}); } catch(e) {}
+}
+function shopInboxUnread() { var c = currentClubId(); return _shopInbox.items.filter(function(x){ return !x.read && (!x.club || x.club === c); }).length; }
+function openShopInbox() { subscribeShopInbox(); showModal('<div id="shi-root"></div>', true, true); renderShopInbox(); }
+function renderShopInbox() {
+  var root = document.getElementById('shi-root'); if(!root) return; var c = currentClubId(), list = _shopInbox.items.filter(function(x){ return !x.club || x.club === c; });
+  root.innerHTML = '<h3 style="margin-bottom:2px"><i class="ti ti-shopping-bag" style="color:var(--green-dark)"></i> Inkorg – Shoppen</h3><p style="font-size:12px;color:var(--text-3);margin:0 0 10px">Köp, beställningar och meddelanden om dina varor och ordrar. Tryck för att öppna.</p>' +
+    (list.length ? list.slice(0, 100).map(function(x){ return '<div style="display:flex;gap:10px;padding:9px 4px;border-top:1px solid var(--border);cursor:pointer;' + (x.read ? 'opacity:.7' : '') + '" onclick="shopInboxOpen(\'' + x.id + '\')">' +
+      '<span style="width:9px;height:9px;border-radius:50%;margin-top:6px;flex-shrink:0;background:' + (x.read ? 'transparent' : '#DC2626') + '"></span><div style="flex:1;min-width:0"><div style="font-size:13px;' + (x.read ? '' : 'font-weight:800') + '">' + esc(x.title) + '</div>' +
+      '<div style="font-size:12px;color:var(--text-2)">' + esc(x.body) + '</div><div style="font-size:11px;color:var(--text-3)">' + new Date(x.at || 0).toLocaleString('sv-SE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + (x.from ? ' · ' + esc(ecoUserName(x.from)) : '') + '</div></div><i class="ti ti-chevron-right" style="color:var(--text-3);margin-top:4px"></i></div>'; }).join('')
+      : '<p style="font-size:13px;color:var(--text-3)">Inga ärenden än.</p>') +
+    '<div class="row" style="justify-content:space-between;margin-top:12px">' + (list.some(function(x){ return !x.read; }) ? '<button class="btn btn-sm" onclick="shopInboxAllRead()"><i class="ti ti-checks"></i> Markera alla som lästa</button>' : '<span></span>') + '<button class="btn" onclick="closeModal()">Stäng</button></div>';
+}
+function shopInboxAllRead() { _shopInbox.items.forEach(function(x){ if(!x.read) { x.read = true; try { SHOP_INBOX_COL.doc(x.id).update({ read: true }).catch(function(){}); } catch(e) {} } }); renderShopInbox(); try { syncBottomNav(); } catch(e) {} }
+function shopInboxOpen(id) {
+  var x = _shopInbox.items.find(function(y){ return y.id === id; }); if(!x) return;
+  if(!x.read) { x.read = true; try { SHOP_INBOX_COL.doc(id).update({ read: true, readAt: Date.now() }).catch(function(){}); } catch(e) {} }
+  try { closeMailRoom(); } catch(e) {} try { closeModal(); } catch(e) {}
+  var it = x.item ? shopPeek().items.find(function(y){ return y.id === x.item; }) : null;
+  if(it && it.status !== 'removed') {
+    var me = currentUser.username, mine = (it.orders || []).some(function(o){ return o.u === me && o.st !== 'cancelled'; });
+    if(it.kind === 'club' && isMerch() && !mine) { _shop.tab = 'orders'; _shop.id = null; } else { _shop.tab = it.kind; _shop.id = it.id; }
+  } else { _shop.tab = 'mine'; _shop.id = null; }
+  openShop();
 }
 function shopMerchUsers() { var a = mtHolders('Försäljningsansvarig'); return a.length ? a : ecoClubAdmins(); }
 function shopSwishNr(it) { if(it.kind === 'club') { var d = ecoPeek() || {}; return d.swish || ''; } var u = findUser(it.seller); return (u && u.swish) || ''; }
@@ -20418,7 +20459,7 @@ function shopPrice(n) { return ecoKr(n); }
 
 // ── Vy ──────────────────────────────────────────────────────────────────────
 function openShop(tab) {
-  if(!currentUser) return;
+  if(!currentUser) return; try { subscribeShopInbox(); } catch(e) {}
   if(!clubShopOn()) { alert('Shoppen är avstängd. Admin kan slå på den under Inställningar → Klubbhus → Funktioner.'); return; }
   if(typeof tab === 'string') { _shop.tab = tab; _shop.id = null; }
   renderShop();
@@ -20450,12 +20491,16 @@ function shopCard(it) {
     '<div class="sh-s">' + esc(it.kind === 'used' ? ecoUserName(it.seller) : (g && g.deadline && g.status === 'open' ? 'Senast ' + dateShortSv(g.deadline, false) : (left != null ? left + ' kvar' : ''))) + '</div></div>';
 }
 function shopListHTML(kind) {
-  var d = shopPeek(), me = currentUser.username, list = d.items.filter(function(it){ return it.kind === kind && it.status !== 'removed' && (it.status !== 'sold' || it.seller === me || isMerch()); })
-    .sort(function(a, b){ return (a.status === 'sold' ? 1 : 0) - (b.status === 'sold' ? 1 : 0) || (b.at || 0) - (a.at || 0); });
+  var d = shopPeek(), all = d.items.filter(function(it){ return it.kind === kind && it.status !== 'removed'; }).sort(function(a, b){ return (b.at || 0) - (a.at || 0); });
+  var list = all.filter(function(it){ return it.status !== 'sold'; }), sold = all.filter(function(it){ return it.status === 'sold'; }).sort(function(a, b){ return (b.soldAt || b.at || 0) - (a.soldAt || a.at || 0); });
   var h = '';
   if(kind === 'club') h += isMerch() ? '<button class="btn btn-sm btn-primary" style="margin-bottom:10px" onclick="shopEdit(null,\'club\')"><i class="ti ti-plus"></i> Ny vara i klubbshoppen</button>' : '<div style="font-size:12px;color:var(--text-2);margin-bottom:10px">Kepsar, tröjor, bollar och annat med klubbens märke. Betala med Swish till klubbhuset.</div>';
   else h += '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><span style="font-size:12px;color:var(--text-2)">Sälj och köp begagnat inom klubbhuset. Betalning med Swish direkt till säljaren.</span><button class="btn btn-sm btn-primary" style="flex-shrink:0" onclick="shopEdit(null,\'used\')"><i class="ti ti-plus"></i> Sälj något</button></div>';
-  return h + (list.length ? '<div class="sh-grid">' + list.map(shopCard).join('') + '</div>' : '<p style="font-size:13px;color:var(--text-3)">' + (kind === 'club' ? 'Inga varor än.' + (isMerch() ? ' Lägg upp den första.' : '') : 'Inget till salu just nu. Har du en gammal driver eller en bag som står och samlar damm?') + '</p>');
+  h += list.length ? '<div class="sh-grid">' + list.map(shopCard).join('') + '</div>' : '<p style="font-size:13px;color:var(--text-3)">' + (kind === 'club' ? 'Inga varor just nu.' + (isMerch() ? ' Lägg upp den första.' : '') : 'Inget till salu just nu. Har du en gammal driver eller en bag som står och samlar damm?') + '</p>';
+  if(sold.length) { var open = _shop.soldOpen === kind;
+    h += '<button type="button" class="btn btn-sm" style="width:100%;margin:14px 0 8px;justify-content:space-between;display:flex" onclick="_shop.soldOpen=_shop.soldOpen===\'' + kind + '\'?null:\'' + kind + '\';renderShop()"><span><i class="ti ti-archive"></i> ' + (kind === 'club' ? 'Sålda & avslutade varor' : 'Sålda') + ' (' + sold.length + ')</span><i class="ti ti-chevron-' + (open ? 'up' : 'down') + '"></i></button>' +
+      (open ? '<div class="sh-grid sh-sold">' + sold.map(shopCard).join('') + '</div>' : ''); }
+  return h;
 }
 function shopDetailHTML() {
   var it = shopFind(_shop.id); if(!it || it.status === 'removed') { _shop.id = null; return shopListHTML(_shop.tab); }
@@ -20509,7 +20554,7 @@ function shopManageHTML(it) {
   if(unpaid.length && it.kind === 'club') h += '<button class="btn btn-sm" onclick="shopRemind(\'' + it.id + '\')"><i class="ti ti-bell-ringing"></i> Påminn ' + unpaid.length + ' obetalda</button>';
   if(os.length && it.kind === 'club') h += '<button class="btn btn-sm" onclick="shopCsv(\'' + it.id + '\')"><i class="ti ti-download"></i> Lista</button>';
   h += '<button class="btn btn-sm" onclick="shopEdit(\'' + it.id + '\')"><i class="ti ti-pencil"></i> Ändra</button>';
-  if(it.kind === 'used' && it.status !== 'sold') h += '<button class="btn btn-sm" onclick="shopMarkSold(\'' + it.id + '\')"><i class="ti ti-circle-check"></i> Markera såld</button>';
+  h += '<button class="btn btn-sm" onclick="shopMarkSold(\'' + it.id + '\')"><i class="ti ti-' + (it.status === 'sold' ? 'arrow-back-up' : 'archive') + '"></i> ' + (it.status === 'sold' ? 'Sälj igen' : it.kind === 'club' ? 'Flytta till sålda' : 'Markera såld') + '</button>';
   h += '<button class="btn btn-sm" style="color:#dc2626" onclick="shopRemove(\'' + it.id + '\')"><i class="ti ti-trash"></i> Ta bort</button></div>';
   if(it.kind === 'club' && ecoLv() >= 1) h += '<div style="font-size:11px;color:var(--text-3);margin-top:6px">Betalda beställningar bokförs automatiskt som intäkt (Merchandise) i ekonomin. Inköpet läggs in som en vanlig utgift.</div>';
   return h;
@@ -20517,7 +20562,8 @@ function shopManageHTML(it) {
 function shopMineHTML() {
   var me = currentUser.username, d = shopPeek(), bought = [], selling = d.items.filter(function(it){ return it.kind === 'used' && it.seller === me && it.status !== 'removed'; });
   d.items.forEach(function(it){ shopMine(it).forEach(function(o){ bought.push({ it: it, o: o }); }); });
-  var h = '<div style="font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--text-2);margin:0 0 4px">MINA KÖP & BESTÄLLNINGAR</div>';
+  var un = shopInboxUnread(), h = '<button class="btn btn-sm' + (un ? ' btn-primary' : '') + '" style="margin-bottom:12px;position:relative" onclick="openShopInbox()"><i class="ti ti-inbox"></i> Inkorg' + (un ? ' (' + un + ' nya)' : '') + '</button>' +
+    '<div style="font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--text-2);margin:0 0 4px">MINA KÖP & BESTÄLLNINGAR</div>';
   h += bought.length ? bought.map(function(x){ return '<div class="row" style="justify-content:space-between;gap:8px;padding:8px 2px;border-top:1px solid var(--border);cursor:pointer" onclick="_shop.id=\'' + x.it.id + '\';renderShop()"><span style="font-size:13px;min-width:0">' + esc(x.it.title) + (x.o.variant ? ' · ' + esc(x.o.variant) : '') + '<br>' + (x.it.kind === 'club' ? shopStateBadge(shopState(x.it, x.o)) : '<span style="font-size:11px;color:var(--text-3)">' + { reserved: 'Att betala', reported: 'Väntar på bekräftelse', paid: 'Betald', done: 'Klar' }[x.o.st] + '</span>') + '</span><b style="white-space:nowrap">' + shopPrice((Number(x.it.price) || 0) * (Number(x.o.qty) || 1)) + '</b></div>'; }).join('') : '<p style="font-size:13px;color:var(--text-3);margin:0">Inga köp än.</p>';
   h += '<div style="font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--text-2);margin:16px 0 4px">MINA ANNONSER I BEGAGNATHÖRNAN</div>';
   h += selling.length ? '<div class="sh-grid">' + selling.map(shopCard).join('') + '</div>' : '<p style="font-size:13px;color:var(--text-3);margin:0">Du säljer inget just nu.</p>';
@@ -20566,7 +20612,14 @@ function shopSetSt(id, oid, st) {
   save(); renderShop();
   if(st === 'paid') shopPush([o.u], '✅ Betalning mottagen: ' + it.title, 'Tack! ' + (it.kind === 'club' ? 'Du får besked när den kan hämtas.' : ''));
 }
-function shopMarkSold(id) { var it = shopFind(id); if(!it || !shopCanManage(it) || !confirm('Markera ' + it.title + ' som såld?')) return; it.status = 'sold'; it.soldAt = Date.now(); (it.orders || []).forEach(function(o){ if(o.st === 'paid') o.st = 'done'; }); save(); renderShop(); }
+function shopMarkSold(id) {
+  var it = shopFind(id); if(!it || !shopCanManage(it)) return;
+  if(it.status === 'sold') { if(!confirm('Flytta tillbaka ' + it.title + ' till försäljning?')) return; it.status = 'active'; delete it.soldAt; save(); renderShop(); return; }
+  if(!confirm(it.kind === 'club' ? 'Flytta ' + it.title + ' till Sålda & avslutade?\n\nDen går inte längre att köpa. Ordrar som redan finns ligger kvar under Ordrar.' : 'Markera ' + it.title + ' som såld? Den flyttas till Sålda.')) return;
+  it.status = 'sold'; it.soldAt = Date.now(); if(it.kind === 'used') (it.orders || []).forEach(function(o){ if(o.st === 'paid' || o.st === 'reported') o.st = 'done'; });
+  save(); _shop.id = null; renderShop();
+  var buyer = it.kind === 'used' && (it.orders || []).find(function(o){ return o.st === 'done'; }); if(buyer) shopPush([buyer.u], '✅ Köpet är klart: ' + it.title, ecoUserName(it.seller) + ' har markerat den som såld. Tack för affären!');
+}
 function shopRemove(id) {
   var it = shopFind(id); if(!it || !shopCanManage(it)) return; var paid = (it.orders || []).some(function(o){ return o.st === 'paid' || o.st === 'done'; });
   if(!confirm('Ta bort "' + it.title + '"?' + (paid ? '\n\nBetalda beställningar finns kvar i ekonomin.' : ''))) return;
@@ -20727,7 +20780,7 @@ function shopBulk(kind) {
   var r = shopAskMsg(kind); if(!r) return;
   if(!confirm('Markera ' + list.length + ' ordrar som ' + (kind === 'ordered' ? 'beställda' : 'klara att hämta') + ' och skicka meddelandet till köparna?\n\n”' + r.text + '”')) return;
   var users = []; list.forEach(function(x){ shopFul(x.it.id, x.o.id, kind, '-', r.eta); shopNote(x.o, r.text); x.o.msgs.splice(-2, 1); if(users.indexOf(x.o.u) < 0) users.push(x.o.u); });
-  save(); renderShop(); shopPush(users, kind === 'ready' ? '📦 Din vara kan hämtas' : '🚚 Din beställning är gjord', r.text);
+  save(); renderShop(); _shopRef = null; shopPush(users, kind === 'ready' ? '📦 Din vara kan hämtas' : '🚚 Din beställning är gjord', r.text);
 }
 function shopMsg(itId, oid) {
   var x = shopOrd(itId, oid); if(!x) return; var t = prompt('Meddelande till ' + ecoUserName(x.o.u) + ' om ' + x.it.title + ':', ''); if(!t || !t.trim()) return;
@@ -37211,6 +37264,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '21 december 2026 (750)',
+    items: [
+      { type: 'new', text: 'Shoppen: allt som händer med dina varor och ordrar hamnar nu också i en inkorg – inte bara som notis. Inkorgen finns i Postrummet (Vänner → Shoppen) och under Shoppen → Mina köp. Olästa ärenden visas med en röd siffra. Tryck på ett ärende så öppnas varan eller ordern direkt, där säljaren t.ex. kan markera den som såld.' },
+      { type: 'new', text: 'Sålda varor flyttas till en egen del längst ner i både Klubbshoppen (Sålda & avslutade) och Begagnat (Sålda). Säljaren eller försäljningsansvarig kan flytta tillbaka en vara med Sälj igen. Köparen får besked när en begagnad vara markeras som såld.' }
+    ]
+  },
   {
     date: '21 december 2026 (749)',
     items: [
