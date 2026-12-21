@@ -19070,7 +19070,7 @@ function calDownloadIcs() {
 // ===== Release 722: MINA RONDER =====
 // Samlad vy (Mer → Mina ronder) över alla tourer i klubbhuset + sällskapsronder:
 // Att svara på (inbjudningar/kallelser) · Kommande (anmälningar och bollar) · Pågående · Spelade.
-var _mrMore = false;
+var _mrMore = 0, _mrUpAll = false;
 function mrDateParts(d) { var x = new Date(d + 'T12:00:00'), M = ['jan','feb','mar','apr','maj','jun','jul','aug','sep','okt','nov','dec']; return isNaN(x) ? { d: '–', m: '' } : { d: x.getDate(), m: M[x.getMonth()] }; }
 function mrRow(date, title, sub, meta, onclick, right, accent) {
   var dp = mrDateParts(date);
@@ -19153,8 +19153,7 @@ function openMyRounds() {
     h += mrSec('ti-player-play', 'PÅGÅENDE', c.live.length);
     h += c.live.map(function(cr){ return mrRow(cr.date || hcpTodayISO(), esc(cr.courseName || 'Sällskapsrond'), esc(casualTitleFor(cr, false)) + (cr.sim ? ' · simulator' : ''), mrCasualScore(cr) || 'Ingen score än', 'closeModal();openCasualRound(\'' + cr.id + '\')', '', '#1D9E75'); }).join('');
   }
-  h += mrSec('ti-calendar-time', 'KOMMANDE', c.up.length);
-  h += c.up.length ? c.up.map(function(x){
+  function upRow(x){
     var g = x.g, place = g ? sfPlace(x.t, x.e, g) : (x.sim ? (x.r.venue || '') : (x.e.course || ''));
     var meta = g ? '<i class="ti ti-users"></i> ' + (g.playerPis || []).map(function(p){ return esc(sfFirst(x.t, p)); }).join(', ') : '<span style="color:#2F80C1;font-weight:700">Ingen boll än</span>';
     var isToday = x.date === hcpTodayISO();
@@ -19164,14 +19163,20 @@ function openMyRounds() {
     return mrRow(x.date, esc(x.e.name) + (isToday ? ' <span style="font-size:10px;font-weight:800;color:#fff;background:#1D9E75;border-radius:6px;padding:1px 6px;vertical-align:2px">IDAG</span>' : ''),
       esc(x.tn) + (place ? ' · ' + esc(place) : ''), (g && sfTimeLbl(g) ? '<i class="ti ti-clock"></i> ' + esc(sfTimeLbl(g)) + ' · ' : (g ? 'Tid ej satt · ' : '')) + meta,
       'closeModal();goToEventOnTourPage(\'' + x.t.id + '\',\'' + x.e.id + '\')', btns, isToday ? '#1D9E75' : null);
-  }).join('') : '<p style="font-size:13px;color:var(--text-3);margin:0 0 6px">Inga kommande ronder. Anmäl dig under Tourer – eller starta en sällskapsrond.</p>';
-  var pl = _mrMore ? c.played : c.played.slice(0, 15);
+  }
+  var upToday = c.up.filter(function(x){ return x.date === hcpTodayISO(); });
+  if(upToday.length) h += mrSec('ti-flag', 'IDAG', upToday.length) + upToday.map(upRow).join('');
+  var pl = c.played.slice(0, _mrMore || 10); // release 739: senaste först, 10 åt gången
   h += mrSec('ti-history', 'SPELADE', c.played.length);
   h += pl.length ? pl.map(function(x){
     if(x.kind === 'casual') return mrRow(x.date, esc(x.cr.courseName || 'Sällskapsrond'), esc(casualTitleFor(x.cr, false)) + (x.cr.sim ? ' · simulator' : ''), mrCasualScore(x.cr), 'closeModal();openCasualRound(\'' + x.cr.id + '\')');
     return mrRow(x.date, esc(x.e.name), esc(x.tn) + (x.e.course ? ' · ' + esc(x.e.course) : ''), mrTourScore(x), 'closeModal();goToEventOnTourPage(\'' + x.t.id + '\',\'' + x.e.id + '\')');
   }).join('') : '<p style="font-size:13px;color:var(--text-3)">Inga spelade ronder än.</p>';
-  if(c.played.length > 15) h += '<div class="row" style="justify-content:center;margin:4px 0 6px"><button class="btn btn-sm" onclick="_mrMore=!_mrMore;openMyRounds()">' + (_mrMore ? 'Visa färre' : 'Visa alla ' + c.played.length) + '</button></div>';
+  if(c.played.length > pl.length) h += '<div class="row" style="justify-content:center;margin:4px 0 6px"><button class="btn btn-sm" onclick="_mrMore=(_mrMore||10)+10;openMyRounds()"><i class="ti ti-chevron-down"></i> Visa fler (' + (c.played.length - pl.length) + ' till)</button></div>';
+  var upRest = c.up.filter(function(x){ return x.date !== hcpTodayISO(); });
+  h += mrSec('ti-calendar-time', 'KOMMANDE', upRest.length);
+  h += upRest.length ? upRest.slice(0, _mrUpAll ? upRest.length : 3).map(upRow).join('') : '<p style="font-size:13px;color:var(--text-3);margin:0 0 6px">Inga kommande ronder. Anmäl dig under Tourer – eller starta en sällskapsrond.</p>';
+  if(upRest.length > 3) h += '<div class="row" style="justify-content:center;margin:4px 0 6px"><button class="btn btn-sm" onclick="_mrUpAll=!_mrUpAll;openMyRounds()"><i class="ti ti-chevron-' + (_mrUpAll ? 'up' : 'down') + '"></i> ' + (_mrUpAll ? 'Visa färre kommande' : 'Visa alla ' + upRest.length + ' kommande') + '</button></div>';
   h += '<div class="row" style="justify-content:space-between;margin-top:10px"><button class="btn btn-sm" onclick="closeModal();startCasualRoundWizard()"><i class="ti ti-plus"></i> Ny sällskapsrond</button><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>';
   showModal(h, true, true);
 }
@@ -36679,6 +36684,7 @@ var RELEASE_NOTES = [
   {
     date: '21 december 2026 (739)',
     items: [
+      { type: 'improve', text: 'Mina ronder: spelade ronder visas först, de 10 senaste med knappen Visa fler, och därefter de tre närmaste kommande ronderna med knappen Visa alla.' },
       { type: 'improve', text: 'Ekonomi: en tours prispott räknas inte i saldot förrän touren är avslutad. Under tiden syns den som Pågående tour med det som samlats in hittills. När touren avslutas bokförs avgifterna automatiskt, det loggas och kassören får en notis om att vinsterna kan betalas ut.' }
     ]
   },
