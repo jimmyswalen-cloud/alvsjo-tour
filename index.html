@@ -19569,8 +19569,10 @@ function renderPaperRoom(id, g, title, inner, closeJs) {
     el = document.createElement('div'); el.id = id; el.className = 'paper-room'; document.body.appendChild(el); roomSyncNav(); }
   var st = fresh ? 0 : el.scrollTop;
   var vw = el.clientWidth || window.innerWidth, vh = el.clientHeight || window.innerHeight;
-  var W = Math.min(vw, Math.round(vh * g.ar)), H = vh;
-  var sc = Math.max(W / g.ar, H), IW = sc * g.ar, IH = sc, ox = (W - IW) / 2;
+  // Release 772: rum utan papper (Kansliet) skalas efter hela skärmen – bottenmenyn täcker bara golvet längst ner
+  var fh = inner === null ? Math.max(vh, window.innerHeight) : vh;
+  var W = Math.min(vw, Math.round(fh * g.ar)), H = vh;
+  var sc = Math.max(W / g.ar, fh), IW = sc * g.ar, IH = sc, ox = (W - IW) / 2;
   var X = function(f){ return Math.round(ox + IW * f); }, Y = function(f){ return Math.round(IH * f); };
   var pl = Math.max(8, X(g.paper.l)), pr = Math.min(W - 8, X(g.paper.r)), pt = Y(g.paper.t);
   var c = currentClub(), sx = Math.min(Math.max(X(g.sign.x), 90), W - 90);
@@ -20515,7 +20517,7 @@ function openOffice() {
     // Release 760: ingen meny under dörrarna – hela dörren är knappen, med handskriven text (funktion + förklaring)
     renderPaperRoom('office-room', OFFICE_IMG, 'Kansliet', null, 'closeOffice()');
     var el = document.getElementById('office-room'), bg = el && el.querySelector('.ec-bg'); if(!bg) return;
-    var W = bg.offsetWidth, H = bg.offsetHeight, g = OFFICE_IMG, sc = Math.max(W / g.ar, H), IW = sc * g.ar, ox = (W - IW) / 2;
+    var W = bg.offsetWidth, g = OFFICE_IMG, sc = Math.max(W / g.ar, bg.offsetHeight, window.innerHeight), IW = sc * g.ar, ox = (W - IW) / 2;
     g.doors.forEach(function(p){
       // Bildens egna små mässingsplattor täcks med trä från samma dörr, strax nedanför plattan
       var dw = IW * 0.172, dl = ox + IW * p.x - dw / 2, ph = sc * 0.036, py = sc * p.y - ph / 2, c = document.createElement('div');
@@ -37719,6 +37721,12 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '23 december 2026 (772)',
+    items: [
+      { type: 'improve', text: 'Kansliet: bottenmenyn syns igen, så att du kan gå vidare till Hem, Tour, Ny rond, Stats och Mer direkt därifrån.' }
+    ]
+  },
+  {
     date: '23 december 2026 (771)',
     items: [
       { type: 'new', text: 'Sällskapsrond i simulator: Sim-HCP visas för alla spelare när du väljer spelare, och SHCP räknas från Sim-HCP. Den som har färre än tre simronder får vanligt HCP. Vill ni hellre spela på vanligt HCP byter du under Räkna från i steget SHCP.' }
@@ -46327,8 +46335,8 @@ function closeTrophyRoom() { var el = document.getElementById('trophy-room'); if
 function roomSyncNav() {
   var open = !!(document.getElementById('trophy-room') || document.getElementById('stats-room') || document.getElementById('players-room') || document.getElementById('book-room') || document.getElementById('mail-room') || document.getElementById('bar-room') || document.getElementById('eco-room') || document.getElementById('meet-room') || document.getElementById('office-room') || document.getElementById('shop-room') || document.getElementById('board-room') || document.getElementById('rc-room'));
   document.body.classList.toggle('room-open', open);
-  // Release 757: Kansliet, Mötesrummet, Ekonomin och Shoppen visas utan bottenmenyn (stäng med krysset)
-  var full = !!(document.getElementById('office-room') || document.getElementById('eco-room') || document.getElementById('meet-room') || document.getElementById('shop-room'));
+  // Release 757: Mötesrummet, Ekonomin och Shoppen visas utan bottenmenyn (stäng med krysset). Release 772: Kansliet har menyn igen.
+  var full = !!(document.getElementById('eco-room') || document.getElementById('meet-room') || document.getElementById('shop-room'));
   document.body.classList.toggle('room-full', open && full);
   var b = document.getElementById('bnav');
   var h = (open && !full && document.body.classList.contains('has-bnav') && b && b.offsetHeight) ? b.offsetHeight : 0;
