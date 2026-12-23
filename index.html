@@ -9034,7 +9034,7 @@ function bookGuideHTML() {
   var played = {};
   try { (S.tours || []).forEach(function(t){ (t.events || []).forEach(function(e){ if(e.closed && e.course) { var k = courseKey(e.course); played[k] = (played[k] || 0) + 1; } }); }); } catch(e) {}
   var h = '<div style="position:relative;margin-bottom:6px"><i class="ti ti-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#8A8272;font-size:15px;pointer-events:none"></i>' +
-    '<input id="bk-guide-q" type="text" placeholder="Sök bana..." oninput="bookGuideFilter()" style="padding-left:32px;width:100%;box-sizing:border-box"></div><div id="bk-guide-list">';
+    '<input id="bk-guide-q" type="text" placeholder="Sök bana, klubb eller ort…" oninput="bookGuideFilter()" style="padding-left:32px;width:100%;box-sizing:border-box"></div><div id="bk-guide-list">';
   var last = '';
   list.forEach(function(c){
     var L = (c.name || '?').charAt(0).toUpperCase();
@@ -9043,19 +9043,33 @@ function bookGuideHTML() {
     var n = played[courseKey(c.name)] || 0;
     var sub = [c.district || c.land || '', c.par ? 'Par ' + c.par : '', c.holes ? c.holes + ' hål' : '', n ? n + ' tävling' + (n === 1 ? '' : 'ar') : ''].filter(Boolean).join(' · ');
     var retired = false; try { retired = courseRetired(c); } catch(e) {}
-    h += '<div class="bk-guide-it" data-n="' + esc((c.name || '').toLowerCase()) + '" onclick="openCourseProfile(\'' + esc(c.id) + '\')">' +
+    h += '<div class="bk-guide-it" data-n="' + esc((c.name || '').toLowerCase()) + '" data-s="' + esc(bookSearchText(c)) + '" onclick="openCourseProfile(\'' + esc(c.id) + '\')">' +
       '<div class="bk-guide-img"' + (img ? ' data-lzbg="' + esc(img) + '"' : '') + (img && thumbGet(img) ? ' style="background-image:url(&quot;' + thumbGet(img) + '&quot;)"' : '') + '></div>' +
-      '<div style="min-width:0"><div class="bk-guide-n">' + courseFlagHTML(c, 11) + esc(c.name) + (retired ? ' <span class="badge badge-gray" style="font-size:10px">Ej spelbar</span>' : '') + '</div><div class="bk-guide-s">' + esc(sub) + '</div></div>' +
+      '<div style="min-width:0"><div class="bk-guide-n">' + courseFlagHTML(c, 11) + esc(c.name) + (retired ? ' <span class="badge badge-gray" style="font-size:10px">Ej spelbar</span>' : '') + '</div><div class="bk-guide-s">' + esc(sub) + '</div>' +
+        (c.klubb || c.kommun ? '<div class="bk-guide-s bk-guide-k" style="display:none"><i class="ti ti-building-community" style="font-size:12px"></i> ' + esc([c.klubb, c.kommun].filter(Boolean).join(' · ')) + '</div>' : '') + '</div>' +
       '<i class="ti ti-chevron-right" style="margin-left:auto;color:#B8AE98"></i></div>';
   });
   return h + '</div>';
 }
+// Release 766: sök på bana, klubb, ort, distrikt och land. Webbadressens namn räknas med (golfstar.se → "golfstar"),
+// eftersom kedjans namn ofta bara står där. Flera ord: alla måste finnas, i valfri ordning.
+function bookSearchText(c) {
+  var web = String((c && c.website) || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].replace(/\.[a-z]{2,}$/, '');
+  return [c.name, c.klubb, c.kommun, c.district, c.land, web].filter(Boolean).join(' ').toLowerCase();
+}
 function bookGuideFilter() {
-  var q = ((document.getElementById('bk-guide-q') || {}).value || '').trim().toLowerCase();
+  var ws = ((document.getElementById('bk-guide-q') || {}).value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   var box = document.getElementById('bk-guide-list'); if(!box) return;
-  var vis = {};
-  box.querySelectorAll('.bk-guide-it').forEach(function(it){ var on = !q || it.getAttribute('data-n').indexOf(q) >= 0; it.style.display = on ? '' : 'none'; if(on) vis[(it.getAttribute('data-n') || '?').charAt(0).toUpperCase()] = 1; });
+  var vis = {}, n = 0, has = function(t){ return ws.every(function(w){ return t.indexOf(w) >= 0; }); };
+  box.querySelectorAll('.bk-guide-it').forEach(function(it){
+    var nm = it.getAttribute('data-n') || '', on = has(it.getAttribute('data-s') || nm), k = it.querySelector('.bk-guide-k');
+    it.style.display = on ? '' : 'none'; if(on) { n++; vis[(nm || '?').charAt(0).toUpperCase()] = 1; }
+    if(k) k.style.display = on && ws.length && !has(nm) ? '' : 'none'; // visa klubb och ort när det är den som gav träffen
+  });
   box.querySelectorAll('.bk-letter').forEach(function(l){ l.style.display = vis[l.getAttribute('data-l')] ? '' : 'none'; });
+  var no = document.getElementById('bk-guide-none');
+  if(!n && !no) { no = document.createElement('p'); no.id = 'bk-guide-none'; no.className = 'empty'; no.textContent = 'Ingen bana eller klubb matchar sökningen.'; box.appendChild(no); }
+  if(no) no.style.display = n ? 'none' : '';
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -10978,7 +10992,7 @@ function renderCourseStatsView() {
   var filterHtml = (_statsBoardMode && !_statsCoursesOnly ? statsBoardChipHTML() : statsViewTabsHTML() + courseStatsModeChooserHTML()) + '<div id="csf-bar" data-mode="'+_courseStatsMode+'" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center">';
   filterHtml += '<div style="position:relative;flex:1;min-width:160px">'+
     '<i class="ti ti-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-3);font-size:15px;pointer-events:none"></i>'+
-    '<input id="csf-name" type="text" placeholder="Sök bana..." value="'+esc(filterName)+'" oninput="applyCourseStatsFilter()" style="padding-left:32px;width:100%;box-sizing:border-box">'+
+    '<input id="csf-name" type="text" placeholder="Sök bana, klubb eller ort…" value="'+esc(filterName)+'" oninput="applyCourseStatsFilter()" style="padding-left:32px;width:100%;box-sizing:border-box">'+
   '</div>';
   filterHtml += '<select id="csf-district" onchange="applyCourseStatsFilter()" style="min-width:150px">'+
     '<option value="">Alla distrikt</option>'+
@@ -11005,7 +11019,7 @@ function renderCourseStatsView() {
 
   // Apply filters
   var filtered = courses.filter(function(c){
-    var matchName = !filterName || c.name.toLowerCase().indexOf(filterName.toLowerCase()) !== -1;
+    var matchName = !filterName || (function(){ var d = courseDbMatch(c.name), t = c.name.toLowerCase() + ' ' + (d ? bookSearchText(d) : ''); return filterName.trim().toLowerCase().split(/\s+/).every(function(w){ return t.indexOf(w) >= 0; }); })(); // release 766
     var matchDistrict = true;
     if(filterDistrict) {
       var dbEntry = (courseDb||[]).find(function(x){ return x.name.toLowerCase()===c.name.toLowerCase(); });
@@ -37597,6 +37611,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (766)',
+    items: [
+      { type: 'improve', text: 'Banboken: sökfältet hittar nu även klubb, ort och distrikt, inte bara banans namn. Är det klubben eller orten som gav träffen visas den under banan. Samma sökning finns i Banstatistik.' }
+    ]
+  },
   {
     date: '23 december 2026 (765)',
     items: [
