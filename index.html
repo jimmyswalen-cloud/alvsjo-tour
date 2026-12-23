@@ -1206,7 +1206,13 @@ html.v-rcp body .wrap>div:last-child, html.v-rcp body .wrap>div:last-child *{col
 #rcp-head .rcp-frame{position:absolute;z-index:2;background-size:100% 100%;background-repeat:no-repeat;filter:drop-shadow(0 10px 14px rgba(0,0,0,.55));pointer-events:none}
 #rcp-head .rcp-board.framed{z-index:3}
 #rcp-head .rcp-board.framed .rcp-note{background:transparent;box-shadow:none;transform:none;padding:4px 8px;border-radius:0;display:flex;flex-direction:column;justify-content:center;height:100%}
-#rcp-head .rcp-board.framed .rcp-note .t{-webkit-line-clamp:1}
+#rcp-head .rcp-note .l.w2{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#rcp-head .rcp-note .sd{flex:1;min-width:0;margin-top:5px;font-size:11px;line-height:1.15;font-weight:600;color:#5B5039;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#rcp-head .rcp-note .bs:has(.sd){flex-wrap:nowrap}#rcp-head .rcp-note .bs:has(.sd) .b{flex:none}
+#rcp-head .rcp-board.framed .rcp-note .t{line-height:1.12;margin-top:2px}#rcp-head .rcp-board.framed .rcp-note .l{margin-top:2px;line-height:1.2;flex:none}
+#rcp-head .rcp-board.framed .rcp-note>*{flex:none}
+#rcp-head .rcp-note.tight .t{font-size:14px;margin-top:1px}#rcp-head .rcp-note.tight .l{margin-top:1px}#rcp-head .rcp-note.tight .b{margin-top:3px;padding:3px 10px}
+#rcp-head .rcp-note.one .t{-webkit-line-clamp:1 !important}
 #rcp-head .rcp-board.framed .rcp-note .b{align-self:flex-start;margin-top:5px;padding:4px 10px}
 #rcp-head .rcp-club{position:absolute;top:calc(34px + env(safe-area-inset-top));right:10px;z-index:5;display:flex;align-items:center;gap:5px;max-width:48%;padding:6px 10px 6px 10px;border-radius:16px;cursor:pointer;background:rgba(18,11,4,.82);border:1px solid rgba(233,207,133,.75);color:#F3DE9C;box-shadow:0 4px 14px rgba(0,0,0,.55);font:700 12px Georgia,'Times New Roman',serif;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 #rcp-head .rcp-club select{appearance:none;-webkit-appearance:none;border:none;background:transparent;color:#F3DE9C;font:700 12.5px Georgia,'Times New Roman',serif;padding:0;margin:0;min-width:0;max-width:100%;text-overflow:ellipsis;cursor:pointer}
@@ -5106,8 +5112,9 @@ function rcpBoardItem() {
   }
   if(nx && !nx.declined) {
     var isT = nxDate === today, e = nx.event, tr = nx.tour, dn = myRoundSubmitted(tr, e); // release 645: rond inskickad
-    return { major: !!e.isMajor, live: isT && !dn, hide: '', kicker: (dn ? '✓ Din rond är klar' : (isT ? 'Idag' : 'Nästa tävling')) + ' · ' + tr.name, title: e.name,
-      line: (isT || dn ? '' : formatSvDateFull(nx.date) + ' · ') + (e.course && e.course !== e.name ? e.course : '') + (dn ? ' · scorekortet inskickat' : (nx.registered ? ' · anmäld' : '')),
+    // Release 764: mer på tavlan – nedräkning, tour, datum/tid/plats, bana (om den inte redan står i namnet) och boll/anmälda
+    var x = rcpNextLines(nx, today, dn);
+    return { major: !!e.isMajor, live: isT && !dn, hide: '', kicker: x.kicker, title: e.name, lines: x.lines, side: x.side,
       plate: isT ? e.name + ' spelas idag' : '', btn: dn ? 'Livetabell' : (nx.registered ? 'Till rundan ↓' : 'Anmäl dig'),
       go: dn ? "openLiveFollow('" + e.id + "','" + tr.id + "')" : (nx.registered ? "rcpScrollTo('home-next-round-widget')" : 'goToMyRegistration(\'' + tr.id + '\',' + nx.eventIndex + ')'), warn: !nx.registered && !dn,
       btn2: dn ? 'Mitt scorekort' : (isT ? 'Livetabell' : ''), go2: dn ? 'goToMyNextRound(\'' + tr.id + '\',' + nx.eventIndex + ')' : (isT ? "openLiveFollow('" + e.id + "','" + tr.id + "')" : '') };
@@ -5125,6 +5132,44 @@ function rcpBoardItem() {
   } catch(e) { console.warn('rcp fallback', e); }
   return { calm: true, kicker: 'Receptionen', title: 'Inga tävlingar inbokade', line: 'Kolla tourerna eller starta en sällskapsrond.', btn: 'Tourerna', go: 'openToursRoom()' };
 }
+function rcpNextLines(nx, today, dn) {
+  var e = nx.event, tr = nx.tour, day = String(nx.date || '').slice(0, 10), low = function(v){ return String(v || '').trim().toLowerCase(); };
+  var d = Math.round((new Date(day + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000);
+  var kicker = dn ? '✓ Din rond är klar' : d === 0 ? 'Idag' + (nx.time ? ' · ' + nx.time : '') : d < 0 ? 'Väntar på resultat' : 'Nästa tävling · ' + (d === 1 ? 'imorgon' : 'om ' + d + ' dagar');
+  var when = [d === 0 ? '' : dateShortSv(day, day.slice(0, 4) !== today.slice(0, 4)), d === 0 && !dn ? '' : nx.time, nx.venue].filter(Boolean).join(' · ');
+  var lines = [tr.name, when].filter(Boolean);
+  if(e.course && low(e.name).indexOf(low(e.course)) < 0) lines.push(e.course);
+  var side = '';
+  if(dn) side = 'Scorekortet inskickat';
+  else {
+    var me = getMyPi(tr), g = nx.groupIndex != null && e.teeGroups ? e.teeGroups[nx.groupIndex] : null, mates = [];
+    if(g) (g.playerPis || []).forEach(function(pi){ if(pi === me) return;
+      var un = Object.keys(tr.playerIndexMap || {}).find(function(k){ return tr.playerIndexMap[k] === pi; }), u = un && findUser(un);
+      if(u) mates.push(String(u.name || u.username).trim().split(/\s+/)[0]); });
+    var n = (e.registrations || []).filter(function(r){ return typeof r !== 'object' || (r && !r.declined); }).length;
+    side = mates.length ? 'Boll med ' + (mates.length > 1 ? mates.slice(0, -1).join(', ') + ' & ' + mates[mates.length - 1] : mates[0]) : (nx.registered ? '✓ Anmäld' + (n > 1 ? ' · ' + n + '\u00a0spelare' : '') : (n ? n + (n === 1 ? ' anmäld' : ' anmälda') : ''));
+  }
+  return { kicker: kicker, lines: lines, side: side };
+}
+// Release 764: långa rader får lite mindre text. Räcker inte höjden: tätare text, sedan bort med tournamnet,
+// sedan rubriken på en rad och sist raderna nerifrån. Körs igen när startsidan blir synlig eller byter storlek.
+var _rcpRO = null;
+function rcpBoardFit(bd) {
+  var n = bd && bd.querySelector('.rcp-note'); if(!n) return;
+  try { if(window.ResizeObserver) { if(!_rcpRO) _rcpRO = new ResizeObserver(function(es){ es.forEach(function(x){ rcpBoardFitNow(x.target); }); }); if(bd._ro !== 1) { _rcpRO.disconnect(); _rcpRO.observe(bd); bd._ro = 1; } } } catch(e) {}
+  rcpBoardFitNow(bd);
+}
+function rcpBoardFitNow(bd) {
+  var n = bd.querySelector('.rcp-note'); if(!n || !bd.clientHeight) return;
+  var cs = getComputedStyle(n), room = bd.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) + 1;
+  var over = function(){ return n.lastElementChild.getBoundingClientRect().bottom - n.firstElementChild.getBoundingClientRect().top > room; };
+  var ls = function(){ return [].slice.call(n.querySelectorAll('.l')); };
+  ls().forEach(function(l){ if(l.classList.contains('w2')) return; for(var z = 11.5; z > 9.5 && l.scrollWidth > l.clientWidth; ) { z -= 0.5; l.style.fontSize = z + 'px'; } });
+  if(over()) n.classList.add('tight');
+  if(over() && ls().length > 2) ls()[0].remove();
+  if(over()) n.classList.add('one');
+  while(over() && ls().length > 1) ls().pop().remove();
+}
 function rcpBoardUpdate() {
   var bd = document.getElementById('rcp-board'), home = document.getElementById('home-screen-content'); if(!bd || !home) return;
   var it = null; try { it = rcpBoardItem(); } catch(e) { console.error('rcp board', e); }
@@ -5139,9 +5184,11 @@ function rcpBoardUpdate() {
   bd.innerHTML = '<div class="rcp-note' + (it.live ? ' live' : '') + '" onclick="' + it.go + '">' +
     '<div class="k">' + (it.live ? '<span class="dot"></span>' : '') + esc(it.kicker) + '</div>' +
     '<div class="t">' + esc(it.title) + (it.major ? ' ' + majorBadgeHTML(true) : '') + '</div>' +
-    (it.line ? '<div class="l">' + esc(it.line) + '</div>' : '') +
+    (it.lines || (it.line ? [it.line] : [])).map(function(l){ return '<div class="l' + (it.lines ? '' : ' w2') + '">' + esc(l) + '</div>'; }).join('') +
+    (it.side && it.btn2 ? '<div class="l">' + esc(it.side) + '</div>' : '') +
     '<div class="bs"><span class="b' + (it.warn ? ' warn' : '') + '">' + esc(it.btn) + ' <i class="ti ti-chevron-right"></i></span>' +
-    (it.btn2 ? '<span class="b b2" onclick="event.stopPropagation();' + it.go2 + '"><i class="ti ti-trophy"></i> ' + esc(it.btn2) + '</span>' : '') + '</div></div>';
+    (it.btn2 ? '<span class="b b2" onclick="event.stopPropagation();' + it.go2 + '"><i class="ti ti-trophy"></i> ' + esc(it.btn2) + '</span>' : '') + (it.side && !it.btn2 ? '<span class="sd">' + esc(it.side) + '</span>' : '') + '</div></div>';
+  rcpBoardFit(bd);
 }
 function rcpBoardBox(g, X, Y, bx) {
   var fr = roomImg('rcpFrame');
@@ -37550,6 +37597,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (764)',
+    items: [
+      { type: 'improve', text: 'Startsidan: tavlan ovanför disken visar mer om nästa tävling – hur många dagar det är kvar, hela namnet på två rader, touren, datum, tid och plats samt vilka du spelar med eller hur många som är anmälda.' }
+    ]
+  },
   {
     date: '23 december 2026 (763)',
     items: [
