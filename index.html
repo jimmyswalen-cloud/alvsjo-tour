@@ -533,9 +533,9 @@ html.v-srboard body #hero-bg,html.v-srboard body #hero-bg{display:none !importan
 #players-room .pr-dots{display:flex;gap:6px;align-items:center;background:rgba(18,14,8,.72);padding:7px 10px;border-radius:14px;max-width:55vw;overflow:hidden}
 #players-room .pr-dots span{width:7px;height:7px;border-radius:50%;background:rgba(244,232,193,.35);flex:0 0 auto}
 #players-room .pr-dots span.on{background:#F3DE9C;width:16px;border-radius:4px}
-#players-room .pr-note{position:absolute;left:50%;z-index:4;transform:translate(-50%,-50%) rotate(-2.5deg);border:none;cursor:pointer;margin:0;padding:15px 24px 13px;background:linear-gradient(175deg,#FFFDF3,#F1E5C6);color:#1F2A44;font:700 27px/1 'Caveat','Segoe Print','Bradley Hand',cursive;white-space:nowrap;border-radius:2px;box-shadow:0 8px 16px rgba(0,0,0,.55)}
-#players-room .pr-note::before,#pr-members .mb-paper::before{content:'';position:absolute;top:-6px;left:50%;margin-left:-7px;width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FF9A8C,#C62828 55%,#7A1410);box-shadow:0 3px 4px rgba(0,0,0,.45)}
-#players-room .pr-note:active{transform:translate(-50%,-50%) rotate(-2.5deg) scale(.97)}
+#players-room .pr-note{position:absolute;left:50%;z-index:4;transform:translate(-50%,-50%);border:none;cursor:pointer;margin:0;padding:12px 18px;background:none;color:#FFF3D6;font:700 25px/1 'Caveat','Segoe Print','Bradley Hand',cursive;white-space:nowrap;text-shadow:0 1px 2px #000,0 2px 6px rgba(0,0,0,.85);-webkit-tap-highlight-color:transparent}
+#pr-members .mb-paper::before{content:'';position:absolute;top:-6px;left:50%;margin-left:-7px;width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FF9A8C,#C62828 55%,#7A1410);box-shadow:0 3px 4px rgba(0,0,0,.45)}
+#players-room .pr-note:active{opacity:.7}
 body.pr-memopen #room-foot{display:none !important}
 #pr-members{position:absolute;inset:0;z-index:8;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;background:#B98552 var(--img-cork,none) center top/480px auto repeat;box-shadow:inset 0 0 0 9px #4A2E1A,inset 0 0 26px 9px rgba(0,0,0,.45)}
 #pr-members .mb-in{max-width:520px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 20px 34px;box-sizing:border-box}
@@ -4500,6 +4500,8 @@ function roomImgResolve() {
   }).catch(function(e){ console.warn('roomImages', e); done(false); });
 }
 function roomImgRefreshViews() {
+  // release 776: ett rum som redan är öppet ritas om när bilderna kommit (inte medan någon skriver)
+  try { var ae = document.activeElement; if(document.body.classList.contains('room-open') && !(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) window.dispatchEvent(new Event('resize')); } catch(e) {}
   _roomCssSig = ''; try { applyRoomImgCss(); } catch(e) {}
   var vis = function(id){ var e = document.getElementById(id); return e && e.offsetParent !== null; };
   try { if(vis('home-screen-content')) renderReception(); } catch(e) {}
@@ -4708,7 +4710,38 @@ function roomBlobPrune(want) {
   } catch(e) {}
 }
 function fastImg(u) { return (u && _roomBlobU[u]) || u || ''; }
-function roomImg(key) { var u = (S && S.roomImages && S.roomImages[key]) || ''; return (u && _roomBlobU[u]) || u || ROOM_EMBED[key] || ''; }
+function roomImg(key) { var u = (S && S.roomImages && S.roomImages[key]) || ''; if(u || !ROOM_EMBED[key]) roomImgCheck(key, u); return (u && _roomBlobU[u]) || u || ROOM_EMBED[key] || ''; }
+// ══ Release 776: RUMSBILDER SOM INTE VISAS LAGAS AV SIG SJÄLVA ══
+// Varje gång en rumsbild används kontrolleras att den går att visa. Är kopian i telefonen trasig slängs den och
+// bilden hämtas från molnet. Misslyckas hämtningen (dålig täckning) provas den igen, och saknas länken helt hämtas den.
+var _roomChk = {}, _roomMissT = 0;
+function roomImgSwap(from, to) { // byt adressen på det som redan ritats
+  if(!from || !to || from === to) return;
+  document.querySelectorAll('[style*="background"]').forEach(function(e){ var b = e.style.backgroundImage; if(b && b.indexOf(from) >= 0) e.style.backgroundImage = b.split(from).join(to); });
+  document.querySelectorAll('img').forEach(function(i){ if(i.src === from) i.src = to; });
+  _roomCssSig = ''; try { applyRoomImgCss(); } catch(e) {}
+}
+function roomImgCheck(key, u) {
+  try {
+    var now = Date.now();
+    if(!u) { if(currentUser && now - _roomMissT > 8000) { _roomMissT = now; setTimeout(roomImgResolve, 0); } return; }
+    if(!/^https?:/.test(u)) return;
+    var c = _roomChk[u] || (_roomChk[u] = { t: 0, busy: false }); if(c.busy || now - c.t < 5000) return; c.t = now; c.busy = true;
+    var blob = _roomBlobU[u], im = new Image();
+    var net = function(n, from){
+      var a = u + (u.indexOf('?') < 0 ? '?' : '&') + 'r=' + now + n, i2 = new Image();
+      i2.onload = function(){ c.busy = false; roomImgSwap(from, a); };
+      i2.onerror = function(){ if(n < 5) setTimeout(function(){ net(n + 1, from); }, 1500 * (n + 1)); else { c.busy = false; c.t = 0; } };
+      i2.src = a;
+    };
+    im.onload = function(){ c.busy = false; };
+    im.onerror = function(){
+      if(blob) { if(_roomBlobU[u] === blob) delete _roomBlobU[u]; try { if(_imgDb) _imgDb.transaction('img', 'readwrite').objectStore('img').delete(u); } catch(e) {} }
+      net(0, blob || u);
+    };
+    im.src = blob || u;
+  } catch(e) {}
+}
 var _roomCssSig = '';
 function applyRoomImgCss() {
   var c = roomImg('cork'), l = roomImg('lockerOpen'), sig = c.length + ':' + l.length + ':' + c.slice(-24) + l.slice(-24);
@@ -8799,13 +8832,22 @@ function renderPlayersRoom() {
     '<div class="pr-head" style="top:' + (oy >= 46 ? Math.max(4, Math.round((oy - 42) / 2)) : Math.max(8, Y(cv.shelfY) - 22)) + 'px"><span><small>' + esc((c && c.name) || 'Klubbhuset') + '</small>Omklädningsrummet</span></div>' +
     '<button class="pr-x" onclick="playersRoomExit()" aria-label="Stäng"><i class="ti ti-x"></i></button>' +
     '<button class="pr-list" style="top:calc(10px + env(safe-area-inset-top))" onclick="closePlayersRoom();showGlobalPlayers()"><i class="ti ti-list"></i> Lista</button>' +
-    '<button type="button" class="pr-note" onclick="openMembers()" style="top:' + Y(0.565) + 'px">Visa medlemslista</button>' +
+    '<button type="button" class="pr-note" onclick="openMembers()" style="top:' + Y(0.635) + 'px">Visa medlemslista</button>' +
     '<div class="pr-nav" style="top:' + Math.min(H - 122, Y(LOCKER_IMG.navY)) + 'px">' + // ovanför versionsraden längst ner
       '<button onclick="lockerGo(-1)" aria-label="Föregående"' + (_lockerPage === 0 ? ' disabled' : '') + '><i class="ti ti-chevron-left"></i></button>' +
       '<div class="pr-dots">' + dots + '</div>' +
       '<button onclick="lockerGo(1)" aria-label="Nästa"' + (_lockerPage >= pages - 1 ? ' disabled' : '') + '><i class="ti ti-chevron-right"></i></button>' +
     '</div></div>';
+  lockerFitNames(el);
   lockerBindSwipe(el, pages, W);
+}
+// Långa namn (t.ex. Pettersson) får lite mindre text så att hela namnet ryms på skylten
+function lockerFitNames(el) {
+  el.querySelectorAll('.pr-plate b, .pr-plate i').forEach(function(t){
+    var f = parseFloat(getComputedStyle(t).fontSize), n = 0;
+    while(t.scrollWidth > t.clientWidth && f > 7.5 && n++ < 30) { f -= 0.5; t.style.fontSize = f + 'px'; }
+    if(n) t.style.letterSpacing = '0';
+  });
 }
 function lockerGo(dir) {
   var pages = Math.max(1, Math.ceil(lockerPlayers().length / 5)), np = _lockerPage + dir;
@@ -37811,9 +37853,27 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '23 december 2026 (777)',
+    items: [
+      { type: 'improve', text: 'Omklädningsrummet: Visa medlemslista är nu handskriven text direkt på skåpen, strax ovanför bänken, i samma stil som dörrarna i Kansliet.' }
+    ]
+  },
+  {
+    date: '23 december 2026 (776)',
+    items: [
+      { type: 'fix', text: 'Rummen: om bakgrundsbilden inte går att visa hämtas den nu igen automatiskt, så att rummet inte blir kvar svart.' }
+    ]
+  },
+  {
+    date: '23 december 2026 (775)',
+    items: [
+      { type: 'fix', text: 'Omklädningsrummet: långa namn som Pettersson får plats på skylten. Texten blir lite mindre i stället för att klippas.' }
+    ]
+  },
+  {
     date: '23 december 2026 (774)',
     items: [
-      { type: 'new', text: 'Omklädningsrummet: tryck på lappen Visa medlemslista så öppnas en anslagstavla med alla medlemmar. Överst sitter styrelsen, revisorerna och valberedningen med sina roller, och under finns alla i bokstavsordning. Varje rad visar HCP och Sim-HCP. Tryck på ett namn för att öppna profilen.' },
+      { type: 'new', text: 'Omklädningsrummet: tryck på Visa medlemslista så öppnas en anslagstavla med alla medlemmar. Överst sitter styrelsen, revisorerna och valberedningen med sina roller, och under finns alla i bokstavsordning. Varje rad visar HCP och Sim-HCP. Tryck på ett namn för att öppna profilen.' },
       { type: 'fix', text: 'Omklädningsrummet: pilarna för att byta skåp ligger inte längre på samma plats som versionsnumret.' }
     ]
   },
