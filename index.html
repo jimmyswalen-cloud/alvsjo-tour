@@ -26437,13 +26437,20 @@ function leaveCasualScreen() {
   _cr.id = null; _cr.data = null;
   showHomeScreen();
 }
+function cwGoStep(n) {
+  if(!_cw || n === _cw.step || n > (_cw.maxStep || 1)) return;
+  if(n > 1 && !courseById(_cw.courseId)) return;
+  _cw.step = n; renderCasualWizard(); window.scrollTo(0, 0);
+}
 function casualStepHeader(step, title) {
   var steps = ['Bana','Spelform','Spelare','SHCP'];
-  return '<div style="display:flex;gap:6px;margin-bottom:12px">'+steps.map(function(s, i){
-      var on = i+1 === step, done = i+1 < step;
-      return '<div style="flex:1;text-align:center;padding:6px 4px;border-radius:8px;font-size:12px;font-weight:700;'+
-        (on?'background:#B45309;color:#fff':done?'background:#FEF3E2;color:#B45309':'background:var(--surface2);color:var(--text-3)')+'">'+(done?'✓ ':(i+1)+'. ')+s+'</div>';
-    }).join('')+'</div>'+
+  // Release 770: stegen är knappar – bakåt till det man gjort, och framåt igen till steg man redan varit på
+  var max = _cw ? (_cw.maxStep = Math.max(_cw.maxStep || 1, step)) : step;
+  return '<nav aria-label="Steg" style="display:flex;gap:6px;margin-bottom:12px">'+steps.map(function(s, i){
+      var on = i+1 === step, done = !on && i+1 <= max;
+      return '<button type="button"'+(on?' aria-current="step"':done?' onclick="cwGoStep('+(i+1)+')"':' disabled')+' style="flex:1;min-width:0;min-height:36px;margin:0;border:none;font-family:inherit;text-align:center;padding:6px 4px;border-radius:8px;font-size:12px;font-weight:700;white-space:nowrap;cursor:'+(done?'pointer':'default')+';'+
+        (on?'background:#B45309;color:#fff':done?'background:#FEF3E2;color:#B45309;box-shadow:inset 0 0 0 1px rgba(180,83,9,.35)':'background:var(--surface2);color:var(--text-3)')+'">'+(done?'✓ ':(i+1)+'. ')+s+'</button>';
+    }).join('')+'</nav>'+
     // Release 475: tydlig stegrubrik (var liten och lätt att missa)
     '<div style="margin:2px 0 12px"><div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-3)">STEG '+step+' AV '+steps.length+'</div>'+
     '<h2 style="margin:2px 0 0;font-size:24px;font-weight:800;letter-spacing:-.02em;line-height:1.15;color:var(--text)">'+title+'</h2></div>';
@@ -26491,6 +26498,7 @@ function renderCasualWizard() { _renderCasualWizard(); try { scDecorCasual('wiza
 function _renderCasualWizard() {
   var el = document.getElementById('casual-content');
   if(!el || !_cw) return;
+  _cw._simC = null; // Sim-HCP räknas om vid varje ritning
   setCasualTitle(_cw.ecl ? 'Eclectic – runda ' + _cw.ecl.round : 'Sällskapsrond');
   var h = '';
   if(_cw.step === 1) {
@@ -26526,7 +26534,7 @@ function _renderCasualWizard() {
         return '<div style="display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border)">'+
           '<i class="ti '+(p.guest?'ti-user-question':'ti-user')+'" style="font-size:18px;color:'+(p.guest?'var(--text-3)':'var(--green-dark)')+'"></i>'+
           '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+esc(p.name)+(i===0?' <span style="font-size:11px;color:var(--text-3)">(du)</span>':'')+'</div>'+
-          '<div style="font-size:11px;color:var(--text-3)">'+(p.guest?'Gäst – sparas inte i statistiken':'Från registret')+'</div></div>'+
+          '<div style="font-size:11px;color:var(--text-3)">'+(p.guest?'Gäst – sparas inte i statistiken':cwHcpLabel(findUser(p.username)))+'</div></div>'+
           (i>0?'<button class="btn btn-sm" title="Ta bort" style="padding:4px 7px" onclick="_cw.players.splice('+i+',1);renderCasualWizard()"><i class="ti ti-x"></i></button>':'<span style="width:32px"></span>')+
         '</div>';
       }).join('')+'</div>';
@@ -26812,7 +26820,7 @@ function renderCasualUserList(q) {
     var av = img ? '<img src="'+img+'" alt="" loading="lazy" style="width:34px;height:34px;border-radius:50%;object-fit:cover;flex-shrink:0">'
                  : '<div class="avatar-ph" style="width:34px;height:34px;font-size:12px;flex-shrink:0">'+esc(ini(u.name||u.username))+'</div>';
     return '<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--border)">'+av+
-      '<span style="flex:1;font-size:14px;min-width:0">'+esc(u.name||u.username)+' <span style="font-size:11px;color:var(--text-3)">HCP '+hcpFmt(u.hcp)+(sub?' · '+sub:'')+'</span></span>'+
+      '<span style="flex:1;font-size:14px;min-width:0">'+esc(u.name||u.username)+(cwIsSim()?'<br>':' ')+'<span style="font-size:11px;color:var(--text-3)">'+cwHcpLabel(u)+(sub?' · '+sub:'')+'</span></span>'+
       '<button class="btn btn-sm btn-primary" onclick="casualAddUser(\''+esc(u.username)+'\')"><i class="ti ti-plus"></i></button></div>';
   };
   var all = clubUsers().filter(function(u){
@@ -27950,6 +27958,23 @@ function cwBuildTeams() {
 }
 // ── Release 769: SHCP räknas ut från tee, slope och course rating ──
 // p.tee = vald tee, p.man = SHCP är ändrat för hand (räknas då inte om). Gäster har alltid det SHCP man skrev in.
+// Release 771: simulatorronder räknar från Sim-HCP när spelaren har ett (minst 3 simronder), annars från vanligt HCP.
+// _cw.simBase = 'hcp' om man väljer vanligt HCP för hela ronden.
+function cwIsSim() { return !!_cw && _cw.roundType === 'sim'; }
+function cwSim(username) {
+  var k = _cw._simC || (_cw._simC = {}); if(!k[username]) { try { k[username] = simHcpOf(username, _cw.date && _cw.date < hcpTodayISO() ? _cw.date : null); } catch(e) { k[username] = { v: null, n: 0 }; } }
+  return k[username];
+}
+function cwIndex(username) {
+  var u = findUser(username), h = u && u.hcp != null && u.hcp !== '' && !isNaN(u.hcp) ? Number(u.hcp) : null;
+  if(cwIsSim() && _cw.simBase !== 'hcp') { var sv = cwSim(username).v; if(sv != null) return { v: sv, sim: true }; }
+  return { v: h, sim: false };
+}
+function cwSetSimBase(b) { _cw.simBase = b; renderCasualWizard(); }
+function cwHcpLabel(u) {
+  var h = 'HCP ' + simHcpFmt(u && u.hcp != null && u.hcp !== '' && !isNaN(u.hcp) ? Number(u.hcp) : null); if(!cwIsSim() || !u) return h;
+  var x = cwSim(u.username); return (x.v != null ? '<b style="color:#534AB7">Sim ' + simHcpFmt(x.v) + '</b>' : 'Sim –') + ' · ' + h;
+}
 function cwCourse() { return courseById(_cw && _cw.courseId); }
 function cwTees(c, g) { return ((c && c.tees) || []).filter(function(t){ return t && t.n && (g === 'w' ? t.wcr && t.wsl : t.mcr && t.msl); }); }
 // Förvald tee: den spelaren hade senast på banan, annars gul/röd, annars näst längsta (herr) eller kortaste (dam)
@@ -27969,12 +27994,15 @@ function cwRating(c, tee, g) {
 function cwCalcShcp() {
   var c = cwCourse();
   if(_cw._shcpFor !== _cw.courseId) { _cw.players.forEach(function(p){ delete p.tee; if(!p.guest) delete p.man; }); _cw._shcpFor = _cw.courseId; }
+  var base = cwIsSim() ? 'sim-' + (_cw.simBase || 'sim') : 'hcp';
+  if(_cw._shcpBase && _cw._shcpBase !== base) _cw.players.forEach(function(p){ if(!p.guest) delete p.man; });
+  _cw._shcpBase = base;
   _cw.players.forEach(function(p){
     p.tr = null; p.calc = null; if(p.guest || !p.username) return;
-    var u = findUser(p.username), g = userTeeGender(p.username), has = u && u.hcp != null && u.hcp !== '' && !isNaN(u.hcp);
+    var g = userTeeGender(p.username), ix = cwIndex(p.username), has = ix.v != null; p.ix = ix;
     if(!p.tee || !cwTees(c, g).some(function(t){ return t.n === p.tee; })) p.tee = cwDefaultTee(c, p.username, g);
     p.tr = has ? cwRating(c, p.tee, g) : null;
-    p.calc = p.tr ? Math.round(Number(u.hcp) * p.tr.slope / 113 + (p.tr.cr - p.tr.par)) : (has ? Math.round(Number(u.hcp)) : 0);
+    p.calc = p.tr ? Math.round(ix.v * p.tr.slope / 113 + (p.tr.cr - p.tr.par)) : (has ? Math.round(ix.v) : 0);
     if(!p.man) p.shcp = p.calc;
   });
 }
@@ -27983,11 +28011,11 @@ function cwSetTeeAll(n) { var c = cwCourse(); _cw.players.forEach(function(p){ i
 function cwSetShcp(i, v) { var p = _cw.players[i]; p.shcp = parseInt(v) || 0; p.man = p.guest || p.shcp !== p.calc; renderCasualWizard(); }
 function cwAutoShcp(i) { delete _cw.players[i].man; renderCasualWizard(); }
 function cwShcpInfoHTML(p, i) {
-  var u = findUser(p.username), num = function(x){ return (Math.round(x * 10) / 10).toFixed(1).replace('.', ','); };
+  var nm = p.ix && p.ix.sim ? 'Sim-HCP' : 'HCP', num = function(x){ return (Math.round(x * 10) / 10).toFixed(1).replace('.', ','); };
   if(p.man) return '<div class="cw-si man"><i class="ti ti-pencil"></i> Ändrat för hand · uträknat ' + shcpSv(p.calc) + ' <button type="button" onclick="cwAutoShcp(' + i + ')">Räkna ut igen</button></div>';
-  if(!p.tr) return '<div class="cw-si warn"><i class="ti ti-alert-triangle"></i> Avrundat HCP, inte uträknat</div>';
+  if(!p.tr) return '<div class="cw-si warn"><i class="ti ti-alert-triangle"></i> Avrundat ' + nm + ', inte uträknat</div>';
   var d = p.tr.cr - p.tr.par;
-  return '<div class="cw-si"><i class="ti ti-calculator"></i> Uträknat: ' + simHcpFmt(Number(u.hcp)) + ' × ' + p.tr.slope + '/113 ' + (d < 0 ? '−' : '+') + ' ' + num(Math.abs(d)) + ' = <b>' + shcpSv(p.calc) + '</b></div>';
+  return '<div class="cw-si"><i class="ti ti-calculator"></i> Uträknat: ' + (p.ix.sim ? 'Sim-HCP ' : '') + simHcpFmt(p.ix.v) + ' × ' + p.tr.slope + '/113 ' + (d < 0 ? '−' : '+') + ' ' + num(Math.abs(d)) + ' = <b>' + shcpSv(p.calc) + '</b></div>';
 }
 function shcpSv(v) { return v < 0 ? '+' + (-v) : String(v); }
 function cwTeeSelHTML(p, i) {
@@ -28001,12 +28029,15 @@ function cwStep4HTML() {
   var fm = _cw.format, f = CF[fm.primary], h = '';
   h += '<div class="card" style="padding:0;margin-bottom:12px;overflow:hidden"><div style="padding:10px 14px;border-bottom:1px solid var(--border);font-weight:700;font-size:13px">Tee och spelhandicap (SHCP)</div>'+
     '<div class="cw-mode'+(_rated?'':' warn')+'"><i class="ti '+(_rated?'ti-calculator':'ti-alert-triangle')+'"></i><span>'+(_rated
-      ? '<b>Räknas ut automatiskt</b> från HCP, slope och course rating. Välj tee, eller skriv ett eget SHCP.'
-      : (_c4 && (_c4.holePars || []).length !== 18 ? '<b>Fyll i själv.</b> Uträkningen finns bara för banor med 18 hål.' : '<b>Fyll i själv.</b> Banan saknar slopetabell i appen, så siffran är bara avrundat HCP.'))+'</span></div>'+
+      ? '<b>Räknas ut automatiskt</b> från ' + (cwIsSim() && _cw.simBase !== 'hcp' ? 'Sim-HCP' : 'HCP') + ', slope och course rating. Välj tee, eller skriv ett eget SHCP.'
+      : (_c4 && (_c4.holePars || []).length !== 18 ? '<b>Fyll i själv.</b> Uträkningen finns bara för banor med 18 hål.' : '<b>Fyll i själv.</b> Banan saknar slopetabell i appen, så siffran är bara avrundat ' + (cwIsSim() && _cw.simBase !== 'hcp' ? 'Sim-HCP' : 'HCP') + '.'))+'</span></div>'+
+    (cwIsSim() ? '<div class="cw-all" style="flex-wrap:wrap"><span style="min-width:90px"><i class="ti ti-device-desktop" style="color:#534AB7"></i> Räkna från</span>'+
+      [['sim','Sim-HCP'],['hcp','Vanligt HCP']].map(function(x){ var on = (_cw.simBase || 'sim') === x[0]; return '<button type="button" class="btn btn-sm'+(on?' btn-primary':'')+'"'+(on?' aria-pressed="true"':'')+' onclick="cwSetSimBase(\''+x[0]+'\')">'+x[1]+'</button>'; }).join('')+
+      (_cw.simBase !== 'hcp' && _reg.some(function(p){ return !p.ix.sim; }) ? '<div style="flex-basis:100%;font-size:11.5px;font-weight:400;color:var(--text-2)">Sim – betyder färre än 3 simronder. Då används vanligt HCP.</div>' : '')+'</div>' : '')+
     (_rated && _reg.length > 1 && _names.length > 1 ? '<div class="cw-all"><span>Samma tee för alla</span><select onchange="if(this.value)cwSetTeeAll(this.value)"><option value="">Välj…</option>'+_names.map(function(n){ return '<option>'+esc(n)+'</option>'; }).join('')+'</select></div>' : '')+
     _cw.players.map(function(p, i){ var u = p.username ? findUser(p.username) : null;
       return '<div style="padding:10px 14px;border-bottom:1px solid var(--border)"><div style="display:flex;align-items:center;gap:10px">'+
-        '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+esc(p.name)+(i===0?' <span style="font-size:11px;color:var(--text-3)">(du)</span>':'')+'</div><div style="font-size:11px;color:var(--text-3)">'+(p.guest?'Gäst · SHCP som du skrev in':'HCP '+simHcpFmt(u&&u.hcp!=null&&u.hcp!==''&&!isNaN(u.hcp)?Number(u.hcp):null))+'</div></div>'+
+        '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+esc(p.name)+(i===0?' <span style="font-size:11px;color:var(--text-3)">(du)</span>':'')+'</div><div style="font-size:11px;color:var(--text-3)">'+(p.guest?'Gäst · SHCP som du skrev in':cwHcpLabel(u))+'</div></div>'+
         (f.pairs || f.teamScore ? '<select style="width:auto;margin:0;padding:5px 6px" onchange="_cw.teamOf[\''+p.key+'\']=parseInt(this.value);renderCasualWizard()">'+Array.apply(null, Array(_cw.numTeams)).map(function(_, t){ return '<option value="'+t+'"'+(_cw.teamOf[p.key]===t?' selected':'')+'>Lag '+(t+1)+'</option>'; }).join('')+'</select>' : '')+
         '<input type="number" step="1" value="'+p.shcp+'" onchange="cwSetShcp('+i+',this.value)" aria-label="SHCP" style="width:64px;margin:0;text-align:center;font-weight:700;font-size:16px;padding:6px"></div>'+
         cwTeeSelHTML(p, i) + (p.guest ? '' : cwShcpInfoHTML(p, i)) + '</div>';
@@ -37687,6 +37718,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (771)',
+    items: [
+      { type: 'new', text: 'Sällskapsrond i simulator: Sim-HCP visas för alla spelare när du väljer spelare, och SHCP räknas från Sim-HCP. Den som har färre än tre simronder får vanligt HCP. Vill ni hellre spela på vanligt HCP byter du under Räkna från i steget SHCP.' }
+    ]
+  },
+  {
+    date: '23 december 2026 (770)',
+    items: [
+      { type: 'improve', text: 'Ny sällskapsrond: stegen högst upp (Bana, Spelform, Spelare, SHCP) går att trycka på. Gå tillbaka till ett steg du redan gjort och hoppa sedan framåt igen – dina val ligger kvar.' }
+    ]
+  },
   {
     date: '23 december 2026 (769)',
     items: [
