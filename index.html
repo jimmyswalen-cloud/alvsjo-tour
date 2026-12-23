@@ -26476,17 +26476,47 @@ function _renderCasualWizard() {
 var _cwTab = 'fav'; // Favoriter är alltid förvalt när man startar en ny sällskapsrond
 var _cwPos = null, _cwPosState = 'idle'; // idle | loading | ok | denied | unsupported
 function casualFavIds() { var u = currentUser ? findUser(currentUser.username) : null; return (u && Array.isArray(u.favoriteCourses)) ? u.favoriteCourses : []; }
+// Release 761: favoriter sparas som ban-id. När en bana har bytt id (återställningen av banlistan, ihopslagning) hittas den
+// via namnet i gamla sällskapsronder och recensioner. gone = id:n som inte går att koppla till någon bana.
+var _favNames = {}, _favAsked = {};
+function casualFavResolve() {
+  var out = { favs: [], gone: [], idsOf: {} };
+  casualFavIds().forEach(function(id){
+    var c = courseById(id);
+    if(!c) {
+      var r = (_casualAll || []).find(function(x){ return x && x.courseId === id && x.courseName; }), n = (r && r.courseName) || _favNames[id];
+      c = n ? courseDbMatch(n) : null;
+    }
+    c = coursePlayableVersion(c);
+    if(!c) { out.gone.push(id); return; }
+    if(!out.idsOf[c.id]) { out.idsOf[c.id] = []; out.favs.push(c); }
+    out.idsOf[c.id].push(id);
+  });
+  return out;
+}
+function casualFavLookup(ids) {
+  ids = ids.filter(function(id){ return id && !_favAsked[id]; }); if(!ids.length || !_courseDbFromServer) return;
+  ids.forEach(function(id){ _favAsked[id] = 1; });
+  Promise.all(ids.map(function(id){ return db.collection('courseReviews').where('courseId', '==', id).limit(1).get().then(function(q){ q.forEach(function(d){ var n = (d.data() || {}).courseName; if(n) _favNames[id] = n; }); }).catch(function(){}); }))
+    .then(function(){ if(ids.some(function(id){ return _favNames[id]; })) renderCasualCourseList(); });
+}
+function casualFavClean() {
+  var u = currentUser ? findUser(currentUser.username) : null, gone = casualFavResolve().gone; if(!u || !gone.length || !_courseDbFromServer) return;
+  if(!confirm('Rensa ' + gone.length + (gone.length === 1 ? ' favorit' : ' favoriter') + ' vars bana inte längre finns i banlistan?')) return;
+  u.favoriteCourses = u.favoriteCourses.filter(function(id){ return gone.indexOf(id) < 0; });
+  save(); renderCasualCourseList();
+}
 function toggleCasualFavorite(id, ev) {
   if(ev) ev.stopPropagation();
   var u = currentUser ? findUser(currentUser.username) : null; if(!u) return;
   if(!Array.isArray(u.favoriteCourses)) u.favoriteCourses = [];
-  var i = u.favoriteCourses.indexOf(id);
-  if(i >= 0) u.favoriteCourses.splice(i, 1); else u.favoriteCourses.push(id);
+  var olds = casualFavResolve().idsOf[id];
+  if(olds) u.favoriteCourses = u.favoriteCourses.filter(function(x){ return olds.indexOf(x) < 0; }); else u.favoriteCourses.push(id);
   save();
   renderCasualCourseList();
 }
 function setCasualCourseTab(t) {
-  _cwTab = t === 'near' ? 'near' : 'fav';
+  _cwTab = (t === 'near' || t === 'recent') ? t : 'fav'; // release 761: 'recent' saknades, så Senast spelade gick inte att öppna
   renderCasualCourseList();
 }
 function casualRequestPos() {
@@ -26497,7 +26527,7 @@ function casualRequestPos() {
   }, function(){ _cwPosState = 'denied'; renderCasualCourseList(); }, { timeout: 10000, maximumAge: 300000 });
 }
 function casualCourseRowHTML(c, extra) {
-  var ok = casualCourseHasCard(c), img = getCourseImage(c.name), fav = casualFavIds().indexOf(c.id) >= 0;
+  var ok = casualCourseHasCard(c), img = getCourseImage(c.name), fav = !!casualFavResolve().idsOf[c.id];
   // Release 474: visa när banan senast spelades (om man spelat den)
   if(extra == null || /rond/.test(extra || '')) {
     if(!_cwRecentMap) { _cwRecentMap = {}; casualRecentCourses().forEach(function(x){ _cwRecentMap[x.c.id] = x; }); }
@@ -26536,7 +26566,7 @@ function casualRecentCourses() {
   var add = function(c, d){ if(!c || !d) return; var x = byId[c.id] || (byId[c.id] = { c: c, date: d, n: 0 }); x.n++; if(d > x.date) x.date = d; };
   (_casualAll || []).forEach(function(r){
     if(!r || !r.courseId || !casualIsParticipant(r, me)) return;
-    add((courseDb || []).find(function(c){ return c.id === r.courseId; }), String(r.date || '').slice(0, 10));
+    add(courseById(r.courseId) || courseDbMatch(r.courseName), String(r.date || '').slice(0, 10));
   });
   (S.tours || []).forEach(function(t){
     var pi = (t.playerIndexMap || {})[me]; if(pi == null) return;
@@ -26576,14 +26606,14 @@ function renderCasualCourseList() {
     el.innerHTML = h + createBtn;
     return;
   }
-  var favIds = casualFavIds();
+  var favR = casualFavResolve();
   var tab = function(t, icon, label, n){
     var on = _cwTab === t;
     return '<button type="button" onclick="setCasualCourseTab(\''+t+'\')" style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 8px;border-radius:8px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;border:none;'+
       (on?'background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)':'background:transparent;color:var(--text-2)')+'"><i class="ti '+icon+'"></i> '+label+(n!=null?' <span style="font-size:11px;color:var(--text-3)">('+n+')</span>':'')+'</button>';
   };
   h += '<div style="display:flex;gap:4px;padding:4px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;margin-bottom:10px">'+
-    tab('fav','ti-star','Favoriter', favIds.length)+tab('recent','ti-history','Senast spelade')+tab('near','ti-map-pin','Nära mig')+'</div>';
+    tab('fav','ti-star','Favoriter', favR.favs.length)+tab('recent','ti-history','Senast spelade')+tab('near','ti-map-pin','Nära mig')+'</div>';
   h += '<div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text);margin:2px 2px 8px"><i class="ti ti-hand-finger" style="color:var(--green-dark)"></i> Tryck på en bana för att välja den</div>';
   if(_cwTab === 'recent') {
     // Release 473: banor man spelat senast - sällskapsronder och tourrundor, nyast först
@@ -26608,12 +26638,17 @@ function renderCasualCourseList() {
     // Favoriter: mest spelade (sällskapsronder) först, sedan namn. Max 5 visas.
     var played = {};
     (_casualAll||[]).forEach(function(r){ if(r.courseId && casualIsParticipant(r, currentUser.username)) played[r.courseId] = (played[r.courseId]||0) + 1; });
-    var favs = favIds.map(function(id){ return coursePlayableVersion((courseDb||[]).find(function(c){ return c.id === id; })); }).filter(function(c, i, a){ return c && a.indexOf(c) === i; })
+    var favs = favR.favs.slice()
       .sort(function(a,b){ return ((played[b.id]||0) - (played[a.id]||0)) || a.name.localeCompare(b.name,'sv'); });
     if(!favs.length) h += '<div class="card" style="padding:14px;font-size:13px;color:var(--text-2);text-align:center"><i class="ti ti-star" style="font-size:22px;color:#E0A030"></i><br>Inga favoriter än. Tryck på stjärnan vid en bana för att spara den här.</div>';
     else {
       h += '<div class="cw-cgrid">'+favs.slice(0, 6).map(function(c){ return casualCourseRowHTML(c, played[c.id] ? played[c.id]+' rond'+(played[c.id]===1?'':'er') : null); }).join('')+'</div>';
       if(favs.length > 6) h += '<p style="font-size:11px;color:var(--text-3);text-align:center;margin:4px 0 0">Visar 6 av '+favs.length+' favoriter (mest spelade först). Sök för att hitta övriga.</p>';
+    }
+    // Release 761: favoriter vars bana inte finns kvar räknas inte i fliken, men syns här så att man kan rensa dem
+    if(favR.gone.length && _courseDbFromServer) {
+      casualFavLookup(favR.gone);
+      h += '<div style="font-size:12px;color:var(--text-2);margin:8px 2px 0;display:flex;align-items:center;gap:10px"><span style="flex:1">' + favR.gone.length + (favR.gone.length === 1 ? ' äldre favorit' : ' äldre favoriter') + ' saknar bana i banlistan. Sök upp banan och tryck på stjärnan för att lägga till den igen.</span><button type="button" class="btn btn-sm" onclick="casualFavClean()">Rensa</button></div>';
     }
   }
   el.innerHTML = h + createBtn;
@@ -34564,6 +34599,9 @@ function cdbMergeDo() {
   if((keep.holePars || []).length) { keep.par = keep.holePars.reduce(function(a, b){ return a + (+b || 0); }, 0); keep.holes = keep.holePars.length; }
   keep.fixLog = (keep.fixLog || []).concat([{ at: Date.now(), by: (currentUser && (currentUser.name || currentUser.username)) || '', note: 'Ihopslagen med ' + String(src.name).slice(0, 80) }]).slice(-10);
   var oldName = src.name, srcId = src.id, newName = keep.name;
+  // Release 761: favoriter som pekar på dubbletten följer med till den behållna banan
+  var favMoved = 0; getUsers().forEach(function(u){ var f = u && u.favoriteCourses; if(!Array.isArray(f) || f.indexOf(srcId) < 0) return; u.favoriteCourses = f.map(function(x){ return x === srcId ? keep.id : x; }).filter(function(x, i, a){ return a.indexOf(x) === i; }); favMoved++; });
+  if(favMoved) save();
   // Tourer m.m. (namn) – samma funktion som vid namnbyte
   try { renameCourseEverywhere(keep, oldName, newName); } catch(e) { console.warn('merge rename', e); }
   // Sällskapsronder – både namn och bana-id (läses från servern så att alla kommer med)
@@ -37508,6 +37546,14 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (761)',
+    items: [
+      { type: 'fix', text: 'Ny sällskapsrond → Välj bana: siffran vid Favoriter räknar nu bara banor som finns i banlistan. Favoriter som tappat kopplingen när en bana fått nytt id kopplas ihop igen via dina gamla ronder när det går. Övriga syns på en rad under listan, där du kan rensa dem.' },
+      { type: 'fix', text: 'Fliken Senast spelade går att öppna igen.' },
+      { type: 'improve', text: 'När admin slår ihop två banor följer spelarnas favoriter med till banan som behålls.' }
+    ]
+  },
   {
     date: '22 december 2026 (760)',
     items: [
