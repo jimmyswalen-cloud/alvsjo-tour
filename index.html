@@ -138,6 +138,11 @@ img.cover-banner{max-height:216px}
 .pc-name .pc-nm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(13px,3.9vw,15px);line-height:1.2}
 .pc-name .pc-bd{display:block;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pc-name .pc-bd:empty{display:none}
 .pc-name .pc-bd .badge{margin-top:2px}.pc-name .pc-bd>:first-child{margin-left:0}
+.pc-head.pc-lg{gap:10px;padding:15px 10px 15px 12px}.pc-lg .pc-logo{padding:0;max-width:64px}.pc-lg .pc-logo img{max-width:64px !important}
+.pc-lg .pc-name .pc-nm{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:clamp(14px,4.1vw,16px);line-height:1.15}
+.pc-hc{display:flex;flex-wrap:wrap;gap:1px 10px;margin-top:4px;font-size:12.5px;line-height:1.2;font-weight:500;color:var(--text-2);white-space:nowrap}.pc-hc b{color:var(--text)}.pc-hc .sim b{color:#534AB7}
+html[data-theme="dark"] .pc-hc .sim b{color:#B4A8F5}
+.pc-lg .pc-bd .badge{margin-top:5px !important}
 .pc-chev{font-size:18px;color:var(--text-3);transition:transform .2s ease;flex-shrink:0}
 .pc-body{display:none;border-top:1px solid var(--border)}
 .pc.pc-open .pc-body{display:block}
@@ -37612,6 +37617,12 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '23 december 2026 (767)',
+    items: [
+      { type: 'improve', text: 'Användare: raderna är högre med större profilbild, och under namnet står spelarens HCP och Sim-HCP. Sim-HCP visas från tre kompletta simronder, innan dess står det –. Långa namn går ned på två rader i stället för att klippas.' }
+    ]
+  },
+  {
     date: '23 december 2026 (766)',
     items: [
       { type: 'improve', text: 'Banboken: sökfältet hittar nu även klubb, ort och distrikt, inte bara banans namn. Är det klubben eller orten som gav träffen visas den under banan. Samma sökning finns i Banstatistik.' }
@@ -45321,15 +45332,19 @@ function renderUsersList() {
     var cardKey = 'gp:'+u.username;
     var isOpen = !!_openPlayerCards[cardKey];
     var smallAvatar = img
-      ? '<img src="'+img+'" style="width:40px;height:40px;border-radius:50%;object-fit:cover;flex-shrink:0;border:2px solid var(--surface2)">'
-      : '<div class="avatar-ph" style="width:40px;height:40px;font-size:14px;flex-shrink:0">'+ini(displayName)+'</div>';
+      ? '<img src="'+img+'" style="width:56px;height:56px;border-radius:50%;object-fit:cover;flex-shrink:0;border:2px solid var(--surface2)">'
+      : '<div class="avatar-ph" style="width:56px;height:56px;font-size:19px;flex-shrink:0">'+ini(displayName)+'</div>';
+    // Release 767: riktigt HCP och Sim-HCP under namnet (bara för konton som spelar)
+    var hcpLine = '';
+    if(isPlayer) { var shv = null; try { shv = simHcpOf(u.username).v; } catch(x) {}
+      hcpLine = '<span class="pc-hc"><span>HCP <b>' + (u.hcp != null && u.hcp !== '' && !isNaN(u.hcp) ? simHcpFmt(Number(u.hcp)) : '–') + '</b></span><span class="sim">Sim <b>' + simHcpFmt(shv) + '</b></span></span>'; }
     // Kompakt rad: bild, namn och märkeslogga (+ en liten timglasikon för admin om kontot väntar
     // på klubbhus, så att det inte missas). Tryck fäller ut resten.
     if(userInactive(u) && !(idx > 0 && userInactive(sortedUsers[idx-1]))) divider = '<div style="display:flex;align-items:center;gap:10px;margin:18px 0 10px"><div style="flex:1;height:1px;background:var(--border)"></div><span style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">Inaktiva spelare · finns kvar i statistiken</span><div style="flex:1;height:1px;background:var(--border)"></div></div>';
     return divider + '<div class="card pc'+(isOpen?' pc-open':'')+'"'+(userInactive(u)?' style="opacity:.82"':'')+'>'+
-      '<div class="pc-head" onclick="togglePlayerCard(this, \''+esc(cardKey)+'\')">'+
+      '<div class="pc-head pc-lg" onclick="togglePlayerCard(this, \''+esc(cardKey)+'\')">'+
         smallAvatar+
-        '<div class="pc-name"><span class="pc-nm"'+(displayName.length > 24 ? ' style="font-size:12px"' : displayName.length > 18 ? ' style="font-size:13.5px"' : '')+'>'+esc(displayName)+'</span><span class="pc-bd">'+inactiveBadgeHTML(u, true)+
+        '<div class="pc-name"><span class="pc-nm"'+(displayName.length > 24 ? ' style="font-size:14px"' : '')+'>'+esc(displayName)+'</span>'+hcpLine+'<span class="pc-bd">'+inactiveBadgeHTML(u, true)+
           (admin && isPendingUser(u) ? ' <i class="ti ti-hourglass" title="Väntar på klubbhus" style="color:#185FA5;font-size:14px"></i>' : '')+
           (admin && u.role==='admin' ? ' <span class="badge badge-gold" style="font-size:10px;vertical-align:2px">Admin</span>' : '')+
           (u.isTest ? ' <span class="badge" style="font-size:10px;vertical-align:2px;background:#F2C14E;color:#3A2A00">🧪 Test</span>' : '')+
