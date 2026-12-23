@@ -20942,7 +20942,21 @@ function shopTiers(it) { return it.kind === 'club' && Array.isArray(it.tiers) ? 
 function shopTierPct(it, n) { var p = 0; shopTiers(it).forEach(function(t){ if(n >= t.n) p = t.p; }); return p; }
 function shopDisc(it, o) { if(o.disc != null) return Number(o.disc) || 0; var g = it.group; if(!g) return 0; return g.status === 'open' ? shopTierPct(it, shopQty(it)) : (Number(g.disc) || 0); }
 function shopCalc(price, qty, pct) { return Math.round((Number(price) || 0) * (Number(qty) || 1) * (100 - (pct || 0)) / 100); }
-function shopAmt(it, o) { return shopCalc(it.price, o.qty, shopDisc(it, o)); }
+function shopGoods(it, o) { return shopCalc(it.price, o.qty, shopDisc(it, o)); }
+function shopAmt(it, o) { return shopGoods(it, o) + shopShip(it, o); } // att betala, inklusive frakt
+// ══ Release 783: FRAKT ══ it.ship = { kr, mode: 'order' (per köp) | 'unit' (per styck) | 'split' (totalsumma som delas på gruppen), free }
+// Frakten låses på ordern (o.ship) vid köpet. Delad frakt är rörlig tills gruppköpet bekräftas. Vid flera storlekar i samma köp ligger
+// frakten per köp på den första ordern i köpet.
+function shopShipOn(it) { return it.kind === 'club' && it.ship && it.ship.kr > 0 ? it.ship : null; }
+function shopShip(it, o) {
+  if(o.ship != null) return Number(o.ship) || 0; var sh = shopShipOn(it), g = it.group; if(!sh || sh.mode !== 'split' || !g || g.status !== 'open' || !shopActive(o)) return 0;
+  return Math.round(sh.kr * (Number(o.qty) || 1) / Math.max(1, shopQty(it)));
+}
+function shopShipCalc(it, qty, goods) { var sh = shopShipOn(it); if(!sh || !qty || sh.mode === 'split') return 0; return sh.mode === 'unit' ? sh.kr * qty : (sh.free && goods >= sh.free ? 0 : sh.kr); }
+function shopShipLock(it) { var sh = shopShipOn(it); if(!sh || sh.mode !== 'split') return; var os = (it.orders || []).filter(function(o){ return shopActive(o) && o.ship == null; }), tot = os.reduce(function(a, o){ return a + (Number(o.qty) || 1); }, 0), c = 0, used = 0;
+  var pot = Math.max(0, sh.kr - (it.orders || []).reduce(function(a, o){ return a + (shopActive(o) && o.ship ? o.ship : 0); }, 0)); os.forEach(function(o){ c += Number(o.qty) || 1; var to = Math.round(pot * c / tot); o.ship = to - used; used = to; }); } // delarna blir exakt hela frakten
+function shopShipTxt(it) { var sh = shopShipOn(it); if(!sh) return ''; return sh.mode === 'split' ? 'Frakt ' + shopPrice(sh.kr) + ' delas på alla som är med' : '+ frakt ' + shopPrice(sh.kr) + (sh.mode === 'unit' ? '/st' : ' per köp') + (sh.mode === 'order' && sh.free ? ' · fri frakt från ' + shopPrice(sh.free) : ''); }
+function shopShipTag(it, o) { var f = shopShip(it, o); return f ? '<div style="font-size:11px;color:var(--text-3);font-weight:500">varav frakt ' + shopPrice(f) + '</div>' : ''; }
 function shopUnit(it, pct) { var v = Math.round((Number(it.price) || 0) * (100 - (pct || 0))) / 100; return v.toLocaleString('sv-SE', v % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {}) + ' kr'; }
 function shopDiscTag(it, o) { var d = shopDisc(it, o); return d ? ' <span class="sh-disc">−' + d + ' %</span>' : ''; }
 function shopTierMax(it) { var t = shopTiers(it); return t.length ? t[t.length - 1].p : 0; }
@@ -20971,11 +20985,12 @@ function shopQDraw(skip) {
   (it.variants && it.variants.length ? it.variants : ['']).forEach(function(v, i){ var e = document.getElementById('sh-q-' + i); if(!e) return; if(i !== skip || Number(e.value) > (q[i] || 0)) e.value = q[i] || 0;
     e.previousElementSibling.disabled = !(q[i] > 0); e.nextElementSibling.disabled = left != null && n >= left; });
   document.querySelectorAll('.sh-tiers>div').forEach(function(r){ var a = Number(r.dataset.n), b = Number(r.dataset.to) || Infinity; r.classList.toggle('on', base >= a && base <= b); });
-  var tot = shopQLines(it).reduce(function(a, l){ return a + shopCalc(it.price, l.qty, pct); }, 0), full = shopCalc(it.price, n || 1, 0), nx = shopTiers(it).find(function(t){ return t.n > base; });
+  var tot = shopQLines(it).reduce(function(a, l){ return a + shopCalc(it.price, l.qty, pct); }, 0), full = shopCalc(it.price, n || 1, 0), sh = shopShipOn(it), fr = sh && sh.mode === 'split' ? Math.round(sh.kr * n / Math.max(1, base)) : shopShipCalc(it, n, tot), nx = shopTiers(it).find(function(t){ return t.n > base; });
   box.innerHTML = !n ? '<span style="color:var(--text-3)">Välj antal ovan.</span>' :
     (pct ? '<div class="sh-red">' + (g ? 'Gruppen är uppe i ' + base + ' st' : n + ' st valda') + ' – ' + pct + ' % rabatt</div>' : '') +
-    '<div>Pris per styck: <b' + (pct ? ' class="sh-red"' : '') + '>' + shopUnit(it, pct) + '</b>' + (pct ? ' <s>' + shopUnit(it, 0) + '</s>' : '') + '</div><div>Totalt: <b' + (pct ? ' class="sh-red"' : '') + '>' + shopPrice(tot) + '</b>' + (pct ? ' <s>' + shopPrice(full) + '</s>' : '') + '</div>' +
-    (nx && (left == null || nx.n - base <= left - n) ? '<small>' + (nx.n - base) + ' till ger ' + nx.p + ' % rabatt.</small>' : '') + (g && shopTiers(it).length ? '<small>Priset följer gruppens antal och blir fast när gruppköpet bekräftas.</small>' : '');
+    '<div>Pris per styck: <b' + (pct ? ' class="sh-red"' : '') + '>' + shopUnit(it, pct) + '</b>' + (pct ? ' <s>' + shopUnit(it, 0) + '</s>' : '') + '</div>' + (sh ? '<div>Frakt: <b>' + (fr ? shopPrice(fr) : 'Fri frakt') + '</b>' + (sh.mode === 'split' ? ' <span style="font-size:12px;color:var(--text-3)">(din del just nu)</span>' : '') + '</div>' : '') + '<div>Totalt: <b' + (pct ? ' class="sh-red"' : '') + '>' + shopPrice(tot + fr) + '</b>' + (pct ? ' <s>' + shopPrice(full + fr) + '</s>' : '') + '</div>' +
+    (sh && sh.mode === 'order' && sh.free && fr ? '<small>Handla för ' + shopPrice(sh.free - tot) + ' till så blir det fri frakt.</small>' : '') +
+    (nx && (left == null || nx.n - base <= left - n) ? '<small>' + (nx.n - base) + ' till ger ' + nx.p + ' % rabatt.</small>' : '') + (g && (shopTiers(it).length || (sh && sh.mode === 'split')) ? '<small>Priset följer gruppens antal och blir fast när gruppköpet bekräftas.</small>' : '');
   var b = document.getElementById('sh-buy'); if(b) b.disabled = !n;
 }
 function shopQLines(it) { var q = shopQState(it), vs = it.variants || []; return (vs.length ? vs : [null]).map(function(v, i){ return { variant: v, qty: q[i] || 0 }; }).filter(function(l){ return l.qty > 0; }); }
@@ -21034,7 +21049,7 @@ function shopDetailHTML() {
   var h = '<button class="btn btn-sm" style="margin-bottom:10px" onclick="_shop.id=null;renderShop()"><i class="ti ti-arrow-left"></i> Tillbaka</button>';
   if((it.imgs || []).length) h += '<div class="sh-gal">' + it.imgs.map(function(u){ return '<img src="' + esc(u) + '" onclick="openImageLightbox(this.src)" alt="">'; }).join('') + '</div>';
   h += '<div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px;margin-top:8px"><div style="font-size:18px;font-weight:800;min-width:0">' + esc(it.title) + '</div><div style="font-size:18px;font-weight:800;color:var(--green-dark);white-space:nowrap">' + shopPrice(it.price) + '</div></div>' +
-    '<div style="font-size:12px;color:var(--text-2);margin:2px 0 8px">' + (it.kind === 'club' ? '<i class="ti ti-building-store"></i> Klubbshoppen' : '<i class="ti ti-user"></i> Säljs av ' + esc(ecoUserName(it.seller))) + (left != null ? ' · ' + left + ' kvar' : '') + (sold ? ' · <b>såld</b>' : '') + '</div>' +
+    '<div style="font-size:12px;color:var(--text-2);margin:2px 0 8px">' + (it.kind === 'club' ? '<i class="ti ti-building-store"></i> Klubbshoppen' : '<i class="ti ti-user"></i> Säljs av ' + esc(ecoUserName(it.seller))) + (left != null ? ' · ' + left + ' kvar' : '') + (sold ? ' · <b>såld</b>' : '') + (shopShipOn(it) ? '<div>' + shopShipTxt(it) + '</div>' : '') + '</div>' +
     (it.desc ? '<div style="font-size:14px;white-space:pre-wrap;margin-bottom:10px">' + esc(it.desc) + '</div>' : '');
   if(g) { var q = shopQty(it), pct = Math.min(100, Math.round(q * 100 / (g.min || 1)));
     h += '<div style="padding:10px 12px;border-radius:12px;border:1.5px solid ' + (g.status === 'go' ? '#1D9E75' : g.status === 'cancelled' ? 'var(--border)' : '#E8A33D') + ';margin-bottom:10px"><b style="font-size:13px"><i class="ti ti-users-group"></i> Gruppköp – minst ' + g.min + ' st</b>' +
@@ -21050,7 +21065,7 @@ function shopDetailHTML() {
       h += '<div style="padding:10px 12px;border-radius:12px;border:1.5px solid #1D9E75;margin-bottom:8px"><div class="row" style="justify-content:space-between;gap:8px"><b style="font-size:13px">Betala hela köpet · ' + bk.reduce(function(a, x){ return a + (Number(x.qty) || 1); }, 0) + ' st</b><b>' + shopPrice(bt) + '</b></div>' +
         (nr ? '<div style="font-size:12px;margin-top:6px">Swisha <b>' + shopPrice(bt) + '</b> till <b>' + esc(shopSwishName(it)) + '</b> (' + esc(nr) + ')</div>' : '<div style="font-size:12px;color:#B45309;margin-top:6px">Klubbhuset har inget Swish-nummer inlagt än.</div>') +
         '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + (nr ? '<a class="btn btn-sm btn-primary" style="text-decoration:none" href="' + swishLink(nr, bt, 'Shop ' + it.title) + '" onclick="shopSwishGo(\'' + it.id + '\',\'' + o.bid + '\')"><i class="ti ti-brand-cashapp"></i> Öppna Swish</a>' : '') + '<button class="btn btn-sm" onclick="shopReport(\'' + it.id + '\',\'' + o.bid + '\')"><i class="ti ti-check"></i> Jag har betalat</button></div></div>'; } }
-    h += '<div style="padding:10px 12px;border-radius:12px;background:var(--surface2);margin-bottom:8px"><div class="row" style="justify-content:space-between;gap:8px"><b style="font-size:13px">Din ' + (it.kind === 'used' ? 'reservation' : 'beställning') + (o.variant ? ' · ' + esc(o.variant) : '') + (o.qty > 1 ? ' · ' + o.qty + ' st' : '') + '</b>' + '<span style="flex:none;white-space:nowrap">' + shopDiscTag(it, o) + ' <b>' + shopPrice(amt) + '</b></span></div>' +
+    h += '<div style="padding:10px 12px;border-radius:12px;background:var(--surface2);margin-bottom:8px"><div class="row" style="justify-content:space-between;gap:8px"><b style="font-size:13px">Din ' + (it.kind === 'used' ? 'reservation' : 'beställning') + (o.variant ? ' · ' + esc(o.variant) : '') + (o.qty > 1 ? ' · ' + o.qty + ' st' : '') + '</b>' + '<span style="flex:none;white-space:nowrap">' + shopDiscTag(it, o) + ' <b>' + shopPrice(amt) + '</b>' + shopShipTag(it, o) + '</span></div>' +
       (it.kind === 'club' ? '<div style="margin-top:4px">' + (o.no ? '<span style="font-size:11px;color:var(--text-3)">Order #' + o.no + ' · </span>' : '') + shopStateBadge(shopState(it, o)) + (o.eta ? ' <span style="font-size:11px;color:var(--text-3)">· väntas ' + esc(o.eta) + '</span>' : '') + '</div>' + shopTimelineHTML(it, o)
         : '<div style="font-size:12px;color:var(--text-2);margin-top:2px">' + { reserved: 'Inte betald än', reported: 'Du har sagt att du betalat – väntar på bekräftelse', paid: 'Betald ✓', done: 'Klar ✓' }[o.st] + '</div>') +
       (canPay ? (nr ? '<div style="font-size:12px;margin-top:6px">Swisha <b>' + shopPrice(amt) + '</b> till <b>' + esc(shopSwishName(it)) + '</b> (' + esc(nr) + ')</div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><a class="btn btn-sm btn-primary" style="text-decoration:none" href="' + swishLink(nr, amt, 'Shop ' + it.title + (o.variant ? ' ' + o.variant : '')) + '" onclick="shopSwishGo(\'' + it.id + '\',\'' + o.id + '\')"><i class="ti ti-brand-cashapp"></i> Öppna Swish</a><button class="btn btn-sm" onclick="shopReport(\'' + it.id + '\',\'' + o.id + '\')"><i class="ti ti-check"></i> Jag har betalat</button></div>'
@@ -21075,7 +21090,7 @@ function shopManageHTML(it) {
     if((it.variants || []).length && it.kind === 'club') { var per = {}; os.forEach(function(o){ per[o.variant || '–'] = (per[o.variant || '–'] || 0) + (Number(o.qty) || 1); });
       h += '<div style="font-size:12px;padding:6px 10px;border-radius:10px;background:var(--surface2);margin-bottom:6px"><b>Att beställa:</b> ' + Object.keys(per).map(function(k){ return esc(k) + ' × ' + per[k]; }).join(' · ') + '</div>'; }
     h += os.map(function(o){ var amt = shopAmt(it, o), lbl = { reserved: g && g.status === 'open' ? 'ANMÄLD' : 'EJ BETALD', reported: 'SÄGER BETALD', paid: 'BETALD', done: 'UTLÄMNAD' }[o.st], col = { reserved: 'var(--text-3)', reported: '#B45309', paid: '#1D9E75', done: '#1D9E75' }[o.st];
-      return '<div class="row" style="justify-content:space-between;align-items:center;gap:6px;padding:7px 2px;border-top:1px solid var(--border)"><span style="font-size:13px;min-width:0">' + esc(ecoUserName(o.u)) + (o.variant ? ' · ' + esc(o.variant) : '') + (o.qty > 1 ? ' · ' + o.qty + ' st' : '') + ' <span style="color:var(--text-3)">' + shopPrice(amt) + '</span>' + shopDiscTag(it, o) + '<br><span style="font-size:10.5px;font-weight:800;color:' + col + '">' + lbl + '</span></span>' +
+      return '<div class="row" style="justify-content:space-between;align-items:center;gap:6px;padding:7px 2px;border-top:1px solid var(--border)"><span style="font-size:13px;min-width:0">' + esc(ecoUserName(o.u)) + (o.variant ? ' · ' + esc(o.variant) : '') + (o.qty > 1 ? ' · ' + o.qty + ' st' : '') + ' <span style="color:var(--text-3)">' + shopPrice(amt) + '</span>' + shopDiscTag(it, o) + shopShipTag(it, o) + '<br><span style="font-size:10.5px;font-weight:800;color:' + col + '">' + lbl + '</span></span>' +
         '<span class="row" style="gap:4px;flex-shrink:0">' + (o.st === 'reserved' || o.st === 'reported' ? '<button class="btn btn-sm' + (o.st === 'reported' ? ' btn-primary' : '') + '" style="padding:3px 8px" onclick="shopSetSt(\'' + it.id + '\',\'' + o.id + '\',\'paid\')">Betald</button>' : '') +
           (o.st === 'paid' ? '<button class="btn btn-sm" style="padding:3px 8px" onclick="shopSetSt(\'' + it.id + '\',\'' + o.id + '\',\'done\')">' + (it.kind === 'used' ? 'Såld' : 'Utlämnad') + '</button>' : '') +
           (o.st !== 'done' ? '<button class="btn btn-sm" style="padding:3px 7px;color:#dc2626" aria-label="Stryk" onclick="shopCancel(\'' + it.id + '\',\'' + o.id + '\')"><i class="ti ti-x"></i></button>' : '') + '</span></div>'; }).join('');
@@ -21111,12 +21126,14 @@ function shopOrder(id) {
   var sd0 = shopData(), bid = lines.length > 1 ? 'b' + ecoId() : null, pct = shopTierPct(it, q), made = []; it.orders = it.orders || [];
   lines.forEach(function(l){ sd0.seq = (sd0.seq || 0) + 1; // release 749: ordernummer
     var o = { id: ecoId(), no: sd0.seq, u: me, qty: l.qty, variant: l.variant, at: Date.now(), st: 'reserved' }; if(bid) o.bid = bid; if(it.kind === 'club' && !g) o.disc = pct; it.orders.push(o); made.push(o); });
+  var shm = shopShipOn(it); if(shm && shm.mode === 'unit') made.forEach(function(o){ o.ship = shm.kr * o.qty; }); else if(shm && shm.mode === 'order') made.forEach(function(o, i){ o.ship = i ? 0 : shopShipCalc(it, q, made.reduce(function(a, x){ return a + shopGoods(it, x); }, 0)); });
+  var frs = made.reduce(function(a, o){ return a + shopShip(it, o); }, 0);
   _shop.qid = null; save(); renderShop();
   var who = ecoUserName(me), amt = made.reduce(function(a, o){ return a + shopAmt(it, o); }, 0), v = lines.length > 1 ? lines.map(function(l){ return l.variant + ' × ' + l.qty; }).join(', ') : lines[0].variant;
   if(it.kind === 'used') shopPush([it.seller], '🛍️ Någon vill köpa: ' + it.title, who + ' vill köpa din ' + it.title + ' för ' + shopPrice(it.price) + '. Swish-betalningen kommer till dig.');
   else if(g) { var tot = shopQty(it); shopPush(shopMerchUsers(), '👥 Gruppköp: ' + it.title, who + ' är med (' + (v ? v + ', ' : '') + q + ' st). Nu ' + tot + ' av ' + g.min + '.' + (tot >= g.min ? ' Minimum är nått!' : ''));
     try { showPushToast('Du är med i gruppköpet', 'Du betalar när gruppköpet är bekräftat.'); } catch(x) {} }
-  else shopPush(shopMerchUsers(), '🛒 Ny beställning: ' + it.title, who + ' – ' + (v ? v + ', ' : '') + q + ' st, ' + shopPrice(amt) + (pct ? ' (' + pct + ' % mängdrabatt)' : '') + '.');
+  else shopPush(shopMerchUsers(), '🛒 Ny beställning: ' + it.title, who + ' – ' + (v ? v + ', ' : '') + q + ' st, ' + shopPrice(amt) + (pct ? ' (' + pct + ' % mängdrabatt)' : '') + (frs ? ', varav frakt ' + shopPrice(frs) : '') + '.');
 }
 var _shopSwishPending = null;
 function shopSwishGo(id, oid) { _shopSwishPending = { id: id, oid: oid, at: Date.now() }; }
@@ -21136,18 +21153,20 @@ function shopCancel(id, oid) {
   var it = shopFind(id), o = it && (it.orders || []).find(function(x){ return x.id === oid; }); if(!o) return; var mine = o.u === currentUser.username;
   if(!mine && !shopCanManage(it)) return;
   if(!confirm(mine ? 'Ångra din ' + (it.kind === 'used' ? 'reservation' : 'beställning') + '?' : 'Stryk ' + ecoUserName(o.u) + 's beställning?')) return;
-  var rest = mine && o.bid && o.disc != null ? it.orders.filter(function(x){ return x.bid === o.bid && x !== o && shopActive(x); }) : [], np = 0;
-  if(rest.length && rest.every(function(x){ return x.st === 'reserved'; })) { // ångrar man en del av köpet räknas rabatten om på det som är kvar
-    np = Math.min(o.disc, shopTierPct(it, rest.reduce(function(a, x){ return a + (Number(x.qty) || 1); }, 0)));
-    if(np !== o.disc && !confirm('Med färre varor blir rabatten ' + np + ' % i stället för ' + o.disc + ' % på resten av köpet. Fortsätta?')) return;
-    rest.forEach(function(x){ x.disc = np; }); }
+  var rest = o.bid ? it.orders.filter(function(x){ return x.bid === o.bid && x !== o && x.st === 'reserved'; }) : [], othr = o.bid && it.orders.some(function(x){ return x.bid === o.bid && x !== o && shopActive(x) && x.st !== 'reserved'; });
+  if(rest.length && !othr && o.st === 'reserved') { // stryks en del av köpet räknas rabatt och frakt om på det som är kvar (säljaren kan inte göra resten dyrare)
+    var rq = rest.reduce(function(a, x){ return a + (Number(x.qty) || 1); }, 0), sum = function(l){ return l.reduce(function(a, x){ return a + (Number(x.ship) || 0); }, 0); }, d0 = o.disc, np = mine && d0 != null ? Math.min(d0, shopTierPct(it, rq)) : d0;
+    var sm = shopShipOn(it), ord = sm && sm.mode === 'order' && !rest.some(function(x){ return x.ship; }), f0 = sum(rest) + (Number(o.ship) || 0), nf = !ord ? sum(rest) : !mine || it.group ? f0 : shopShipCalc(it, rq, rest.reduce(function(a, x){ return a + shopCalc(it.price, x.qty, np); }, 0));
+    var ch = []; if(np !== d0) ch.push('rabatten ' + np + ' % i stället för ' + d0 + ' %'); if(ord && nf > f0) ch.push('frakten ' + shopPrice(nf));
+    if(ch.length && !confirm('Med färre varor blir ' + ch.join(' och ') + ' på resten av köpet. Fortsätta?')) return;
+    rest.forEach(function(x, i){ if(np !== d0) x.disc = np; if(ord) x.ship = i ? 0 : nf; }); }
   o.st = 'cancelled'; o.cancelledAt = Date.now(); save(); renderShop();
   if(mine) shopPush(it.kind === 'used' ? [it.seller] : shopMerchUsers(), '↩️ Ångrat: ' + it.title, ecoUserName(o.u) + ' ångrade sig.'); else shopPush([o.u], '↩️ ' + it.title, 'Din ' + (it.kind === 'used' ? 'reservation' : 'beställning') + ' är struken.');
 }
 function shopSetSt(id, oid, st) {
   var it = shopFind(id), o = it && (it.orders || []).find(function(x){ return x.id === oid; }); if(!o || !shopCanManage(it)) return;
   if(st === 'paid' && it.kind === 'club' && (ecoPeek() || {}).closings && ecoClosed(ecoPeek(), hcpTodayISO())) { alert('Räkenskapsåret är stängt.'); return; }
-  if(st === 'paid' && o.disc == null) o.disc = shopDisc(it, o); // release 782: betalt belopp ändras aldrig i efterhand av gruppens antal
+  if(st === 'paid') { var lk = [shopDisc(it, o), shopShip(it, o)]; if(o.disc == null) o.disc = lk[0]; if(o.ship == null) o.ship = lk[1]; } // release 782: betalt belopp ändras aldrig i efterhand av gruppens antal
   o.st = st; if(st === 'paid') { o.paidAt = Date.now(); o.paidBy = currentUser.username; } if(st === 'done') o.doneAt = Date.now();
   if(st === 'done' && it.kind === 'used') it.status = 'sold';
   save(); renderShop();
@@ -21170,9 +21189,9 @@ function shopRemove(id) {
 function shopGroupGo(id) {
   var it = shopFind(id); if(!it || !isMerch() || !it.group) return; var q = shopQty(it);
   if(!confirm((q < it.group.min ? 'Minimum (' + it.group.min + ') är inte nått – bara ' + q + ' st. Genomföra ändå?\n\n' : '') + 'Bekräfta gruppköpet? Alla ' + (it.orders || []).filter(shopActive).length + ' som är med får en notis om att betala.' + (shopTierPct(it, q) ? '\n\nRabatten låses på ' + shopTierPct(it, q) + ' %: ' + shopUnit(it, shopTierPct(it, q)) + '/st.' : ''))) return;
-  it.group.disc = shopTierPct(it, q); it.group.status = 'go'; it.group.goAt = Date.now(); save(); // rabatten låses renderShop();
+  shopShipLock(it); it.group.disc = shopTierPct(it, q); it.group.status = 'go'; it.group.goAt = Date.now(); save(); // rabatten låses renderShop();
   var users = (it.orders || []).filter(shopActive).map(function(o){ return o.u; });
-  shopPush(users, '🎉 Gruppköpet blir av: ' + it.title, 'Betala din del med Swish i Shoppen (' + shopUnit(it, it.group.disc) + '/st' + (it.group.disc ? ', ' + it.group.disc + ' % rabatt' : '') + ').');
+  shopPush(users, '🎉 Gruppköpet blir av: ' + it.title, 'Betala din del med Swish i Shoppen (' + shopUnit(it, it.group.disc) + '/st' + (it.group.disc ? ', ' + it.group.disc + ' % rabatt' : '') + (shopShipOn(it) ? ' + frakt' : '') + ').');
 }
 function shopGroupCancel(id) {
   var it = shopFind(id); if(!it || !isMerch() || !it.group || !confirm('Avbryta gruppköpet? Alla som är med får en notis.')) return;
@@ -21182,11 +21201,11 @@ function shopGroupCancel(id) {
 function shopRemind(id) {
   var it = shopFind(id); if(!it || !shopCanManage(it)) return; var g = it.group;
   var us = (it.orders || []).filter(function(o){ return o.st === 'reserved' && (!g || g.status === 'go'); }).map(function(o){ return o.u; }); if(!us.length || !confirm('Påminn ' + us.length + ' som inte betalat?')) return;
-  shopPush(us, '⏰ Påminnelse: ' + it.title, (g ? 'Betala ' + shopUnit(it, g.disc) + '/st' : shopTiers(it).length ? 'Betala din beställning' : 'Betala ' + shopPrice(it.price) + '/st') + ' med Swish i Shoppen.'); try { showPushToast('Påminnelse skickad', us.length + ' fick en notis.'); } catch(x) {}
+  shopPush(us, '⏰ Påminnelse: ' + it.title, (g ? 'Betala ' + shopUnit(it, g.disc) + '/st' : shopTiers(it).length ? 'Betala din beställning' : 'Betala ' + shopPrice(it.price) + '/st') + (shopShipOn(it) && (g || !shopTiers(it).length) ? ' + frakt' : '') + ' med Swish i Shoppen.'); try { showPushToast('Påminnelse skickad', us.length + ' fick en notis.'); } catch(x) {}
 }
 function shopCsv(id) {
   var it = shopFind(id); if(!it) return; var q = function(v){ v = String(v == null ? '' : v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  var L = ['Namn;Variant;Antal;Rabatt %;Belopp;Status'].concat((it.orders || []).filter(shopActive).map(function(o){ return [ecoUserName(o.u), o.variant || '', o.qty || 1, shopDisc(it, o), shopAmt(it, o), { reserved: 'Ej betald', reported: 'Säger betald', paid: 'Betald', done: 'Utlämnad' }[o.st]].map(q).join(';'); }));
+  var L = ['Namn;Variant;Antal;Rabatt %;Frakt;Belopp;Status'].concat((it.orders || []).filter(shopActive).map(function(o){ return [ecoUserName(o.u), o.variant || '', o.qty || 1, shopDisc(it, o), shopShip(it, o), shopAmt(it, o), { reserved: 'Ej betald', reported: 'Säger betald', paid: 'Betald', done: 'Utlämnad' }[o.st]].map(q).join(';'); }));
   ecoDownload('\ufeff' + L.join('\r\n'), 'text/csv;charset=utf-8', 'shop-' + it.title.replace(/[^a-z0-9åäö]+/gi, '-') + '.csv');
 }
 // ── Lägga upp / ändra ───────────────────────────────────────────────────────
@@ -21199,6 +21218,7 @@ function shopDraftSync() {
   var dr = _shop.draft, v = function(id){ var e = document.getElementById(id); return e ? e.value : null; }, c = function(id){ var e = document.getElementById(id); return e ? e.checked : null; };
   ['title', 'desc', 'price', 'stock'].forEach(function(k){ var x = v('shd-' + k); if(x != null) dr[k] = x; });
   var va = v('shd-var'); if(va != null) dr.variants = va.split(',').map(function(x){ return x.trim(); }).filter(Boolean);
+  var sk = v('shd-ship'); if(sk != null) { dr.ship = { kr: sk, mode: v('shd-smode') || (dr.ship && dr.ship.mode) || 'order', free: v('shd-sfree') != null ? v('shd-sfree') : (dr.ship && dr.ship.free) || '' }; }
   var tc = c('shd-tier'); if(tc != null) { var trs = [].slice.call(document.querySelectorAll('.shd-tr')); if(!tc) dr.tiers = null; else dr.tiers = trs.length || dr.tiers ? trs.map(function(r){ var i = r.querySelectorAll('input'); return { n: i[0].value, p: i[1].value }; }) : [[2, 10], [10, 20], [20, 30], [50, 40], [100, 50]].map(function(x){ return { n: x[0], p: x[1] }; }); }
   var gc = c('shd-grp'); if(gc != null) { if(gc) { dr.group = dr.group || { min: 10, deadline: '', status: 'open' }; var mn = v('shd-min'), dl = v('shd-dl'); if(mn != null) dr.group.min = Math.max(2, Math.round(Number(mn) || 10)); if(dl != null) dr.group.deadline = dl; } else if(!dr.group || dr.group.status === 'open') dr.group = null; }
   var ac = v('shd-acct'); if(ac != null) dr.acct = ac || null;
@@ -21220,6 +21240,11 @@ function renderShopForm() {
       '<label class="row" style="gap:8px;align-items:center;font-size:13px;margin:6px 0"><input type="checkbox" id="shd-grp"' + (dr.group ? ' checked' : '') + ' onchange="shopDraftSync();renderShopForm()"> <b>Gruppköp</b> – beställs bara om tillräckligt många är med</label>';
     if(dr.group) h += '<div class="row" style="gap:10px;padding-left:24px"><div class="field" style="flex:1"><label>Minst antal</label><input id="shd-min" type="number" min="2" value="' + esc(dr.group.min || 10) + '"></div><div class="field" style="flex:1.3"><label>Beställ senast</label><input id="shd-dl" type="date" value="' + esc(dr.group.deadline || '') + '"></div></div>' +
       '<div style="font-size:11px;color:var(--text-3);padding-left:24px;margin-bottom:6px">Spelarna anmäler sig utan att betala. När minimum är nått trycker du Gruppköpet blir av – då får alla en notis om att betala.</div>';
+    var ds = dr.ship || { kr: '', mode: 'order', free: '' }, dm = ds.mode === 'split' && !dr.group ? 'order' : ds.mode;
+    h += '<div class="row" style="gap:10px;align-items:flex-end"><div class="field" style="flex:1"><label>Frakt (kr, valfritt)</label><input id="shd-ship" type="number" inputmode="numeric" min="0" step="1" value="' + esc(ds.kr == null ? '' : ds.kr) + '" placeholder="0"></div><div class="field" style="flex:1.4"><label>Frakten läggs på</label><select id="shd-smode" onchange="shopDraftSync();renderShopForm()">' +
+      [['order', 'Per köp'], ['unit', 'Per styck']].concat(dr.group ? [['split', 'Totalt, delas på gruppen']] : []).map(function(x){ return '<option value="' + x[0] + '"' + (dm === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div></div>' +
+      (dm === 'order' && !dr.group ? '<div class="field"><label>Fri frakt från (kr, valfritt)</label><input id="shd-sfree" type="number" inputmode="numeric" min="0" step="1" value="' + esc(ds.free || '') + '" placeholder="T.ex. 599"></div>' : '') +
+      (dm === 'split' ? '<div style="font-size:11px;color:var(--text-3);margin:-4px 0 8px">Skriv hela fraktkostnaden. Den delas efter antal och låses när du bekräftar gruppköpet.</div>' : '');
     if(ecoLv() >= 3) h += '<div class="field"><label>Bokförs på konto</label>' + ecoAcctSelect(ecoPeek() || ecoData(), 'shd-acct', dr.acct || 'cash').replace('<select id="shd-acct">', '<select id="shd-acct">') + '<div style="font-size:11px;color:var(--text-3)">T.ex. ett intäktsprojekt för merchandise.</div></div>';
   } else h += '<div style="font-size:12px;color:var(--text-2);margin:-2px 0 8px"><i class="ti ti-brand-cashapp"></i> Köparen swishar direkt till dig. ' + ((findUser(currentUser.username) || {}).swish ? 'Numret i din profil används.' : '<b style="color:#B45309">Lägg in ditt Swish-nummer i Min profil</b> så kan köparen betala direkt från appen.') + '</div>';
   h += '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="renderShop()">Avbryt</button><button class="btn btn-primary" onclick="shopSave()">' + (dr.id ? 'Spara' : 'Lägg upp') + '</button></div>';
@@ -21243,14 +21268,20 @@ function shopSave() {
     if(tiers.some(function(t){ return !(t.n >= 2) || !(t.p > 0 && t.p < 100); })) { alert('Mängdrabatt: varje nivå behöver ett antal från 2 och en rabatt mellan 1 och 99 %.'); return; }
     if(tiers.some(function(t, i){ return i && (t.n === tiers[i - 1].n || t.p <= tiers[i - 1].p); })) { alert('Mängdrabatt: varje nivå ska ha ett högre antal och en högre rabatt än den förra.'); return; }
   }
+  var ship = null;
+  if(dr.kind === 'club' && dr.ship && String(dr.ship.kr == null ? '' : dr.ship.kr).trim() !== '') {
+    var sk = Math.round(Number(dr.ship.kr)), sf = Math.round(Number(dr.ship.free) || 0), sm = dr.ship.mode === 'split' && !dr.group ? 'order' : dr.ship.mode;
+    if(!(sk >= 0) || sf < 0) { alert('Frakten måste vara 0 kr eller mer.'); return; }
+    if(sk) ship = { kr: sk, mode: sm, free: sm === 'order' && !dr.group && sf ? sf : null };
+  }
   var isNew = !dr.id, it = isNew ? { id: ecoId(), kind: dr.kind, seller: currentUser.username, orders: [], status: 'active', at: Date.now() } : shopFind(dr.id); if(!it) return;
   it.title = dr.title.trim().slice(0, 60); it.desc = (dr.desc || '').trim().slice(0, 600); it.price = price; it.imgs = (dr.imgs || []).slice(0, 4);
-  if(it.kind === 'club' && !isNew && !!it.group !== !!dr.group) (it.orders || []).forEach(function(o){ if(o.disc == null) o.disc = shopDisc(it, o); }); // redan lagda ordrar behåller sin rabatt
-  if(it.kind === 'club') { it.tiers = tiers && tiers.length ? tiers : null; _shop.qid = null; it.variants = dr.variants || []; it.stock = dr.stock === '' || dr.stock == null ? null : Math.max(0, Math.round(Number(dr.stock))); it.group = dr.group || null; it.acct = dr.acct || null; }
+  if(it.kind === 'club' && !isNew && !!it.group !== !!dr.group) (it.orders || []).forEach(function(o){ var lk = [shopDisc(it, o), shopShip(it, o)]; o._lk = lk; }), (it.orders || []).forEach(function(o){ if(!o._lk) return; if(o.disc == null) o.disc = o._lk[0]; if(o.ship == null) o.ship = o._lk[1]; delete o._lk; }); // redan lagda ordrar behåller sin rabatt
+  if(it.kind === 'club') { it.ship = ship; it.tiers = tiers && tiers.length ? tiers : null; _shop.qid = null; it.variants = dr.variants || []; it.stock = dr.stock === '' || dr.stock == null ? null : Math.max(0, Math.round(Number(dr.stock))); it.group = dr.group || null; it.acct = dr.acct || null; }
   if(isNew) d.items.push(it);
   save(); _shop.draft = null; _shop.tab = it.kind; _shop.id = it.id; renderShop();
   if(isNew && it.kind === 'club') { var all = clubUsers().filter(function(u){ return !u.inactive; }).map(function(u){ return u.username; });
-    if(confirm('Skicka en notis till alla medlemmar om den nya varan?')) shopPush(all, it.group ? '👥 Nytt gruppköp: ' + it.title : '🛍️ Nytt i klubbshoppen: ' + it.title, shopPrice(it.price) + (it.group ? ' – minst ' + it.group.min + ' st behövs' + (it.group.deadline ? ', beställ senast ' + dateShortSv(it.group.deadline, false) : '') : '') + (shopTierMax(it) ? ', upp till ' + shopTierMax(it) + ' % mängdrabatt' : '') + '. Mer → Shoppen.'); }
+    if(confirm('Skicka en notis till alla medlemmar om den nya varan?')) shopPush(all, it.group ? '👥 Nytt gruppköp: ' + it.title : '🛍️ Nytt i klubbshoppen: ' + it.title, shopPrice(it.price) + (it.group ? ' – minst ' + it.group.min + ' st behövs' + (it.group.deadline ? ', beställ senast ' + dateShortSv(it.group.deadline, false) : '') : '') + (shopTierMax(it) ? ', upp till ' + shopTierMax(it) + ' % mängdrabatt' : '') + (shopShipOn(it) ? (it.ship.mode === 'split' ? ', frakten delas' : ' ' + shopShipTxt(it)) : '') + '. Mer → Shoppen.'); }
 }
 // Klubbens betalda beställningar → intäkter i ekonomin
 function shopPostings(cid) {
@@ -21303,7 +21334,7 @@ function shopOrdersHTML() {
     var last = (o.msgs || []).slice(-1)[0];
     return '<div style="padding:9px 10px;border:1px solid var(--border);border-left:4px solid ' + (SHOP_STATES[x.k] || [0, '#999'])[1] + ';border-radius:10px;margin-bottom:7px;background:var(--surface)">' +
       '<div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><div style="font-size:13px;font-weight:700">' + (o.no ? '#' + o.no + ' · ' : '') + esc(it.title) + (o.variant ? ' · ' + esc(o.variant) : '') + (o.qty > 1 ? ' × ' + o.qty : '') + '</div>' +
-        '<div style="font-size:12px;color:var(--text-2)">' + esc(ecoUserName(o.u)) + ' · ' + new Date(o.at || 0).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }) + '</div></div><span style="white-space:nowrap;text-align:right"><b>' + shopPrice(amt) + '</b>' + shopDiscTag(it, o) + '</span></div>' +
+        '<div style="font-size:12px;color:var(--text-2)">' + esc(ecoUserName(o.u)) + ' · ' + new Date(o.at || 0).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }) + '</div></div><span style="white-space:nowrap;text-align:right"><b>' + shopPrice(amt) + '</b>' + shopDiscTag(it, o) + shopShipTag(it, o) + '</span></div>' +
       '<div style="margin-top:3px">' + shopStateBadge(x.k) + (o.eta ? ' <span style="font-size:11px;color:var(--text-3)">· väntas ' + esc(o.eta) + '</span>' : '') + '</div>' +
       (last ? '<div style="font-size:11px;color:var(--text-3);margin-top:2px"><i class="ti ti-message"></i> ”' + esc(last.text) + '”</div>' : '') +
       (acts ? '<div class="row" style="gap:5px;flex-wrap:wrap;margin-top:6px">' + acts + '</div>' : '') + '</div>'; }).join('');
@@ -21342,7 +21373,7 @@ function shopMsg(itId, oid) {
 }
 function shopCsvAll() {
   var q = function(v){ v = String(v == null ? '' : v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  var L = ['Order;Datum;Vara;Variant;Antal;Rabatt %;Belopp;Köpare;Status'].concat(shopAllOrders().map(function(x){ return [x.o.no ? '#' + x.o.no : '', new Date(x.o.at || 0).toLocaleDateString('sv-SE'), x.it.title, x.o.variant || '', x.o.qty || 1, shopDisc(x.it, x.o), shopAmt(x.it, x.o), ecoUserName(x.o.u), (SHOP_STATES[x.k] || [''])[0]].map(q).join(';'); }));
+  var L = ['Order;Datum;Vara;Variant;Antal;Rabatt %;Frakt;Belopp;Köpare;Status'].concat(shopAllOrders().map(function(x){ return [x.o.no ? '#' + x.o.no : '', new Date(x.o.at || 0).toLocaleDateString('sv-SE'), x.it.title, x.o.variant || '', x.o.qty || 1, shopDisc(x.it, x.o), shopShip(x.it, x.o), shopAmt(x.it, x.o), ecoUserName(x.o.u), (SHOP_STATES[x.k] || [''])[0]].map(q).join(';'); }));
   ecoDownload('\ufeff' + L.join('\r\n'), 'text/csv;charset=utf-8', 'shoppen-ordrar-' + hcpTodayISO() + '.csv');
 }
 // Köparens tidslinje
@@ -38101,6 +38132,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (783)',
+    items: [
+      { type: 'new', text: 'Klubbshoppen: lägg till frakt på en vara. Välj per köp (med gränsen för fri frakt om du vill), per styck eller, vid gruppköp, en totalsumma som delas på alla som är med. Frakten visas för köparen och räknas in i Swish-beloppet.' }
+    ]
+  },
   {
     date: '23 december 2026 (782)',
     items: [
