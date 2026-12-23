@@ -12574,6 +12574,7 @@ function homeTileImgHTML(img, gray) {
     '<img src="'+img+'" alt="" style="position:relative;display:block;width:100%;height:100%;object-fit:contain;padding:6px;box-sizing:border-box'+(gray?';filter:grayscale(60%)':'')+'">'+
   '</div>';
 }
+var _homeCardKey = '';
 function renderHomeNextRoundWidget() {
   try { setTimeout(rcpBoardUpdate, 0); } catch(e) {}
   try { renderHomeInvites(); } catch(e) { console.error('Inbjudningar', e); }
@@ -12650,6 +12651,8 @@ function renderHomeNextRoundWidget() {
 
   var done = myRoundSubmitted(t, e); // release 644
   var eyebrow = done ? '<i class="ti ti-circle-check"></i> Din rond är klar' + (e.closed ? '' : ' · deltävlingen pågår') : (info.isFuture ? 'Kommande runda' : 'Väntar på resultat från samtliga spelare'); // release 452
+  var keepKey = [currentUser && currentUser.username, t.id, e.id, info.groupIndex].join('|'), keep = {};
+  ['home-shcp-badge', 'home-submit-reminder'].forEach(function(id){ var n = document.getElementById(id); keep[id] = n ? n.innerHTML : ''; });
   el.innerHTML =
     '<div class="card' + (done ? ' home-done' : '') + (e.isMajor && !done ? ' home-major' : '') + '" style="margin-bottom:20px;padding:0;overflow:hidden;cursor:pointer;position:relative" onclick="goToEventOnTourPage(\''+t.id+'\',\''+e.id+'\')">'+
       '<div style="display:flex;align-items:stretch">'+
@@ -12676,13 +12679,15 @@ function renderHomeNextRoundWidget() {
         (info.groupIndex != null && !done ? '<button class="btn btn-sm" style="background:#123A4D;border-color:#123A4D;color:#fff;padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap" onclick="event.stopPropagation();goToMyLiveScoring(\''+t.id+'\',\''+e.id+'\','+info.groupIndex+')"><i class="ti ti-broadcast"></i> Live scoring</button>' : '')+
         homeSignupBtnHTML(t, info.eventIndex)+
         '<button class="btn btn-sm" style="padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap" onclick="event.stopPropagation();goToMySideBetsFromHome(\''+t.id+'\','+info.eventIndex+')"><i class="ti ti-target-arrow"></i> Side bets</button>'+
-        '<span id="home-live-table-btn"></span>'+
+        '<span id="home-live-table-btn"><button class="btn btn-sm" title="Live-tabell" onclick="event.stopPropagation();openLiveFollow(\''+e.id+'\',\''+t.id+'\')"><i class="ti ti-trophy" style="color:var(--gold)"></i> Tabell</button></span>'+ // release 787: ritas direkt (hämtades tidigare i efterhand, så att knapparna hoppade)
         (e.course ? ymGuideBtnHTML(e.course, 1, 'btn btn-sm', 'padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap') : '')+ // release 635
         '<button class="btn ' + (done ? '' : 'btn-primary ') + 'btn-sm" style="padding:4px 8px;font-size:11px;gap:4px;white-space:nowrap" onclick="event.stopPropagation();goToMyNextRound(\''+t.id+'\','+info.eventIndex+')"><i class="ti ti-' + (done ? 'file-check' : 'edit') + '"></i> ' + (done ? 'Mitt scorekort' : 'Mitt resultat') + '</button>'+
       '</div>'+
     '</div>'+
     '<div style="height:1px;background:var(--border);margin:0 0 20px"></div>';
-  checkHomeLiveTableButton(e.id, t.id);
+  // Release 787: SHCP och scorekortspåminnelsen ligger kvar medan de hämtas på nytt, så att kortet inte hoppar
+  ['home-shcp-badge', 'home-submit-reminder'].forEach(function(id){ var n = document.getElementById(id); if(n && keep[id] && keepKey === _homeCardKey) n.innerHTML = keep[id]; });
+  _homeCardKey = keepKey;
   if(info.groupIndex != null) checkHomeShcpBadge(t.id, e.id, info.groupIndex);
   if(info.groupIndex != null) checkHomeSubmitReminder(t.id, e.id, info.groupIndex);
 }
@@ -12702,9 +12707,9 @@ function checkHomeSubmitReminder(tourId, eid, gIdx) {
     return;
   }
   LIVE_SCORING_COL.doc(liveScoringDocId(eid, ensureTeeGroupId(g))).get().then(function(doc){
-    if(!doc.exists) return;
+    if(!doc.exists) { box(''); return; }
     var d = doc.data(), n = (d.holePars||[]).length || 18, sc = (d.scores||{})[myPi] || {};
-    for(var h=1; h<=n; h++){ if(typeof sc[h] !== 'number') return; }
+    for(var h=1; h<=n; h++){ if(typeof sc[h] !== 'number') { box(''); return; } }
     box('<div style="margin:0 14px;padding:12px;border-radius:10px;background:#FFF6E5;border:2px solid #E8A33D;text-align:center" onclick="event.stopPropagation()">' +
       '<div style="font-weight:800;color:#8A5A00;font-size:14px"><i class="ti ti-alert-triangle"></i> Din rond är klar – skicka in scorekortet</div>' +
       '<div style="font-size:12px;color:#8A5A00;margin:2px 0 8px">Resultatet räknas inte förrän det är inskickat.</div>' +
@@ -12859,29 +12864,6 @@ function resetMyShcpQuick(tourId, eid, gIdx) {
     closeModal();
     renderHomeNextRoundWidget();
   }).catch(function(err){ console.error('Kunde inte nollställa SHCP', err); alert('Kunde inte nollställa SHCP just nu.'); });
-}
-
-// Visar en "Live-tabell"-genväg i "Kommande runda"-rutan på startsidan, men BARA
-// om livescoringen faktiskt har startats (dvs. minst en spelare i minst en boll
-// har fått ett resultat inmatat för deltävlingen) - inte bara att en boll finns.
-// Ren ikonknapp (ingen text) för att ta minimalt utrymme bredvid "Live scoring"
-// som ska vara den tydliga, framträdande genvägen.
-function checkHomeLiveTableButton(eid, tourId) {
-  LIVE_SCORING_COL.where('eventId','==', eid).get().then(function(snap){
-    var started = snap.docs.some(function(doc){
-      var d = doc.data();
-      var scores = d.scores || {};
-      return Object.keys(scores).some(function(pi){
-        var holeScores = scores[pi] || {};
-        return Object.keys(holeScores).some(function(h){ return typeof holeScores[h] === 'number'; });
-      });
-    });
-    var el = document.getElementById('home-live-table-btn');
-    if(!el) return;
-    // Release 633: genvägen till livetabellen visas alltid – före start visar tabellen de anmälda som "Ej startat"
-    el.innerHTML = '<button class="btn btn-sm" title="Live-tabell" onclick="event.stopPropagation();openLiveFollow(\''+eid+'\',\''+tourId+'\')"><i class="ti ti-trophy" style="color:var(--gold)"></i> Tabell</button>';
-    void started;
-  }).catch(function(err){ console.error('Kunde inte kontrollera livescoring-status', err); });
 }
 
 function renderToursList() {
@@ -38185,6 +38167,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (787)',
+    items: [
+      { type: 'fix', text: 'Startsidan: knapparna i Kommande runda hoppar inte längre när man trycker på Hem.' }
+    ]
+  },
   {
     date: '23 december 2026 (786)',
     items: [
