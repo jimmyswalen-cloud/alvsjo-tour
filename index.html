@@ -4616,6 +4616,31 @@ function lqGet(u) {
   var v = null; try { v = localStorage.getItem(k); } catch(e) {}
   _lqMem[k] = v; return v;
 }
+// Release 797: rumsbilder som redan ligger i telefonen har en blob-adress. De saknade förhandsbilden, så rummet var
+// svart tills bilden packats upp (märks mest i lågströmsläge). lqFor hittar förhandsbilden även för dem.
+var _blobSrc = {};
+function lqFor(u) {
+  if(!u || !/^blob:/.test(u)) return lqGet(u);
+  if(!_blobSrc[u]) { for(var k in _roomBlobU) _blobSrc[_roomBlobU[k]] = k.replace(/#[SL]$/, ''); }
+  return _blobSrc[u] ? lqGet(_blobSrc[u]) : null;
+}
+// Förbereder bilderna i telefonen en i taget efter start: gör förhandsbilder som saknas och packar upp de vanligaste rummen
+var _roomPrepN = 0;
+function roomImgPrepare() {
+  var R = (S && S.roomImages) || {}, first = ['trophyLobby', 'shop', 'lockers', 'gamebook', 'stats', 'tours', 'binder', 'reception'];
+  var keys = first.concat(ROOM_IMG_LIST.map(function(x){ return x.k; }).filter(function(k){ return first.indexOf(k) < 0; }));
+  var have = keys.filter(function(k){ return R[k] && _roomBlobU[R[k]]; });
+  if(!have.length) { if(++_roomPrepN < 8) setTimeout(roomImgPrepare, 3000); return; }
+  var i = 0, px = 0, next = function(){
+    if(i >= have.length) return; if(document.hidden) { setTimeout(next, 3000); return; }
+    var k = have[i++], u = R[k], b = _roomBlobU[u], keep = first.indexOf(k) >= 0 && px < 24e6; // högst cirka 24 miljoner bildpunkter i minnet
+    if(!b || (!keep && lqGet(u))) { next(); return; }
+    var im = new Image(), done = function(ok){ try { if(ok && !lqGet(u)) lqMake(u, im); } catch(e) {} if(ok && keep) { px += im.naturalWidth * im.naturalHeight; _roomKeep.push(im); } setTimeout(next, 120); };
+    im.src = b; if(im.decode) im.decode().then(function(){ done(true); }, function(){ done(false); }); else { im.onload = function(){ done(true); }; im.onerror = function(){ done(false); }; }
+  };
+  next();
+}
+setTimeout(function(){ try { roomImgPrepare(); } catch(e) {} }, 2500);
 function lqMake(u, im) {
   var w = im.naturalWidth, h = im.naturalHeight; if(!w || !h) return;
   var cw = 28, ch = Math.max(8, Math.round(cw * h / w)), c = document.createElement('canvas'); c.width = cw; c.height = ch;
@@ -4688,9 +4713,9 @@ function lqApply(el) {
   try {
     var bg = el.style.backgroundImage; if(!bg) return;
     var mb = bg.match(/^url\(["']?([^"')]+)["']?\)$/);
-    if(mb && imgCacheable(mb[1])) { var ab = imgAbs(mb[1]), bb = _roomBlobU[ab + '#L']; if(bb) { el.style.backgroundImage = 'url("' + bb + '")'; return; } imgCacheQueue(ab, 1400); }
-    var m = bg.match(/^url\(["']?(https?:[^"')]+)["']?\)$/); if(!m) return;
-    var lq = lqGet(m[1]); if(!lq) return;
+    if(mb && imgCacheable(mb[1])) { var ab = imgAbs(mb[1]), bb = _roomBlobU[ab + '#L']; if(bb) { var l0 = lqFor(bb); el.style.backgroundImage = 'url("' + bb + '")' + (l0 ? ', url("' + l0 + '")' : ''); return; } imgCacheQueue(ab, 1400); }
+    var m = bg.match(/^url\(["']?((?:https?|blob):[^"')]+)["']?\)$/); if(!m) return;
+    var lq = lqFor(m[1]); if(!lq) return;
     el.style.backgroundImage = bg + ', url("' + lq + '")';
   } catch(e) {}
 }
@@ -4800,8 +4825,8 @@ function applyRoomImgCss() {
   var c = roomImg('cork'), l = roomImg('lockerOpen'), sig = c.length + ':' + l.length + ':' + c.slice(-24) + l.slice(-24);
   if(sig === _roomCssSig) return; _roomCssSig = sig;
   var r = document.documentElement.style;
-  r.setProperty('--img-cork', c ? 'url("' + c + '")' + (lqGet(c) ? ', url("' + lqGet(c) + '")' : '') : 'none');
-  r.setProperty('--img-locker-open', l ? 'url("' + l + '")' + (lqGet(l) ? ', url("' + lqGet(l) + '")' : '') : 'none');
+  r.setProperty('--img-cork', c ? 'url("' + c + '")' + (lqFor(c) ? ', url("' + lqFor(c) + '")' : '') : 'none');
+  r.setProperty('--img-locker-open', l ? 'url("' + l + '")' + (lqFor(l) ? ', url("' + lqFor(l) + '")' : '') : 'none');
 }
 try { applyRoomImgCss(); } catch(e) {}
 function roomImgsInCloud() { return ROOM_IMG_LIST.filter(function(x){ return S.roomImages && /^https?:/.test(S.roomImages[x.k] || ''); }).length; }
@@ -38467,6 +38492,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (797)',
+    items: [
+      { type: 'fix', text: 'Rummen (Troférummet, Shoppen, Omklädningsrummet med flera) var svarta en stund innan bakgrunden kom. Nu visas en suddig förhandsbild direkt, och de vanligaste rummen förbereds i bakgrunden efter start.' }
+    ]
+  },
   {
     date: '23 december 2026 (796)',
     items: [
