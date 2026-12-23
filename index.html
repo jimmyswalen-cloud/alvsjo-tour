@@ -5493,8 +5493,8 @@ function tbPhotoSync() {
   var el = document.getElementById('tb-photo'), scr = document.getElementById('app-screen'); if(!el) return;
   var t = null; try { t = getTour(); } catch(e) {}
   var src = t && (t.img || t.headerImg), on = src && scr && scr.classList.contains('tb'), cl = on && src === t.img && t.coverLogo && t.coverLogo.url ? t.coverLogo : null;
-  var sig = on ? [t.id, src, cl ? cl.url + cl.pos : '', t.name].join('|') : ''; if(el.dataset.sig === sig) return; el.dataset.sig = sig;
-  el.innerHTML = !on ? '' : '<div class="tb-ph"><button type="button" onclick="openImageLightbox(this.querySelector(\'img\').src)" aria-label="Visa tourens bild i helskärm"><img src="' + esc(fastImg(src)) + '" alt="' + esc(t.name || 'Tourens bild') + '" onerror="this.closest(\'.tb-ph\').remove()">' + (cl ? coverLogoOverlayHTML(cl.url, cl.pos, 110) : '') + '</button></div>';
+  var sig = on ? [t.id, src, cl ? cl.url + cl.pos : '', t.coverText ? JSON.stringify(t.coverText) : '', t.name].join('|') : ''; if(el.dataset.sig === sig) return; el.dataset.sig = sig;
+  el.innerHTML = !on ? '' : '<div class="tb-ph"><button type="button" onclick="openImageLightbox(this.querySelector(\'img\').src)" aria-label="Visa tourens bild i helskärm"><img src="' + esc(fastImg(src)) + '" alt="' + esc(t.name || 'Tourens bild') + '" onerror="this.closest(\'.tb-ph\').remove()">' + (cl ? coverLogoOverlayHTML(cl.url, cl.pos, 110) : '') + coverTextOverlayHTML(t.coverText) + '</button></div>';
 }
 function tourBinderRender() {
   try { setTimeout(tbPhotoSync, 0); } catch(e) {}
@@ -11508,6 +11508,57 @@ function tourSlotFieldHTML(slot, extraHtml) {
   h += '</div>';
   return h;
 }
+// ── TEXT PÅ BILDEN (release 792) ──────────────────────────────────────────
+// Snedställd skrivstil ovanpå tourens bild: t.coverText = { text, font, color, size, rot, x, y }.
+// Storlek i procent av bildens bredd och läge i procent, så att den ser likadan ut i alla format.
+var COVER_TEXT_FONTS = [['vibes', 'Skrivstil', "'Great Vibes','Snell Roundhand','Apple Chancery',cursive", 400], ['caveat', 'Handstil', "'Caveat','Segoe Print','Bradley Hand',cursive", 700], ['pacifico', 'Pensel', "'Pacifico','Brush Script MT',cursive", 400]];
+var COVER_TEXT_COLORS = [['#FFFFFF', 'Vit'], ['#F2C94C', 'Guld'], ['#FF8A3D', 'Orange'], ['#E53935', 'Röd'], ['#7ED957', 'Grön'], ['#6EC1FF', 'Blå'], ['#111111', 'Svart']];
+function coverTextFontLoad() { if(document.getElementById('cover-text-font')) return; try { var l = document.createElement('link'); l.id = 'cover-text-font'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Great+Vibes&family=Pacifico&family=Caveat:wght@700&display=swap'; document.head.appendChild(l); } catch(e) {} }
+function coverTextNorm(c) {
+  c = c || {}; var n = function(v, d, a, b){ v = Number(v); return Math.max(a, Math.min(b, isFinite(v) ? v : d)); };
+  return { text: String(c.text || '').slice(0, 40), font: COVER_TEXT_FONTS.some(function(f){ return f[0] === c.font; }) ? c.font : 'vibes', color: /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#FFFFFF',
+    size: n(c.size, 11, 4, 24), rot: n(c.rot, -8, -45, 45), x: n(c.x, 72, 0, 100), y: n(c.y, 74, 0, 100) };
+}
+function coverTextOverlayHTML(ct) {
+  if(!ct || !String(ct.text || '').trim()) return ''; coverTextFontLoad();
+  var c = coverTextNorm(ct), f = COVER_TEXT_FONTS.find(function(x){ return x[0] === c.font; }), k = parseInt(c.color.slice(1), 16);
+  var dark = ((k >> 16) * .3 + (k >> 8 & 255) * .59 + (k & 255) * .11) < 90, sh = dark ? '0 0 4px rgba(255,255,255,.75)' : '0 1px 2px rgba(0,0,0,.75),0 2px 8px rgba(0,0,0,.45)';
+  return '<span class="cv-tx" style="position:absolute;inset:0;overflow:hidden;pointer-events:none;container-type:size;display:block"><span style="position:absolute;left:' + c.x + '%;top:' + c.y + '%;transform:translate(-50%,-50%) rotate(' + c.rot + 'deg);white-space:nowrap;line-height:1.3;padding:0 .2em;font-family:' + f[2] + ';font-weight:' + f[3] + ';color:' + c.color + ';text-shadow:' + sh + ';font-size:' + (c.size * .85) + 'vw;font-size:' + c.size + 'cqw">' + esc(c.text.trim()) + '</span></span>';
+}
+function coverTextFieldHTML() {
+  var d = _editTourDraft, t = getTour(); coverTextFontLoad();
+  if(!('coverText' in d)) d.coverText = t && t.coverText ? Object.assign({}, t.coverText) : null;
+  var c = d.coverText = coverTextNorm(d.coverText), src = d.img || d.headerImg;
+  var lg = 'coverLogo' in d ? (d.coverLogo ? { url: d.coverLogo, pos: d.coverLogoPos || 'center' } : null) : (t && t.coverLogo && t.coverLogo.url ? t.coverLogo : null);
+  var sl = function(k, label, a, b, l, r){ return '<div style="margin-top:12px"><label for="ct-' + k + '" style="font-size:12px;color:var(--text-2)">' + label + '</label><div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:var(--text-3)">' + l + '</span><input type="range" id="ct-' + k + '" min="' + a + '" max="' + b + '" step="' + (k === 'size' ? .5 : 1) + '" value="' + c[k] + '" oninput="coverTextSet(\'' + k + '\',+this.value)" style="flex:1;min-width:0;margin:0;padding:0"><span style="font-size:11px;color:var(--text-3)">' + r + '</span></div></div>'; };
+  return '<hr class="divider"><div class="field"><label for="ct-text">Text på bilden (valfritt)</label>' +
+    '<input id="ct-text" type="text" maxlength="40" value="' + esc(c.text) + '" placeholder="t.ex. World Tour" oninput="coverTextSet(\'text\',this.value)">' +
+    (src ? '<div id="ct-prev" onpointerdown="coverTextDrag(event)" onpointermove="coverTextDrag(event)" style="position:relative;border-radius:10px;overflow:hidden;margin-top:10px;touch-action:none;cursor:move;user-select:none;-webkit-user-select:none"><img src="' + esc(src) + '" alt="" draggable="false" style="display:block;width:100%;height:auto;min-height:90px;max-height:240px;object-fit:cover;pointer-events:none">' + (lg && d.img ? coverLogoOverlayHTML(lg.url, lg.pos, 110) : '') + '<span id="ct-layer">' + coverTextOverlayHTML(c) + '</span></div>'
+      : '<p style="font-size:12px;color:var(--text-3);margin:8px 0 0">Välj en omslagsbild först, så visas texten på den här.</p>') +
+    '<div id="ct-more" style="' + (c.text.trim() ? '' : 'display:none') + '">' + (src ? '<p style="font-size:11px;color:var(--text-3);margin:4px 0 0">Dra med fingret på bilden för att flytta texten.</p>' : '') +
+      '<div style="display:flex;gap:6px;margin-top:10px">' + COVER_TEXT_FONTS.map(function(f){ return '<button type="button" class="ct-f" data-v="' + f[0] + '" aria-pressed="' + (c.font === f[0]) + '" onclick="coverTextSet(\'font\',\'' + f[0] + '\')" style="flex:1;min-width:0;height:46px;border-radius:10px;background:var(--surface);color:var(--text);cursor:pointer;font-family:' + f[2] + ';font-weight:' + f[3] + ';font-size:' + (f[0] === 'pacifico' ? 16 : 21) + 'px;border:2px solid ' + (c.font === f[0] ? 'var(--green-dark)' : 'var(--border)') + '">' + f[1] + '</button>'; }).join('') + '</div>' +
+      '<div style="display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap">' + COVER_TEXT_COLORS.map(function(x){ return '<button type="button" class="ct-c" data-v="' + x[0] + '" aria-label="' + x[1] + '" onclick="coverTextSet(\'color\',\'' + x[0] + '\')" style="width:32px;height:32px;padding:0;border-radius:50%;cursor:pointer;background:' + x[0] + ';border:1px solid rgba(0,0,0,.3);outline-offset:2px;outline:' + (c.color.toUpperCase() === x[0] ? '2px solid var(--green-dark)' : 'none') + '"></button>'; }).join('') +
+        '<label style="margin:0;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:400;cursor:pointer"><input type="color" id="ct-color" value="' + c.color + '" oninput="coverTextSet(\'color\',this.value)" style="width:36px;height:32px;padding:0;margin:0;border:none;background:none"> Egen</label></div>' +
+      sl('size', 'Storlek', 4, 24, 'Liten', 'Stor') + sl('rot', 'Lutning', -45, 45, 'Uppåt', 'Nedåt') +
+    '</div></div>';
+}
+function coverTextSet(k, v) {
+  if(!_editTourDraft) return; var c = _editTourDraft.coverText = coverTextNorm(_editTourDraft.coverText); c[k] = v;
+  var l = document.getElementById('ct-layer'), m = document.getElementById('ct-more'); if(l) l.innerHTML = coverTextOverlayHTML(c); if(m) m.style.display = c.text.trim() ? '' : 'none';
+  document.querySelectorAll('.ct-f').forEach(function(b){ var on = b.getAttribute('data-v') === c.font; b.style.borderColor = on ? 'var(--green-dark)' : 'var(--border)'; b.setAttribute('aria-pressed', on); });
+  document.querySelectorAll('.ct-c').forEach(function(b){ b.style.outline = b.getAttribute('data-v') === c.color.toUpperCase() ? '2px solid var(--green-dark)' : 'none'; });
+  var ci = document.getElementById('ct-color'); if(ci && k === 'color') ci.value = c.color;
+}
+var _ctDrag = null;
+function coverTextDrag(e) {
+  var el = document.getElementById('ct-prev'); if(!el || !_editTourDraft || !_editTourDraft.coverText || !_editTourDraft.coverText.text.trim()) return;
+  var c = _editTourDraft.coverText, r = el.getBoundingClientRect();
+  if(e.type === 'pointerdown') { _ctDrag = { id: e.pointerId, px: e.clientX, py: e.clientY, x: c.x, y: c.y }; try { el.setPointerCapture(e.pointerId); } catch(x) {} return; }
+  if(!_ctDrag || _ctDrag.id !== e.pointerId || !e.buttons) return;
+  c.x = Math.round(Math.max(0, Math.min(100, _ctDrag.x + (e.clientX - _ctDrag.px) / r.width * 100)) * 10) / 10;
+  c.y = Math.round(Math.max(0, Math.min(100, _ctDrag.y + (e.clientY - _ctDrag.py) / r.height * 100)) * 10) / 10;
+  document.getElementById('ct-layer').innerHTML = coverTextOverlayHTML(c);
+}
 function tourExtraImagesHTML() {
   var ht = _editTourDraft.headerText || 'auto';
   var sel = '<div style="margin-top:10px"><label style="font-size:12px;color:var(--text-2)">Tournamn över headerbilden</label>'+
@@ -11517,7 +11568,7 @@ function tourExtraImagesHTML() {
       '<option value="hide"'+(ht==='hide'?' selected':'')+'>Dölj tournamnet (visa bilden hel)</option>'+
     '</select>'+
     '<p style="font-size:11px;color:var(--text-3);margin:4px 0 0">Automatiskt: namnet visas över en egen headerbild, men döljs om du bara använder en bred logotyp som omslag.</p></div>';
-  return '<hr class="divider">'+tourSlotFieldHTML('header', sel)+tourSlotFieldHTML('tile','');
+  return coverTextFieldHTML()+'<hr class="divider">'+tourSlotFieldHTML('header', sel)+tourSlotFieldHTML('tile','');
 }
 function wireTourSlotInputs() {
   Object.keys(TOUR_IMG_SLOTS).forEach(function(slot){
@@ -11555,6 +11606,7 @@ function tourSlotClear(slot) {
 function applyTourExtraImages(t, draft) {
   if(!draft) return Promise.resolve();
   if(draft.headerText === 'show' || draft.headerText === 'hide') t.headerText = draft.headerText; else delete t.headerText;
+  if('coverText' in draft) { if(draft.coverText && draft.coverText.text.trim()) t.coverText = coverTextNorm(draft.coverText); else delete t.coverText; } // release 792
   return Promise.all(Object.keys(TOUR_IMG_SLOTS).map(function(slot){
     var cfg = TOUR_IMG_SLOTS[slot], want = draft[cfg.key] || null;
     if(!want) { t[cfg.key] = null; return Promise.resolve(); }
@@ -12900,7 +12952,7 @@ function renderToursList() {
     var totalCount = events.length;
     var closedCount = events.filter(function(e){return e.closed;}).length;
     return '<div class="tour-card" onclick="enterTour(\''+t.id+'\')">'+
-      (t.img?'<div style="position:relative"><img src="'+fastImg(t.img)+'" onload="fitCoverImg(this)"'+(tourStatusGroup(t)==='finished'?' class="event-banner-closed"':'')+' style="width:100%;height:110px;object-fit:cover;display:block">'+(t.coverLogo&&t.coverLogo.url?coverLogoOverlayHTML(t.coverLogo.url, t.coverLogo.pos, 110):'')+'</div>':'')+
+      (t.img?'<div style="position:relative"><img src="'+fastImg(t.img)+'" onload="fitCoverImg(this)"'+(tourStatusGroup(t)==='finished'?' class="event-banner-closed"':'')+' style="width:100%;height:110px;object-fit:cover;display:block">'+(t.coverLogo&&t.coverLogo.url?coverLogoOverlayHTML(t.coverLogo.url, t.coverLogo.pos, 110):'')+coverTextOverlayHTML(t.coverText)+'</div>':'')+
       '<div style="padding:14px 16px 16px">'+
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:2px">'+
           '<div style="font-weight:700;font-size:17px">'+t.name+'</div>'+
@@ -14411,6 +14463,15 @@ function wizStep3() {
   h += '</div>';
   h += '<button class="btn btn-sm" onclick="wizAddPts()" style="margin-bottom:8px"><i class="ti ti-plus"></i> Lägg till placering</button>';
 
+  // Release 790: hur många deltävlingar som räknas i OoM (samma t.bestRounds som under Inst.)
+  var regN = wiz.events.filter(function(e){ return !e.isFinal; }).length;
+  if(regN > 0) {
+    h += '<hr class="divider">';
+    h += '<h3>Bästa rundor (OoM)</h3>';
+    h += '<p style="font-size:13px;color:var(--text-2);margin-bottom:12px">Hur många av spelarens bästa deltävlingar räknas i OoM-totalen? 0 = alla räknas. Går att ändra senare under fliken Inst. i touren.</p>';
+    h += '<div class="row" style="gap:10px;align-items:center;margin-bottom:8px"><input type="number" inputmode="numeric" id="w-best-rounds" aria-label="Antal deltävlingar som räknas i OoM" min="0" max="'+regN+'" value="'+Math.min(wiz.bestRounds||0, regN)+'" style="width:90px;margin:0"><span style="font-size:13px;color:var(--text-2)">av '+regN+' deltävling'+(regN===1?'':'ar')+'</span></div>';
+  }
+
   if(hasFinal) {
     h += '<hr class="divider">';
     h += '<h3>Försprångstabell till final</h3>';
@@ -14460,6 +14521,8 @@ function wizStep3() {
   h += '<div class="field"><label>Andel av potten till totalvinnaren (%)</label><input type="number" id="w-total-win-pct" min="0" max="100" value="'+(wiz.totalWinPct!=null?wiz.totalWinPct:40)+'" style="width:100px"></div>';
   h += '</div>';
 
+  if(clubCutAllowed()) h += '<div class="section-title" style="margin-top:8px">Klubbens andel</div>' + clubCutFieldsHTML('w-club', wiz.clubCut || 0, ''); // release 791
+
   h += '<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">';
   h += '<button class="btn" onclick="wizStep3Back()"><i class="ti ti-arrow-left"></i> Föregående</button>';
   h += '<button class="btn" style="color:var(--danger-text)" onclick="wizCancel()">Avbryt</button>';
@@ -14467,6 +14530,7 @@ function wizStep3() {
   h += '<button class="btn btn-primary" onclick="wizFinish()"><i class="ti ti-check"></i> Skapa tour</button>';
   h += '</div>';
   showModal(h, false, true);
+  try { clubCutPreviewSync(); } catch(e) {}
 }
 
 function wizTogglePayoutMode() {
@@ -14487,10 +14551,13 @@ function wizStep3SaveCurrent() {
   if(wiz.finalTable.length) {
     wiz.finalTable = wiz.finalTable.map(function(_,i){ var el=document.getElementById('w-final-'+i); return el?(parseInt(el.value)||0):0; });
   }
+  var bestEl = document.getElementById('w-best-rounds');
+  if(bestEl) wiz.bestRounds = Math.max(0, Math.min(parseInt(bestEl.value)||0, wiz.events.filter(function(e){ return !e.isFinal; }).length));
   var feeEl = document.getElementById('w-fee');
   if(feeEl) wiz.fee = parseInt(feeEl.value)||0;
   var modeEl = document.querySelector('input[name="w-payout-mode"]:checked');
   if(modeEl) wiz.payoutMode = modeEl.value;
+  if(document.getElementById('w-club-on')) wiz.clubCut = clubCutRead('w-club');
   var perEventEl = document.getElementById('w-per-event-pct');
   if(perEventEl) wiz.perEventWinPct = parseInt(perEventEl.value)||0;
   var totalWinEl = document.getElementById('w-total-win-pct');
@@ -14545,11 +14612,13 @@ function wizFinish() {
       events: events,
       pointsScale: wiz.pointsScale,
       finalTable: wiz.finalTable || [],
+      bestRounds: wiz.eclectic ? 0 : (wiz.bestRounds || 0), // release 790
       fee: wiz.fee || 0,
       payoutMode: payoutMode,
       payouts: wiz.payouts || [60,25,15],
       perEventWinPct: wiz.perEventWinPct || 0,
       totalWinPct: wiz.totalWinPct || 0,
+      clubCut: (!wiz.eclectic && clubCutAllowed()) ? (wiz.clubCut || 0) : 0, // release 791
       payments: {},
       calYear: new Date().getFullYear(), calMonth: new Date().getMonth()
     };
@@ -16143,15 +16212,17 @@ function buildFeePotHTML(t) {
     '<div style="text-align:right"><div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.04em">Pott ('+paidCount+'/'+activePlayers.length+' betalat)</div><div style="font-size:24px;font-weight:800;color:var(--green-dark)">'+pot+' kr</div></div>'+
   '</div>';
 
+  var ofPot = wd.cut ? '% efter klubbens andel' : '% av potten';
+  if(wd.cut) h += '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:#E6F4EE;border-radius:10px;padding:10px 14px;margin:-8px 0 18px"><span style="font-size:13px;color:#0F6E56"><b>Till klubben</b> (ca '+wd.cut+' %)<br><span style="font-size:11px">Vinsterna är avrundade till tiotal kronor</span></span><b style="font-size:15px;color:#0F6E56;white-space:nowrap">'+wd.club+' kr</b></div>';
   if(mode === 'per_event') {
     h += '<div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Prisstruktur</div>';
     h += '<div style="display:flex;flex-direction:column;gap:2px;margin-bottom:16px">'+
       '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)">'+
-        '<span style="font-size:13px;color:var(--text-2)">Per delseger ('+(t.perEventWinPct||0)+'% av potten)</span>'+
+        '<span style="font-size:13px;color:var(--text-2)">Per delseger ('+(t.perEventWinPct||0)+ofPot+')</span>'+
         '<span style="font-size:13px;font-weight:700;color:var(--green-dark)">'+wd.perEventAmount+' kr</span>'+
       '</div>'+
       '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)">'+
-        '<span style="font-size:13px;color:var(--text-2)">Totalvinnare i OoM ('+(t.totalWinPct||0)+'% av potten)</span>'+
+        '<span style="font-size:13px;color:var(--text-2)">Totalvinnare i OoM ('+(t.totalWinPct||0)+ofPot+')</span>'+
         '<span style="font-size:13px;font-weight:700;color:var(--green-dark)">'+wd.totalAmount+' kr</span>'+
       '</div>'+
     '</div>';
@@ -16180,7 +16251,7 @@ function buildFeePotHTML(t) {
       (wd.payouts||[]).map(function(pct,i){
         return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)">'+
           '<span style="font-size:13px;color:var(--text-2)">Plats '+(i+1)+' ('+pct+'%)</span>'+
-          '<span style="font-size:13px;font-weight:700;color:var(--green-dark)">'+Math.round(pot*pct/100)+' kr</span>'+
+          '<span style="font-size:13px;font-weight:700;color:var(--green-dark)">'+wd.places[i]+' kr</span>'+
         '</div>';
       }).join('')+
     '</div>';
@@ -21638,7 +21709,7 @@ function ecoBookCheck() {
   ecoFeeTours().forEach(function(t){ if(!isTourConcluded(t) || ecoTourEndDate(t) < lim) return; var pr = ecoPotPrelim(t);
     remOnce('book_' + cid + '_' + t.id, function(){
       ecoLogWrite(cid, { area: 'Touravgift', act: 'auto', text: 'Prispotten för ' + ecoTourName(t) + ' bokförd – touren är avslutad', after: pr.paid + ' av ' + pr.n + ' betalda · ' + ecoKr(pr.sum), by: 'app', byName: 'Appen (automatiskt)' });
-      autoPush(cid, ecoStaff(d), '🏆 Prispotten bokförd: ' + ecoTourName(t), ecoKr(pr.sum) + ' i touravgifter (' + pr.paid + ' av ' + pr.n + ' betalda) ligger nu i ekonomin. Vinsterna kan betalas ut under Ekonomi → Konton.');
+      autoPush(cid, ecoStaff(d), '🏆 Prispotten bokförd: ' + ecoTourName(t), ecoKr(pr.sum) + ' i touravgifter (' + pr.paid + ' av ' + pr.n + ' betalda) ligger nu i ekonomin.' + (tourClubShare(t) ? ' Varav ' + ecoKr(tourClubShare(t)) + ' till klubben.' : '') + ' Vinsterna kan betalas ut under Ekonomi → Konton.');
     }); });
 }
 function ecoPostings(d) {
@@ -21651,7 +21722,10 @@ function ecoPostings(d) {
   ecoFeeTours().forEach(function(t){ if(!isTourConcluded(t)) return; var pl = getPlayersForTour(t), pay = t.payments || {}, td = ecoTourEndDate(t);
     var ch = (d.charges || []).find(function(c){ return c.kind === 'tour' && c.tourId === t.id; });
     pl.forEach(function(p, pi){ if(!p || !pay[pi]) return; var pd = ch && p.username && ch.paid && ch.paid[p.username];
-      P.push({ date: td, acct: 'pot:' + t.id, amount: Number(t.fee) || 0, kind: 'in', cat: 'Touravgifter', tour: t.id, groupText: 'Touravgifter ' + ecoTourName(t) }); }); });
+      P.push({ date: td, acct: 'pot:' + t.id, amount: Number(t.fee) || 0, kind: 'in', cat: 'Touravgifter', tour: t.id, groupText: 'Touravgifter ' + ecoTourName(t) }); });
+    var cs = tourClubShare(t); if(cs > 0) { // release 791: klubbens andel flyttas från prispotten till Kassan
+      P.push({ date: td, acct: 'cash', other: 'pot:' + t.id, amount: cs, kind: 'move', text: 'Klubbens andel – ' + ecoTourName(t) });
+      P.push({ date: td, acct: 'pot:' + t.id, other: 'cash', amount: -cs, kind: 'move', text: 'Klubbens andel – ' + ecoTourName(t) }); } });
   // 2b. Release 729: side bets som ingen vann och som klubbhuset valt att skicka till klubbkassan
   clubTours().forEach(function(t){ (t.events || []).forEach(function(e){ (e.sideBets || []).forEach(function(sb){
     if(sb.pushOutcome !== 'club') return; var v = (sb.participants || []).length * (sb.fee || 0) + (sb.carriedOverPot || 0); if(!(v > 0)) return;
@@ -21745,6 +21819,7 @@ function ecoPotHTML(d, a) {
   var wd = null; try { wd = computeTourWinnings(t); } catch(x) {}
   var out = ecoPaidOut(d, t.id), concl = isTourConcluded(t);
   var h = '<div style="font-size:12px;color:var(--text-2);margin:4px 0 8px">' + ecoKr(t.fee) + '/spelare · ' + paid + ' av ' + n + ' har betalat' + (concl ? ' · touren är avslutad' : '') + '</div>';
+  if(wd && wd.cut) h += '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;background:#E6F4EE;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px;color:#0F6E56"><span><b>Till klubben</b> (ca ' + wd.cut + ' %)<br><span style="font-size:11px">' + (concl ? 'Bokfört i Kassan' : 'Bokförs i Kassan när touren är avslutad') + '</span></span><b style="white-space:nowrap">' + ecoKr(wd.club) + '</b></div>';
   var winners = wd ? Object.keys(wd.winnings || {}).map(function(pi){ return { pi: parseInt(pi, 10), kr: Math.round(wd.winnings[pi] || 0) }; }).filter(function(x){ return x.kr > 0; }).sort(function(x, y){ return y.kr - x.kr; }) : [];
   if(!winners.length) return h + '<div style="font-size:12px;color:var(--text-3)">' + (concl ? 'Inga vinstpengar enligt tourens prisstruktur.' : 'Vinnarna och beloppen visas här när touren avgjorts.') + '</div>';
   h += '<div style="font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--text-2);margin:10px 0 4px">TOURVINSTER' + (concl ? '' : ' (PRELIMINÄRT)') + '</div>';
@@ -33244,6 +33319,73 @@ function computeOomStandingsWithLivePreview(t, liveByPi) {
 }
 
 // ── VINSTPENGAR (stödjer både prispott-läge och vinst-per-deltävling-läge) ──
+// Release 791: klubbens andel av prispotten (t.clubCut = procent, 0/saknas = av). Går bara att slå på när
+// klubbhuset har ekonominivå Avancerad. Vinsterna räknas på potten efter klubbens andel och avrundas till
+// närmaste tiotal kronor – klubben får resten, så att vinster + klubbens andel alltid går jämnt ut.
+var CLUB_CUT_DEFAULT = 5, CLUB_CUT_MAX = 50;
+function clubCutAllowed(t) { return ecoLv(t ? itemClub(t) : currentClubId()) >= 3 && !(t && (isRyderTour(t) || isEclecticTour(t))); }
+function clubCutClean(v) { return Math.max(1, Math.min(CLUB_CUT_MAX, parseInt(v, 10) || CLUB_CUT_DEFAULT)); }
+function tourPrizeSplit(t, pot) {
+  var cut = pot > 0 ? Math.max(0, Math.min(CLUB_CUT_MAX, Number(t.clubCut) || 0)) : 0, net = pot * (100 - cut) / 100;
+  var r = function(x){ return cut ? Math.round(+(x / 10).toFixed(6)) * 10 : Math.round(x); };
+  var res = { cut: cut, club: 0 }, sum, pct;
+  if((t.payoutMode || 'pot') === 'per_event') {
+    var n = (t.events || []).filter(function(e){ return !e.isFinal; }).length, ev = t.perEventWinPct || 0, tot = t.totalWinPct || 0;
+    res.perEvent = r(net * ev / 100); res.total = r(net * tot / 100); pct = ev * n + tot;
+    if(cut && pct <= 100 && res.perEvent * n + res.total > pot) { res.perEvent = Math.floor(net * ev / 1000) * 10; res.total = Math.floor(net * tot / 1000) * 10; }
+    sum = res.perEvent * n + res.total;
+  } else {
+    var po = t.payouts || [60,25,15];
+    res.places = po.map(function(p){ return r(net * p / 100); });
+    pct = po.reduce(function(q, p){ return q + p; }, 0); sum = res.places.reduce(function(q, x){ return q + x; }, 0);
+    while(cut && pct <= 100 && sum > pot) { res.places[res.places.indexOf(Math.max.apply(null, res.places))] -= 10; sum -= 10; }
+  }
+  // Delar prisstrukturen inte ut 100 % ligger den delen kvar i potten, precis som tidigare
+  if(cut) res.club = Math.max(0, Math.round(pot - sum - Math.max(0, r(net * (100 - pct) / 100))));
+  return res;
+}
+function tourClubShare(t) {
+  if(!(Number(t.clubCut) > 0) || !(Number(t.fee) > 0)) return 0;
+  return tourPrizeSplit(t, ecoPotPrelim(t).sum).club;
+}
+// Exempel i guiden och under Inst.: så blir vinsterna med n betalande spelare
+function clubCutPreviewHTML(t, n) {
+  var pot = n * (Number(t.fee) || 0); if(!(pot > 0)) return 'Sätt en avgift så visas ett exempel här.';
+  var x = tourPrizeSplit(t, pot), L = x.places ? x.places.map(function(k, i){ return 'Plats ' + (i + 1) + ': <b>' + k + ' kr</b>'; }) : ['Per delseger: <b>' + x.perEvent + ' kr</b>', 'Totalvinnare: <b>' + x.total + ' kr</b>'];
+  return 'Exempel med ' + n + ' betalande (pott ' + pot + ' kr):<br>' + L.join(' · ') + '<br>Till klubben: <b>' + x.club + ' kr</b> (' + (Math.round(x.club / pot * 1000) / 10).toString().replace('.', ',') + ' %)';
+}
+function clubCutFieldsHTML(pre, cut, prev) {
+  return '<div style="background:#E6F4EE;border-radius:10px;padding:10px 12px;margin-bottom:12px">' +
+    '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;font-weight:600;font-size:13px;color:#0F6E56"><input type="checkbox" id="' + pre + '-on"' + (cut > 0 ? ' checked' : '') + ' onchange="document.getElementById(\'' + pre + '-more\').style.display=this.checked?\'\':\'none\'" style="flex:none;width:20px;height:20px;margin:0"> En del av prispotten går till klubben</label>' +
+    '<div id="' + pre + '-more" style="margin-top:10px' + (cut > 0 ? '' : ';display:none') + '"><div class="row" style="gap:8px;align-items:center"><input type="number" inputmode="numeric" id="' + pre + '-pct" aria-label="Klubbens andel i procent" min="1" max="' + CLUB_CUT_MAX + '" value="' + (cut || CLUB_CUT_DEFAULT) + '" style="width:80px;margin:0"><span style="font-size:13px;color:var(--text-2)">% av potten (ungefär)</span></div>' +
+      '<p style="font-size:12px;color:var(--text-2);margin:8px 0">Vinsterna avrundas till närmaste tiotal kronor och klubben får resten. Andelen bokförs i Kassan när touren är avslutad.</p>' +
+      '<div id="' + pre + '-prev" style="font-size:12px;color:var(--text);line-height:1.6">' + prev + '</div></div></div>';
+}
+function clubCutRead(pre) { var on = document.getElementById(pre + '-on'), v = document.getElementById(pre + '-pct'); return on && on.checked ? clubCutClean(v && v.value) : 0; }
+function clubCutPreviewSync() {
+  var g = function(id){ return document.getElementById(id); }, num = function(id){ var e = g(id); return e ? parseInt(e.value, 10) || 0 : 0; }, el, T, i;
+  if((el = g('w-club-prev')) && wiz) {
+    var m = document.querySelector('input[name="w-payout-mode"]:checked');
+    T = { fee: num('w-fee'), payoutMode: m ? m.value : 'pot', payouts: [], perEventWinPct: num('w-per-event-pct'), totalWinPct: num('w-total-win-pct'), events: wiz.events, clubCut: clubCutClean(num('w-club-pct')) };
+    for(i = 0; g('w-po-' + i); i++) T.payouts.push(num('w-po-' + i));
+    el.innerHTML = clubCutPreviewHTML(T, 10);
+  } else if((el = g('cc-prev')) && getTour()) {
+    T = Object.assign({}, getTour(), { clubCut: clubCutClean(num('cc-pct')) });
+    el.innerHTML = clubCutPreviewHTML(T, ecoPotPrelim(T).n || 10);
+  }
+}
+['input', 'change'].forEach(function(ev){ document.addEventListener(ev, function(e){ if(/^(w-|cc-)/.test((e.target && (e.target.id || e.target.name)) || '')) try { clubCutPreviewSync(); } catch(x) {} }); });
+function saveClubCut() {
+  if(!isAdmin()) return; var t = getTour(); if(!clubCutAllowed(t) || isTourConcluded(t)) return;
+  t.clubCut = clubCutRead('cc'); save(); renderSettings(); renderEvents();
+  try { showPushToast('Sparat', t.clubCut ? 'Ungefär ' + t.clubCut + ' % av potten går till klubben' : 'Hela potten går till vinnarna'); } catch(x) {}
+}
+function clubCutSettingsHTML(t) {
+  var cut = Number(t.clubCut) || 0, concl = isTourConcluded(t); if(!clubCutAllowed(t) && !cut) return '';
+  var h = '<div class="section-title" style="margin-top:20px">Klubbens andel</div>';
+  if(concl) return h + '<p style="font-size:13px;color:var(--text-2)">' + (cut ? 'Ungefär ' + cut + ' % av potten går till klubben (' + tourClubShare(t) + ' kr).' : 'Hela potten går till vinnarna.') + ' Touren är avslutad, så valet är låst.</p>';
+  return h + clubCutFieldsHTML('cc', cut, clubCutPreviewHTML(Object.assign({}, t, { clubCut: cut || CLUB_CUT_DEFAULT }), ecoPotPrelim(t).n || 10)) + '<button class="btn btn-sm btn-primary" onclick="saveClubCut()">Spara klubbens andel</button>';
+}
 function computeTourWinnings(t) {
   var players = getPlayersForTour(t);
   var payments = t.payments || {};
@@ -33251,9 +33393,10 @@ function computeTourWinnings(t) {
   var pot = paidCount * (t.fee||0);
   var mode = t.payoutMode || 'pot';
   var winnings = {}; // pi -> kr
+  var sp = tourPrizeSplit(t, pot);
 
   if(mode === 'per_event') {
-    var perEventAmount = Math.round(pot * (t.perEventWinPct||0)/100);
+    var perEventAmount = sp.perEvent;
     (t.events||[]).forEach(function(e){
       if(e.closed && !e.isFinal && e.results && e.results.length) {
         var winnerPi = e.results[0].pi;
@@ -33261,11 +33404,11 @@ function computeTourWinnings(t) {
       }
     });
     var standings = computeOomStandings(t);
-    var totalAmount = Math.round(pot * (t.totalWinPct||0)/100);
+    var totalAmount = sp.total;
     if(standings.length && totalAmount > 0) {
       winnings[standings[0].pi] = (winnings[standings[0].pi]||0) + totalAmount;
     }
-    return { mode:mode, pot:pot, winnings:winnings, perEventAmount:perEventAmount, totalAmount:totalAmount };
+    return { mode:mode, pot:pot, winnings:winnings, perEventAmount:perEventAmount, totalAmount:totalAmount, cut:sp.cut, club:sp.club };
   }
 
   // Standardläge: prispott delas mellan de bästa i OoM-slutställningen enligt t.payouts.
@@ -33273,10 +33416,10 @@ function computeTourWinnings(t) {
   var payouts = t.payouts || [60,25,15];
   payouts.forEach(function(pct,idx){
     if(standings2[idx]) {
-      winnings[standings2[idx].pi] = (winnings[standings2[idx].pi]||0) + Math.round(pot*pct/100);
+      winnings[standings2[idx].pi] = (winnings[standings2[idx].pi]||0) + sp.places[idx];
     }
   });
-  return { mode:mode, pot:pot, winnings:winnings, payouts:payouts };
+  return { mode:mode, pot:pot, winnings:winnings, payouts:payouts, places:sp.places, cut:sp.cut, club:sp.club };
 }
 
 // Compact "Top 3 i ledning" / "Vinnare" widget for tour cards and the tour's Tävlingar-view.
@@ -33479,6 +33622,7 @@ function renderSettings(){
   }).join('');
   html += '</div>';
   html += '<button class="btn btn-sm btn-primary" onclick="savePayoutSettings()" style="margin-top:4px">Spara fördelning</button>';
+  html += clubCutSettingsHTML(t);
 
   document.getElementById('settings-readonly').innerHTML = html;
   renderCourseBankSection();
@@ -38233,6 +38377,25 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (792)',
+    items: [
+      { type: 'new', text: 'Text på tourens bild: skriv en snedställd text i skrivstil ovanpå bilden (Redigera i touren → Text på bilden). Välj stil, färg, storlek och lutning, och dra texten dit du vill ha den. Syns på bilden inne i touren och på tourkortet.' }
+    ]
+  },
+  {
+    date: '23 december 2026 (791)',
+    items: [
+      { type: 'new', text: 'Klubbens andel av prispotten: välj per tour om ungefär 5 % av potten ska gå till klubben (procenten går att ändra). Vinsterna avrundas till närmaste tiotal kronor och klubben får resten. Väljs när touren skapas eller under Inst. i touren tills den är avslutad. Kräver ekonominivå Avancerad.' },
+      { type: 'new', text: 'Klubbens andel syns i Avgift & prispott och flyttas automatiskt från prispotten till Kassan när touren är avslutad.' }
+    ]
+  },
+  {
+    date: '23 december 2026 (790)',
+    items: [
+      { type: 'new', text: 'Skapa tour: i steget Poängskala väljer du nu hur många av spelarens bästa deltävlingar som räknas i OoM. Det går fortfarande att ändra senare under fliken Inst. i touren.' }
+    ]
+  },
   {
     date: '23 december 2026 (789)',
     items: [
@@ -47742,7 +47905,7 @@ function openClubFeatures(id) {
   var sw = function(on, js){ return '<label style="position:relative;display:inline-block;width:50px;height:30px;flex-shrink:0;cursor:pointer"><input type="checkbox" ' + (on ? 'checked' : '') + ' onchange="' + js + '" style="opacity:0;width:0;height:0;position:absolute">' +
     '<span style="position:absolute;inset:0;border-radius:15px;background:' + (on ? 'var(--green)' : 'var(--border-strong)') + '"></span><span style="position:absolute;top:3px;left:' + (on ? '23px' : '3px') + ';width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)"></span></label>'; };
   var lv = clubEcoLevel(id), eco = lv !== 'off', sbu = c.sbUnwon || 'ask';
-  var LVD = { off: 'Ingen ekonomi i appen. Inget sparat försvinner om du stänger av.', simple: 'Tour-, tävlings- och medlemsavgifter med Swish, "Att betala"-kort, påminnelser och vem som betalat. Prispott och utbetalning av tourvinster.', standard: 'Allt i Enkel + kassa med intäkter och utgifter (med kvitton), saldo, kassörsroll och export till Excel.', advanced: 'Allt + budget, konton och flytt mellan dem, sparmål och intäktsprojekt.' };
+  var LVD = { off: 'Ingen ekonomi i appen. Inget sparat försvinner om du stänger av.', simple: 'Tour-, tävlings- och medlemsavgifter med Swish, "Att betala"-kort, påminnelser och vem som betalat. Prispott och utbetalning av tourvinster.', standard: 'Allt i Enkel + kassa med intäkter och utgifter (med kvitton), saldo, kassörsroll och export till Excel.', advanced: 'Allt + budget, konton och flytt mellan dem, sparmål, intäktsprojekt och möjlighet att låta en del av tourernas prispott gå till klubben.' };
   var h = '<h3><i class="ti ti-adjustments"></i> Funktioner – ' + esc(c.name) + '</h3>' +
     '<div class="card" style="padding:12px 14px"><div style="font-size:14px;font-weight:700"><i class="ti ti-building-bank"></i> Klubbhusets ekonomi</div>' +
       '<div style="font-size:12px;color:var(--text-2);margin:2px 0 6px">Välj hur mycket ekonomi klubbhuset ska ha. Byt när som helst – det som döljs finns kvar och kommer tillbaka om du byter upp igen.</div>' +
@@ -47760,7 +47923,13 @@ function openClubFeatures(id) {
 function setClubFeature(key, val) {
   ensureClubList(); var c = clubById(_clubEditId); if(!c) return;
   if(key === 'economy') { if(val) c.economy = true; else delete c.economy; }
-  else if(key === 'ecoLevel') { c.ecoLevel = val; delete c.economy; }
+  else if(key === 'ecoLevel') {
+    if(val !== 'advanced') { // release 791: klubbens andel finns bara på Avancerad
+      var cutT = (S.tours || []).filter(function(t){ return itemClub(t) === c.id && Number(t.clubCut) > 0 && !isTourConcluded(t); });
+      if(cutT.length && !confirm('Klubbens andel av prispotten finns bara på nivån Avancerad.\n\nDen stängs av för: ' + cutT.map(ecoTourName).join(', ') + '. Hela potten går då till vinnarna. Avslutade tourer påverkas inte.\n\nVill du fortsätta?')) { openClubFeatures(_clubEditId); return; }
+      cutT.forEach(function(t){ t.clubCut = 0; });
+    }
+    c.ecoLevel = val; delete c.economy; }
   else if(key === 'meetings') { c.meetings = !!val; }
   else if(key === 'shop') { c.shop = !!val; }
   else if(key === 'sbUnwon') { if(val === 'ask') delete c.sbUnwon; else c.sbUnwon = val; }
