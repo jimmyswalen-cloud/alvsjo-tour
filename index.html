@@ -5499,14 +5499,16 @@ function tbNavButtons() {
 }
 // Release 785: tourens bild som ett uppnålat foto överst på Tävlingar-fliken, i samma stil som på anslagstavlan
 // Release 794: tourens introtext (t.intro) under bilden på Tävlingar-fliken. Långa texter viks ihop med "Läs mer".
-var TOUR_INTRO_MAX = 1500, _introOpen = null;
+// Release 796: utfälld från början tills första deltävlingens spelperiod startar, sedan hopfälld. Eget val gäller tills appen laddas om.
+var TOUR_INTRO_MAX = 1500, _introOpen = {};
+function tourIntroStarted(t) { var today = hcpTodayISO(); return (t.events || []).some(function(e){ var s = e.periodStart || e.date; return e.closed || (!e.pacedWaiting && s && s <= today); }); }
 function tourIntroSync() {
   var el = document.getElementById('tour-intro'); if(!el) return; var t = null; try { t = getTour(); } catch(e) {}
-  var tx = t && t.intro ? String(t.intro).trim() : '', open = !!(t && _introOpen === t.id), sig = tx ? t.id + '|' + open + '|' + tx : '';
+  var tx = t && t.intro ? String(t.intro).trim() : '', open = !!t && (t.id in _introOpen ? _introOpen[t.id] : !tourIntroStarted(t)), sig = tx ? t.id + '|' + open + '|' + tx : '';
   if(el.dataset.sig === sig) return; el.dataset.sig = sig;
   var long = tx.length > 320 || tx.split('\n').length > 7;
   el.innerHTML = !tx ? '' : '<div style="margin:0 4px 20px"><div style="font-size:15px;line-height:1.55;color:var(--text);white-space:pre-line;overflow-wrap:anywhere' + (long && !open ? ';display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden' : '') + '">' + esc(tx) + '</div>' +
-    (long ? '<button type="button" aria-expanded="' + open + '" onclick="_introOpen=' + (open ? 'null' : 'getTour().id') + ';tourIntroSync()" style="border:none;background:none;padding:8px 0;margin:0;font:600 13px inherit;font-family:inherit;color:var(--green-dark);cursor:pointer">' + (open ? 'Visa mindre' : 'Läs mer') + '</button>' : '') + '</div>';
+    (long ? '<button type="button" aria-expanded="' + open + '" onclick="_introOpen[getTour().id]=' + !open + ';tourIntroSync()" style="border:none;background:none;padding:8px 0;margin:0;font:600 13px inherit;font-family:inherit;color:var(--green-dark);cursor:pointer">' + (open ? 'Visa mindre' : 'Läs mer') + '</button>' : '') + '</div>';
 }
 function tourIntroFieldHTML() {
   var d = _editTourDraft, t = getTour(); if(!('intro' in d)) d.intro = (t && t.intro) || '';
@@ -38465,6 +38467,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (796)',
+    items: [
+      { type: 'improve', text: 'Tourens introtext är helt utfälld fram till att första deltävlingen startar. Därefter visas de första raderna med Läs mer.' }
+    ]
+  },
   {
     date: '23 december 2026 (795)',
     items: [
