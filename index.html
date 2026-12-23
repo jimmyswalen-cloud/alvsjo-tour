@@ -920,11 +920,14 @@ html.v-tb body .wrap>div:last-child *{color:#C9B98A}
 .tb-head .tb-img{position:absolute;left:0;right:0;background-repeat:no-repeat;background-size:100% auto}
 .tb-head .tb-back,.tb-head .tb-edit{position:absolute;top:calc(8px + env(safe-area-inset-top));z-index:4;border:none;cursor:pointer;background:rgba(0,0,0,.5);color:#F4E8C1;border-radius:16px;padding:7px 12px;font:600 12.5px -apple-system,'Segoe UI',sans-serif;display:flex;align-items:center;gap:4px}
 .tb-head .tb-back{left:10px}.tb-head .tb-edit{right:10px}
-.tb-head .tb-edit .btn{background:transparent !important;border:none !important;color:#F4E8C1 !important;padding:0 !important;min-height:0 !important;box-shadow:none !important}
+.tb-head .tb-edit .btn{background:transparent !important;border:none !important;color:#F4E8C1 !important;padding:0 !important;min-height:0 !important;box-shadow:none !important;margin:0 !important;width:auto !important;height:auto !important}
 .tb-head .tb-plate{position:absolute;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-family:Georgia,'Times New Roman',serif;color:#2A1B08;text-shadow:0 1px 0 rgba(255,240,200,.65);overflow:hidden;padding:0 12px;box-sizing:border-box;pointer-events:none}
 .tb-head .tb-plate b{font-weight:700;letter-spacing:.04em;text-transform:uppercase;line-height:1.05;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .tb-head .tb-plate small{font:700 9px -apple-system,'Segoe UI',sans-serif;letter-spacing:.2em;text-transform:uppercase;opacity:.75;margin-top:2px}
 .tb-head .tb-plate img{max-width:80%;object-fit:contain;filter:drop-shadow(0 1px 1px rgba(60,35,5,.45));margin-bottom:2px}
+.tb-ph{position:relative;margin:2px 2px 22px;padding:7px 7px 9px;border-radius:3px;background:linear-gradient(180deg,#FFFDF7,#F5ECD6);box-shadow:0 1px 1px rgba(60,35,10,.3),2px 9px 18px rgba(60,35,10,.38);transform:rotate(-.8deg)}
+.tb-ph:before,.tb-ph:after{content:'';position:absolute;z-index:3;top:-5px;width:15px;height:15px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FF8A80,#C62828 60%,#7F1010);box-shadow:1px 1px 1px rgba(0,0,0,.4),3px 5px 5px rgba(60,35,10,.42)}.tb-ph:before{left:14px}.tb-ph:after{right:14px}
+.tb-ph button{position:relative;display:block;width:100%;padding:0;border:none;border-radius:2px;overflow:hidden;background:#E9DEC6;cursor:zoom-in}.tb-ph button>img:first-child{display:block;width:100%;height:auto;min-height:90px;max-height:240px;object-fit:cover}
 .tb-head .tb-strip{position:absolute;z-index:2;background:linear-gradient(180deg,#1E2812,#161E0B)}
 .tb-head .tb-tab{position:absolute;z-index:3;border:none;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 2px;font:700 11px Georgia,'Times New Roman',serif;color:#4A3818;white-space:nowrap;overflow:hidden;-webkit-tap-highlight-color:transparent;transition:transform .15s}
 .tb-head .tb-tab i{font-size:13px}
@@ -2151,6 +2154,7 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
     <div class="card" id="players-list"><p class="empty">Inga spelare ännu.</p></div>
   </div>
   <div id="view-tournament" class="view active">
+    <div id="tb-photo"></div>
     <div id="events-list"></div>
   </div>
   <div id="view-calendar" class="view">
@@ -5483,7 +5487,16 @@ var TB_GEO = { ar: 941 / 1672, bot: .300, maxVh: .40, plate: { l: .176, r: .824,
 function tbNavButtons() {
   return Array.prototype.slice.call(document.querySelectorAll('#app-screen .nav .nav-btn')).filter(function(b){ return b.style.display !== 'none'; });
 }
+// Release 785: tourens bild som ett uppnålat foto överst på Tävlingar-fliken, i samma stil som på anslagstavlan
+function tbPhotoSync() {
+  var el = document.getElementById('tb-photo'), scr = document.getElementById('app-screen'); if(!el) return;
+  var t = null; try { t = getTour(); } catch(e) {}
+  var src = t && (t.img || t.headerImg), on = src && scr && scr.classList.contains('tb'), cl = on && src === t.img && t.coverLogo && t.coverLogo.url ? t.coverLogo : null;
+  var sig = on ? [t.id, src, cl ? cl.url + cl.pos : '', t.name].join('|') : ''; if(el.dataset.sig === sig) return; el.dataset.sig = sig;
+  el.innerHTML = !on ? '' : '<div class="tb-ph"><button type="button" onclick="openImageLightbox(this.querySelector(\'img\').src)" aria-label="Visa tourens bild i helskärm"><img src="' + esc(fastImg(src)) + '" alt="' + esc(t.name || 'Tourens bild') + '" onerror="this.closest(\'.tb-ph\').remove()">' + (cl ? coverLogoOverlayHTML(cl.url, cl.pos, 110) : '') + '</button></div>';
+}
 function tourBinderRender() {
+  try { setTimeout(tbPhotoSync, 0); } catch(e) {}
   var scr = document.getElementById('app-screen'); if(!scr || scr.style.display === 'none') return;
   var img = roomImg('binder'), head = scr.querySelector(':scope>.tb-head'), mini = scr.querySelector(':scope>.tb-mini');
   if(!img) { scr.classList.remove('tb'); if(head) head.remove(); if(mini) mini.remove(); scr.style.paddingLeft = scr.style.paddingRight = ''; return; }
@@ -37717,6 +37730,7 @@ function updateHero(tourId) {
     else hl0.style.height = 'clamp(40px,8.1vw,65px)';
   }
   try { applyWordmarkHero(); } catch(e) {} // release 457
+  try { tbPhotoSync(); } catch(e) {}
 }
 
 // ── AUTH STATE ─────────────────────────────────────────────────────────────
@@ -38136,6 +38150,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (785)',
+    items: [
+      { type: 'new', text: 'Tourpärmen: tourens omslagsbild sitter nu uppnålad överst på fliken Tävlingar, i samma stil som på anslagstavlan. Tryck på bilden för att se den i helskärm.' },
+      { type: 'fix', text: 'Tourpärmen: pennknappen uppe till höger är lika hög som Tourer-knappen.' }
+    ]
+  },
   {
     date: '23 december 2026 (784)',
     items: [
