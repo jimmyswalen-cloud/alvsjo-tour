@@ -202,6 +202,14 @@ label{font-size:13px;color:var(--text-2);display:block;margin-bottom:4px;font-we
 .cal-day.has-event{background:var(--green-light);color:var(--green-dark);font-weight:600;cursor:pointer}
 .cal-day.today{border:2px solid var(--green)}
 .cal-day.empty-day{color:transparent}
+.cal-draw{margin-top:6px}.cal-wk{position:relative;display:grid;grid-template-columns:repeat(7,1fr);height:56px}.cal-wk>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.cal-d{position:relative;z-index:1;display:block;min-width:0;height:56px;margin:0;padding:0;border:none;background:none;font-family:inherit;font-weight:500;color:var(--text-2);-webkit-tap-highlight-color:transparent}
+
+.cal-d>span{position:absolute;left:0;right:0;top:0;height:36px;font-size:14px;line-height:36px;text-align:center}
+button.cal-d{cursor:pointer;color:var(--text)}.cal-d.main{font-weight:800}.cal-d.today>span{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;font-weight:800}
+.cal-d em{position:absolute;left:50%;top:36px;transform:translateX(-50%) rotate(-4deg);font:700 16px/16px 'Caveat','Segoe Print','Bradley Hand',cursive;white-space:nowrap}
+.cal-key{margin-top:8px;padding-top:10px;border-top:1px dashed var(--border)}.cal-key button{display:flex;align-items:center;gap:8px;width:100%;padding:5px 0;margin:0;border:none;background:none;text-align:left;font-family:inherit;color:var(--text);cursor:pointer}
+.cal-key svg{flex:none;width:34px;height:20px;overflow:visible}.cal-key b{flex:1;min-width:0;font:700 19px/1.1 'Caveat','Segoe Print','Bradley Hand',cursive;overflow-wrap:anywhere}.cal-key span{flex:none;font-size:12px;color:var(--text-2)}
 .section-title{font-size:11px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;margin:20px 0 10px}
 .home-card{border-radius:12px;padding:1.6rem 1rem;display:flex;flex-direction:column;align-items:center;gap:10px;cursor:pointer;transition:filter .15s,transform .1s}
 .home-card:hover{filter:brightness(0.93);transform:translateY(-1px)}
@@ -2156,6 +2164,7 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
   </div>
   <div id="view-tournament" class="view active">
     <div id="tb-photo"></div>
+    <div id="tour-intro"></div>
     <div id="events-list"></div>
   </div>
   <div id="view-calendar" class="view">
@@ -5489,7 +5498,24 @@ function tbNavButtons() {
   return Array.prototype.slice.call(document.querySelectorAll('#app-screen .nav .nav-btn')).filter(function(b){ return b.style.display !== 'none'; });
 }
 // Release 785: tourens bild som ett uppnålat foto överst på Tävlingar-fliken, i samma stil som på anslagstavlan
+// Release 794: tourens introtext (t.intro) under bilden på Tävlingar-fliken. Långa texter viks ihop med "Läs mer".
+var TOUR_INTRO_MAX = 1500, _introOpen = null;
+function tourIntroSync() {
+  var el = document.getElementById('tour-intro'); if(!el) return; var t = null; try { t = getTour(); } catch(e) {}
+  var tx = t && t.intro ? String(t.intro).trim() : '', open = !!(t && _introOpen === t.id), sig = tx ? t.id + '|' + open + '|' + tx : '';
+  if(el.dataset.sig === sig) return; el.dataset.sig = sig;
+  var long = tx.length > 320 || tx.split('\n').length > 7;
+  el.innerHTML = !tx ? '' : '<div style="margin:0 4px 20px"><div style="font-size:15px;line-height:1.55;color:var(--text);white-space:pre-line;overflow-wrap:anywhere' + (long && !open ? ';display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden' : '') + '">' + esc(tx) + '</div>' +
+    (long ? '<button type="button" aria-expanded="' + open + '" onclick="_introOpen=' + (open ? 'null' : 'getTour().id') + ';tourIntroSync()" style="border:none;background:none;padding:8px 0;margin:0;font:600 13px inherit;font-family:inherit;color:var(--green-dark);cursor:pointer">' + (open ? 'Visa mindre' : 'Läs mer') + '</button>' : '') + '</div>';
+}
+function tourIntroFieldHTML() {
+  var d = _editTourDraft, t = getTour(); if(!('intro' in d)) d.intro = (t && t.intro) || '';
+  return '<hr class="divider"><div class="field"><label for="edit-tour-intro">Introtext (valfritt)</label>' +
+    '<textarea id="edit-tour-intro" rows="6" maxlength="' + TOUR_INTRO_MAX + '" oninput="if(_editTourDraft)_editTourDraft.intro=this.value" placeholder="Berätta om touren, t.ex. upplägg, regler och vad som gäller." style="width:100%;box-sizing:border-box;resize:vertical;font-family:inherit;font-size:16px;line-height:1.45">' + esc(d.intro) + '</textarea>' +
+    '<p style="font-size:11px;color:var(--text-3);margin:4px 0 0">Visas under bilden på fliken Tävlingar, för alla som kan öppna touren. Radbrytningar behålls.</p></div>';
+}
 function tbPhotoSync() {
+  try { tourIntroSync(); } catch(e) {}
   var el = document.getElementById('tb-photo'), scr = document.getElementById('app-screen'); if(!el) return;
   var t = null; try { t = getTour(); } catch(e) {}
   var src = t && (t.img || t.headerImg), on = src && scr && scr.classList.contains('tb'), cl = on && src === t.img && t.coverLogo && t.coverLogo.url ? t.coverLogo : null;
@@ -11568,7 +11594,7 @@ function tourExtraImagesHTML() {
       '<option value="hide"'+(ht==='hide'?' selected':'')+'>Dölj tournamnet (visa bilden hel)</option>'+
     '</select>'+
     '<p style="font-size:11px;color:var(--text-3);margin:4px 0 0">Automatiskt: namnet visas över en egen headerbild, men döljs om du bara använder en bred logotyp som omslag.</p></div>';
-  return coverTextFieldHTML()+'<hr class="divider">'+tourSlotFieldHTML('header', sel)+tourSlotFieldHTML('tile','');
+  return coverTextFieldHTML()+tourIntroFieldHTML()+'<hr class="divider">'+tourSlotFieldHTML('header', sel)+tourSlotFieldHTML('tile','');
 }
 function wireTourSlotInputs() {
   Object.keys(TOUR_IMG_SLOTS).forEach(function(slot){
@@ -11607,6 +11633,7 @@ function applyTourExtraImages(t, draft) {
   if(!draft) return Promise.resolve();
   if(draft.headerText === 'show' || draft.headerText === 'hide') t.headerText = draft.headerText; else delete t.headerText;
   if('coverText' in draft) { if(draft.coverText && draft.coverText.text.trim()) t.coverText = coverTextNorm(draft.coverText); else delete t.coverText; } // release 792
+  if('intro' in draft) { var itx = String(draft.intro || '').trim().slice(0, TOUR_INTRO_MAX); if(itx) t.intro = itx; else delete t.intro; } // release 794
   return Promise.all(Object.keys(TOUR_IMG_SLOTS).map(function(slot){
     var cfg = TOUR_IMG_SLOTS[slot], want = draft[cfg.key] || null;
     if(!want) { t[cfg.key] = null; return Promise.resolve(); }
@@ -16084,7 +16111,7 @@ function renderEvents() {
     var pot = paidCount * t.fee;
     feeCard = '<button class="card" onclick="openFeePotView()" style="margin-bottom:16px;padding:14px 16px;width:100%;text-align:left;cursor:pointer;font-family:inherit;display:flex;justify-content:space-between;align-items:center;gap:10px">'+
       '<div style="min-width:0"><div style="font-size:15px;font-weight:700;color:var(--text)"><i class="ti ti-cash" style="color:var(--green-dark)"></i> Avgift & prispott</div>'+
-        '<div style="font-size:12px;color:var(--text-3);margin-top:2px">'+t.fee+' kr/spelare · '+paidCount+' av '+totalPlayers+' har betalat'+(Number(t.clubCut) > 0 ? ' · ca '+Number(t.clubCut)+' % till klubben' : '')+'</div></div>'+
+        '<div style="font-size:12px;color:var(--text-3);margin-top:2px">'+t.fee+' kr/spelare · '+paidCount+' av '+totalPlayers+' har betalat'+(Number(t.clubCut) > 0 ? ' · ca\u00a0'+Number(t.clubCut)+'\u00a0% till\u00a0klubben' : '')+'</div></div>'+
       '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">'+
         '<div style="font-size:20px;font-weight:800;color:var(--green-dark);white-space:nowrap">'+pot+' kr</div>'+
         '<i class="ti ti-chevron-right" style="color:var(--text-3)"></i>'+
@@ -25459,21 +25486,73 @@ function exportResultCard(i){
 }
 
 // ── CALENDAR ───────────────────────────────────────────────────────────────
+// Release 795: kalendern ser ut som om någon ritat i den. Ordinarie datum är inringat med penna och dagarna man
+// får spela (periodStart–periodEnd) är överstrukna i deltävlingens färg. Överlappar perioder delar de på höjden.
+var CAL_INK = ['#0F7A4D', '#C8372D', '#2D6CC0', '#D07212', '#7A4FB5', '#12858F', '#C23B82', '#8A5A2B', '#6F7F12', '#3A4A8C'];
+function calRnd(seed) { var x = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) - .5; }
+function calShortName(e, n) {
+  if(e.isFinal) return 'Final'; var nm = String(e.name || '').split(/\s[-–—]\s|:|,/)[0].trim();
+  return nm && nm.length <= 8 ? nm : 'Del ' + n;
+}
+function calPlan(t) { // alla deltävlingar med datum, i tidsordning, med varsin färg
+  var ok = function(x){ return /^\d{4}-\d{2}-\d{2}$/.test(x || ''); }, n = 0;
+  var L = (t.events || []).map(function(e, i){ if(!e.isFinal) n++; var s = ok(e.periodStart) ? e.periodStart : e.date, z = ok(e.periodEnd) ? e.periodEnd : (e.date || s); if(!ok(s)) return null; if(!ok(z) || z < s) z = s;
+    return { i: i, e: e, s: s, z: z, d: ok(e.date) ? e.date : s, name: calShortName(e, n) }; }).filter(function(x){ return x && !x.e.pacedWaiting; });
+  L.sort(function(a, b){ return a.s < b.s ? -1 : a.s > b.s ? 1 : a.i - b.i; });
+  L.forEach(function(x, k){ x.c = CAL_INK[k % CAL_INK.length]; });
+  return L;
+}
+function calMarkPath(x0, x1, y0, y1, seed, l, r) { // överstrykningspenna: ojämna kanter, sneda ändar där perioden börjar/slutar
+  var P = [], n = Math.max(2, Math.round((x1 - x0) / 60)), k, w = Math.min(1.6, (y1 - y0) * .12);
+  for(k = 0; k <= n; k++) P.push([x0 + (x1 - x0) * k / n + (k === 0 && l ? 5 : 0), y0 + calRnd(seed + k) * 2 * w]);
+  for(k = n; k >= 0; k--) P.push([x0 + (x1 - x0) * k / n - (k === n && r ? 5 : 0), y1 + calRnd(seed + 40 + k) * 2 * w]);
+  return 'M' + P.map(function(p){ return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L') + 'Z';
+}
+function calRingPath(cx, cy, rx, ry, seed) { // penncirkel som går drygt ett varv och inte riktigt möter sig själv
+  var P = [], a, k = 0; for(a = -130; a <= 265; a += 24, k++) { var q = 1 + calRnd(seed + k) * .1 + k * .006, A = a * Math.PI / 180; P.push([cx + Math.cos(A) * rx * q, cy + Math.sin(A) * ry * q]); }
+  var d = 'M' + P[0][0].toFixed(1) + ' ' + P[0][1].toFixed(1);
+  for(k = 1; k < P.length - 1; k++) d += 'Q' + P[k][0].toFixed(1) + ' ' + P[k][1].toFixed(1) + ' ' + ((P[k][0] + P[k + 1][0]) / 2).toFixed(1) + ' ' + ((P[k][1] + P[k + 1][1]) / 2).toFixed(1);
+  return d;
+}
+function calDrawMonth(t, y, m, offset, dim) {
+  var el = document.getElementById('cal-days'); if(!el) return; el.className = 'cal-draw';
+  var pad = function(v){ return (v < 10 ? '0' : '') + v; }, iso = function(d){ return y + '-' + pad(m + 1) + '-' + pad(d); }, today = hcpTodayISO();
+  var L = calPlan(t).filter(function(x){ return (x.s <= iso(dim) && x.z >= iso(1)) || (x.d >= iso(1) && x.d <= iso(dim)); }), h = '';
+  for(var w = 0; w * 7 < offset + dim; w++) {
+    var svg = '', ring = '', cells = '', tags = {};
+    L.forEach(function(x){
+      var a = -1, b = -1, c; for(c = 0; c < 7; c++) { var d = w * 7 + c - offset + 1; if(d < 1 || d > dim) continue; var D = iso(d); if(D >= x.s && D <= x.z) { if(a < 0) a = c; b = c; }
+        if(D === x.d) { ring += '<path d="' + calRingPath(c * 100 + 50, 18, 41, 15.5, x.i * 7 + 3) + '" fill="none" stroke="' + x.c + '" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"' + (x.e.closed ? ' opacity=".55"' : '') + '/>'; (tags[d] = tags[d] || []).push(x); } }
+      if(a < 0) return; var A = iso(w * 7 + a - offset + 1), run = null, runs = [];
+      for(c = a; c <= b; c++) { var I0 = iso(w * 7 + c - offset + 1), act = L.filter(function(q){ return I0 >= q.s && I0 <= q.z; }), ln = act.indexOf(x), key = act.length + ':' + ln; // hel höjd när deltävlingen är ensam, annars delar de på dagen
+        if(run && run.key === key) run.b = c; else runs.push(run = { key: key, a: c, b: c, n: act.length, l: ln }); }
+      runs.forEach(function(r){ var S = iso(w * 7 + r.a - offset + 1) === x.s, Z = iso(w * 7 + r.b - offset + 1) === x.z, H = 28 / r.n, y0 = 4 + H * r.l;
+        svg += '<path d="' + calMarkPath(r.a * 100 + (S ? 6 : 0), (r.b + 1) * 100 - (Z ? 6 : 0), y0 + (r.l ? .8 : 0), y0 + H - (r.l < r.n - 1 ? .8 : 0), x.i * 13 + w + r.a, S, Z) + '" fill="' + x.c + '" fill-opacity="' + (x.e.closed ? .13 : .27) + '"/>'; });
+      if((x.d < iso(1) || x.d > iso(dim)) && (A === x.s || A === iso(1))) { var fd = w * 7 + a - offset + 1; (tags[fd] = tags[fd] || []).push(x); } // ordinarie datum ligger i en annan månad
+    });
+    for(var c2 = 0; c2 < 7; c2++) {
+      var dd = w * 7 + c2 - offset + 1; if(dd < 1 || dd > dim) { cells += '<span class="cal-d"></span>'; continue; }
+      var I = iso(dd), on = L.filter(function(x){ return x.d === I; }), hit = on.concat(L.filter(function(x){ return x.d !== I && I >= x.s && I <= x.z; }));
+      var cls = 'cal-d' + (on.length ? ' main' : '') + (I === today ? ' today' : ''), tg = tags[dd] ? '<em>' + tags[dd].map(function(x){ return '<i style="font-style:normal;color:' + x.c + '">' + esc(x.name) + '</i>'; }).join(' ') + '</em>' : '';
+      cells += hit.length ? '<button type="button" class="' + cls + '" aria-label="' + dd + ': ' + hit.map(function(x){ return esc(x.e.name) + (x.d === I ? ' (ordinarie datum)' : ''); }).join(', ') + '" onclick="calDayOpen([' + (on.length ? on : hit).map(function(x){ return x.i; }).join(',') + '])"><span>' + dd + '</span>' + tg + '</button>' : '<span class="' + cls + '"><span>' + dd + '</span></span>';
+    }
+    h += '<div class="cal-wk"><svg viewBox="0 0 700 56" preserveAspectRatio="none" aria-hidden="true">' + svg + ring + '</svg>' + cells + '</div>';
+  }
+  if(L.length) h += '<div class="cal-key">' + L.map(function(x){
+    return '<button type="button" onclick="showCalEvent(' + x.i + ')"><svg viewBox="0 0 34 20" aria-hidden="true"><path d="' + calMarkPath(0, 34, 3, 17, x.i, false, false) + '" fill="' + x.c + '" fill-opacity=".27"/><path d="' + calRingPath(17, 10, 10, 8, x.i * 7 + 3) + '" fill="none" stroke="' + x.c + '" stroke-width="1.8" stroke-linecap="round"/></svg><b style="color:' + x.c + '">' + esc(x.e.name) + '</b><span>' + (x.s === x.z ? dateShortSv(x.s, false) : dateShortSv(x.s, false) + ' – ' + dateShortSv(x.z, false)) + '</span></button>'; }).join('') +
+    '<div style="font-size:11px;color:var(--text-3);margin-top:4px">Inringat = ordinarie datum. Färgat = dagar då deltävlingen får spelas.</div></div>';
+  el.innerHTML = h;
+}
+function calDayOpen(ids) {
+  if(ids.length === 1) { showCalEvent(ids[0]); return; } var t = getTour();
+  showModal('<h3>Får spelas den här dagen</h3>' + ids.map(function(i){ var e = t.events[i]; return '<button type="button" class="btn" style="display:block;width:100%;text-align:left;margin-bottom:8px" onclick="showCalEvent(' + i + ')"><b>' + esc(e.name) + '</b><br><span style="font-size:12px;color:var(--text-2)">' + esc(e.course || '') + '</span></button>'; }).join('') + '<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>');
+}
 function renderCalendar(){
   var t=getTour(),y=t.calYear,m=t.calMonth;
   document.getElementById('cal-month-label').textContent=new Date(y,m,1).toLocaleDateString('sv-SE',{month:'long',year:'numeric'});
   document.getElementById('cal-headers').innerHTML=['Mån','Tis','Ons','Tor','Fre','Lör','Sön'].map(function(d){return '<div class="cal-header">'+d+'</div>';}).join('');
   var first=new Date(y,m,1).getDay(),offset=(first+6)%7,dim=new Date(y,m+1,0).getDate();
-  var today=new Date(),evDays={};
-  t.events.forEach(function(e,i){var d=new Date(e.date);if(d.getFullYear()===y&&d.getMonth()===m)evDays[d.getDate()]=i;});
-  var html='';
-  for(var k=0;k<offset;k++) html+='<div class="cal-day empty-day">0</div>';
-  for(var d=1;d<=dim;d++){
-    var isT=today.getFullYear()===y&&today.getMonth()===m&&today.getDate()===d;
-    var hasE=evDays[d]!=null;
-    html+='<div class="cal-day'+(hasE?' has-event':'')+(isT?' today':'')+'"'+(hasE?' onclick="showCalEvent('+evDays[d]+')"':'')+'>'+d+'</div>';
-  }
-  document.getElementById('cal-days').innerHTML=html;
+  calDrawMonth(t, y, m, offset, dim);
   var now=new Date();now.setHours(0,0,0,0);
   var upcoming=t.events.filter(function(e){return new Date(e.date)>=now;}).sort(function(a,b){return new Date(a.date)-new Date(b.date);}).slice(0,3);
   var cel=document.getElementById('cal-events-list');
@@ -25538,6 +25617,7 @@ function showCalEvent(i){
   showModal('<h3>'+e.name+'</h3>'+
     (getEventImage(e)?'<img src="'+getEventImage(e)+'" class="img-preview" alt="'+e.name+'">':'')+
     '<p style="font-size:14px;color:var(--text-2);margin-bottom:8px"><i class="ti ti-map-pin"></i> '+e.course+' · '+e.date+'</p>'+
+    (e.periodStart && e.periodEnd && e.periodEnd !== e.periodStart ? '<p style="font-size:14px;color:var(--text-2);margin-bottom:8px"><i class="ti ti-calendar"></i> Får spelas '+dateShortSv(e.periodStart, false)+' – '+dateShortSv(e.periodEnd, true)+'</p>' : '')+
     '<p style="font-size:13px;color:var(--text-3)">Anmälda: '+(e.registrations||[]).length+' spelare</p>'+
     (function(){ try { var mg = sfGroupOf(e, getMyPi(t)); return mg ? '<div style="margin-top:6px">'+calBtnHTML(t, e, mg, 'padding:6px 12px')+'</div>' : ''; } catch(x) { return ''; } })()+ // release 720
     '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>');
@@ -38385,6 +38465,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (795)',
+    items: [
+      { type: 'new', text: 'Tävlingskalendern är ritad för hand: ordinarie datum är inringat och dagarna då deltävlingen får spelas är färgade, med en egen färg och texten Del 1, Del 2 och så vidare. Under månaden står varje deltävlings spelperiod.' }
+    ]
+  },
+  {
+    date: '23 december 2026 (794)',
+    items: [
+      { type: 'new', text: 'Introtext till touren: skriv en text som visas under bilden på fliken Tävlingar (Redigera i touren → Introtext). Långa texter viks ihop med Läs mer.' }
+    ]
+  },
   {
     date: '23 december 2026 (793)',
     items: [
