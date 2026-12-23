@@ -987,7 +987,15 @@ body:has(#yme) #lab-banner{display:none}
 .poll-v{display:block;width:100%;margin:6px 0 0;padding:11px 0 9px;border:none;border-top:1px solid var(--border);background:none;font:700 13.5px/1.3 inherit;font-family:inherit;font-weight:700;color:var(--green-dark);text-align:center;cursor:pointer}.poll-v.none{font-weight:500;color:var(--text-3);cursor:default}
 .poll-g{margin:0 0 12px;border:1px solid var(--border);border-radius:12px;overflow:hidden}.poll-gh{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;background:var(--surface2);font-size:14px;font-weight:600}.poll-gh span{min-width:0;overflow-wrap:anywhere}.poll-gh b{flex:none;font-size:12.5px}.poll-gh i{color:#B8860B}
 .poll-gr{display:flex;align-items:center;gap:10px;padding:7px 12px;font-size:14px}.poll-gr>span:nth-child(2){flex:1;min-width:0}.poll-gr small{flex:none;font-size:11.5px;color:var(--text-3)}
-#poll-opts input{margin:0 0 8px}.poll-multi{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;font-size:15px;cursor:pointer}.poll-multi input{appearance:none;-webkit-appearance:none;flex:none;width:46px;height:28px;margin:0;border-radius:14px;background:#B7BDB9;position:relative;transition:background .15s;cursor:pointer}.poll-multi input::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}.poll-multi input:checked{background:#1D9E75}.poll-multi input:checked::after{left:21px}
+.poll-or{position:relative;display:flex;align-items:center;gap:8px;margin:0 0 8px}#poll-opts .poll-or input{flex:1;min-width:0;margin:0}
+.poll-ib{flex:none;width:44px;height:44px;box-sizing:border-box;padding:0;border:1px dashed var(--text-3);border-radius:10px;background:#fff center/contain no-repeat;color:var(--green-dark);font-size:21px;display:flex;align-items:center;justify-content:center;cursor:pointer}.poll-ib.has{width:72px;height:72px;border:1px solid var(--border)}
+.poll-ix{position:absolute;left:54px;top:-6px;width:26px;height:26px;padding:0;border:2px solid #fff;border-radius:50%;background:#3a3a3a;color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.poll-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0 2px}.poll-grid>.poll-o{grid-column:1/-1}
+.poll-tile{position:relative;min-width:0;border:2px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface)}.poll-tile.on{border-color:#1D9E75}
+.poll-tile .poll-o{flex-wrap:wrap;gap:8px;padding:0 9px 10px;height:100%;align-content:flex-start}.poll-img{display:block;flex:none;width:calc(100% + 18px);margin:0 -9px;aspect-ratio:1;background:#fff;border-bottom:1px solid var(--border)}.poll-img img{width:100%;height:100%;object-fit:contain;display:block}
+.poll-tile .poll-l{flex-wrap:wrap;gap:3px 6px}.poll-tile .poll-t{flex:1 1 100%;font-weight:600}.poll-tile .poll-as{flex:1}.poll-tile .poll-l b{margin-left:auto}
+.poll-zoom{position:absolute;z-index:1;top:6px;right:6px;width:34px;height:34px;padding:0;border:none;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.poll-gh img{flex:none;width:44px;height:44px;object-fit:contain;background:#fff;border-radius:6px;cursor:zoom-in}.poll-gh{align-items:center}.poll-gh span{flex:1}.poll-multi{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;font-size:15px;cursor:pointer}.poll-multi input{appearance:none;-webkit-appearance:none;flex:none;width:46px;height:28px;margin:0;border-radius:14px;background:#B7BDB9;position:relative;transition:background .15s;cursor:pointer}.poll-multi input::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}.poll-multi input:checked{background:#1D9E75}.poll-multi input:checked::after{left:21px}
 #poll-q{width:100%;box-sizing:border-box}
 .wall-plink{color:inherit;font-weight:700;text-decoration:none;border-bottom:1px dotted rgba(0,0,0,.35)}.wall-plink:active{color:var(--green-dark)}
 .ym-man{display:inline-flex;align-items:center;gap:3px;font:700 11px -apple-system,'Segoe UI',sans-serif;font-style:normal;color:#7A3E00;background:#FFE9B8;border:1px solid #E0A93A;border-radius:10px;padding:1px 7px;white-space:nowrap}.ym-man.s{font-size:10px;padding:0 6px}.ym-man i{font-size:11px}
@@ -17879,13 +17887,14 @@ function pollHTML(it) {
   var votes = pollVotesOf(it), n = Object.keys(votes).length, mine = (currentUser && votes[currentUser.username] || { o: [] }).o, multi = !!it.poll.multi;
   return '<div class="poll"><div class="poll-q">' + esc(it.text || it.caption || '') + '</div>' +
     '<div class="poll-sub"><i class="ti ' + (multi ? 'ti-checks' : 'ti-check') + '"></i> ' + (multi ? 'Välj ett eller flera' : 'Välj ett') + '</div>' +
-    '<div role="' + (multi ? 'group' : 'radiogroup') + '">' + it.poll.opts.map(function(o){
+    '<div role="' + (multi ? 'group' : 'radiogroup') + '">' + (it.poll.opts.some(function(o){ return o.img; }) ? '<div class="poll-grid">' : '') + it.poll.opts.slice().sort(function(a, b){ return (b.img ? 1 : 0) - (a.img ? 1 : 0); }).map(function(o){
       var vs = pollVoters(it, o.id), on = mine.indexOf(o.id) >= 0;
-      return '<button type="button" class="poll-o' + (on ? ' on' : '') + '" role="' + (multi ? 'checkbox' : 'radio') + '" aria-checked="' + on + '" onclick="pollVote(\'' + it._id + '\',\'' + esc(o.id) + '\')">' +
+      return (o.img ? '<div class="poll-tile' + (on ? ' on' : '') + '"><button type="button" class="poll-zoom" onclick="openImageLightbox(\'' + esc(o.img) + '\')" aria-label="Visa ' + esc(o.t) + ' större"><i class="ti ti-zoom-in"></i></button>' : '') + '<button type="button" class="poll-o' + (on ? ' on' : '') + '" role="' + (multi ? 'checkbox' : 'radio') + '" aria-checked="' + on + '" onclick="pollVote(\'' + it._id + '\',\'' + esc(o.id) + '\')">' +
+        (o.img ? '<span class="poll-img"><img src="' + esc(o.img) + '" loading="lazy" alt=""></span>' : '') +
         '<span class="poll-c">' + (on ? '<i class="ti ti-check"></i>' : '') + '</span>' +
         '<span class="poll-m"><span class="poll-l"><span class="poll-t">' + esc(o.t) + '</span><span class="poll-as">' + vs.slice(0, 3).map(function(u){ return pollAva(u, 'poll-a'); }).join('') + '</span><b>' + vs.length + '</b></span>' +
-        '<span class="poll-b"><span style="width:' + (n ? Math.round(vs.length / n * 100) : 0) + '%"></span></span></span></button>';
-    }).join('') + '</div>' +
+        '<span class="poll-b"><span style="width:' + (n ? Math.round(vs.length / n * 100) : 0) + '%"></span></span></span></button>' + (o.img ? '</div>' : '');
+    }).join('') + (it.poll.opts.some(function(o){ return o.img; }) ? '</div>' : '') + '</div>' +
     (n ? '<button type="button" class="poll-v" onclick="pollShowVotes(\'' + it._id + '\')">Visa röster (' + n + ' har röstat)</button>' : '<div class="poll-v none">Ingen har röstat än</div>') + '</div>';
 }
 function pollItem(id) { return (_homeFeedItems || []).find(function(x){ return x && x._id === id; }); }
@@ -17906,7 +17915,7 @@ function pollShowVotes(id) {
   var h = '<h3 style="margin-bottom:4px"><i class="ti ti-chart-bar"></i> Röster</h3><p style="font-size:15px;font-weight:700;margin:0 0 12px;overflow-wrap:anywhere">' + esc(it.text || '') + '</p>' +
     it.poll.opts.map(function(o){
       var vs = pollVoters(it, o.id);
-      return '<div class="poll-g"><div class="poll-gh"><span>' + esc(o.t) + '</span><b>' + vs.length + (vs.length === 1 ? ' röst' : ' röster') + (max && vs.length === max ? ' <i class="ti ti-star-filled" title="Flest röster"></i>' : '') + '</b></div>' +
+      return '<div class="poll-g"><div class="poll-gh">' + (o.img ? '<img src="' + esc(o.img) + '" alt="" onclick="openImageLightbox(\'' + esc(o.img) + '\')">' : '') + '<span>' + esc(o.t) + '</span><b>' + vs.length + (vs.length === 1 ? ' röst' : ' röster') + (max && vs.length === max ? ' <i class="ti ti-star-filled" title="Flest röster"></i>' : '') + '</b></div>' +
         vs.map(function(u){ var x = findUser(u); return '<div class="poll-gr">' + pollAva(u, 'poll-ga') + '<span>' + esc((x && x.name) || u) + '</span><small>' + when(votes[u].t) + '</small></div>'; }).join('') + '</div>';
     }).join('') +
     '<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" onclick="closeModal()">Stäng</button></div>';
@@ -17916,7 +17925,7 @@ function openPollCreate() {
   if(!currentUser || (wallPaused() && !isAdmin())) return;
   var h = '<h3><i class="ti ti-chart-bar"></i> Skapa omröstning</h3>' + wallVoiceSelHTML('poll-as', _wallAs) +
     '<div class="field"><label for="poll-q">Fråga</label><textarea id="poll-q" rows="2" maxlength="' + POLL_Q_LEN + '" placeholder="Ställ en fråga" style="resize:none">' + esc((_wallDraft || '').trim().slice(0, POLL_Q_LEN)) + '</textarea></div>' +
-    '<div class="field"><label>Svarsalternativ</label><div id="poll-opts"></div></div>' +
+    '<div class="field"><label>Svarsalternativ</label><p style="font-size:12px;color:var(--text-3);margin:0 0 8px">Tryck på bildikonen för att lägga en bild på ett alternativ.</p><div id="poll-opts"></div></div>' +
     '<label class="poll-multi"><span>Tillåt flera svar</span><input type="checkbox" id="poll-multi" checked></label>' +
     '<div id="poll-err" role="alert" style="font-size:12px;color:var(--danger-text);min-height:16px;margin-top:8px"></div>' +
     '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:6px"><button class="btn" onclick="closeModal()">Avbryt</button><button class="btn btn-primary" id="poll-send" onclick="submitPoll()"><i class="ti ti-send"></i> Publicera</button></div>';
@@ -17925,32 +17934,61 @@ function openPollCreate() {
 }
 function pollOptAdd() {
   var box = document.getElementById('poll-opts'); if(!box || box.children.length >= POLL_MAX_OPTS) return;
-  var i = document.createElement('input'); i.type = 'text'; i.maxLength = POLL_OPT_LEN; i.placeholder = '+ Lägg till'; i.setAttribute('aria-label', 'Svarsalternativ ' + (box.children.length + 1)); i.autocomplete = 'off';
-  i.oninput = function(){ if(i === box.lastElementChild && i.value.trim()) pollOptAdd(); var e = document.getElementById('poll-err'); if(e) e.textContent = ''; }; // ny tom rad när den sista fylls i
-  i.onkeydown = function(e){ if(e.key === 'Enter') { e.preventDefault(); if(i.nextElementSibling) i.nextElementSibling.focus(); } };
-  i.onblur = function(){ if(!i.value.trim() && i !== box.lastElementChild && box.children.length > 2 && !box.lastElementChild.value.trim()) setTimeout(function(){ if(i.parentNode && !i.value.trim()) i.remove(); }, 0); }; // tömd rad försvinner
-  box.appendChild(i);
+  var r = document.createElement('div'), i = document.createElement('input'), b = document.createElement('button'), x = document.createElement('button'), nr = box.children.length + 1;
+  r.className = 'poll-or'; r._img = null;
+  i.type = 'text'; i.maxLength = POLL_OPT_LEN; i.placeholder = '+ Lägg till'; i.setAttribute('aria-label', 'Svarsalternativ ' + nr); i.autocomplete = 'off';
+  var filled = function(q){ return !!(q._img || q.querySelector('input').value.trim()); };
+  var grow = function(){ if(r === box.lastElementChild && filled(r)) pollOptAdd(); var e = document.getElementById('poll-err'); if(e) e.textContent = ''; }; // ny tom rad när den sista fylls i
+  i.oninput = grow;
+  i.onkeydown = function(e){ if(e.key === 'Enter') { e.preventDefault(); if(r.nextElementSibling) r.nextElementSibling.querySelector('input').focus(); } };
+  i.onblur = function(){ setTimeout(function(){ if(r.parentNode && !r._pick && !filled(r) && r !== box.lastElementChild && box.children.length > 2 && !filled(box.lastElementChild) && !r.contains(document.activeElement)) r.remove(); }, 250); }; // tömd rad försvinner
+  // Release 781: valfri bild per svarsalternativ
+  var draw = function(){ b.innerHTML = r._img ? '' : '<i class="ti ti-photo-plus"></i>'; b.style.backgroundImage = r._img ? 'url("' + r._img + '")' : ''; b.className = 'poll-ib' + (r._img ? ' has' : ''); b.setAttribute('aria-label', (r._img ? 'Byt bild' : 'Lägg till bild')); x.style.display = r._img ? '' : 'none'; i.placeholder = r._img ? 'Text (valfritt)' : '+ Lägg till'; };
+  b.type = x.type = 'button'; x.className = 'poll-ix'; x.innerHTML = '<i class="ti ti-x"></i>'; x.setAttribute('aria-label', 'Ta bort bilden');
+  b.onclick = function(){ r._pick = true; setTimeout(function(){ r._pick = false; }, 1500); pickImageFile(function(f){ pollReadImg(f, function(d){ if(!r.parentNode) return; r._img = d; draw(); grow(); }); }); };
+  x.onclick = function(){ r._img = null; draw(); };
+  r.appendChild(b); r.appendChild(x); r.appendChild(i); draw(); box.appendChild(r);
+}
+// Läser en bild till omröstningen. Genomskinliga loggor får vit bakgrund (annars blir den svart i JPG).
+function pollReadImg(file, cb) {
+  var rd = new FileReader();
+  rd.onload = function(e){
+    var im = new Image();
+    im.onload = function(){
+      var k = Math.min(1, 1200 / Math.max(im.width, im.height)), c = document.createElement('canvas'), g;
+      c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      cb(c.toDataURL('image/jpeg', .86));
+    };
+    im.onerror = function(){ alert('Bilden kunde inte läsas. Prova en annan bild (JPG eller PNG).'); };
+    im.src = e.target.result;
+  };
+  rd.readAsDataURL(file);
 }
 function submitPoll() {
   if(!currentUser || _pollBusy) return;
   var err = function(t){ var e = document.getElementById('poll-err'); if(e) e.textContent = t; };
   if(wallPaused() && !isAdmin()) return err('Att skriva på väggen är pausat just nu.');
   var q = (document.getElementById('poll-q').value || '').trim().slice(0, POLL_Q_LEN), asEl = document.getElementById('poll-as'), as = asEl && wallVoices().indexOf(asEl.value) >= 0 ? asEl.value : '';
-  var opts = [].slice.call(document.querySelectorAll('#poll-opts input')).map(function(i){ return i.value.trim().slice(0, POLL_OPT_LEN); }).filter(Boolean);
+  var nImg = 0, rows = [].slice.call(document.querySelectorAll('#poll-opts .poll-or')).map(function(r){ return { t: r.querySelector('input').value.trim().slice(0, POLL_OPT_LEN), img: r._img || null }; }).filter(function(o){ return o.t || o.img; });
+  rows.forEach(function(o){ if(o.img) nImg++; if(!o.t) o.t = 'Bild ' + nImg; });
+  var opts = rows.map(function(o){ return o.t; });
   if(!q) return err('Skriv en fråga.');
   if(opts.length < 2) return err('Lägg till minst två svarsalternativ.');
   if(opts.some(function(o, i){ return opts.findIndex(function(x){ return x.toLowerCase() === o.toLowerCase(); }) !== i; })) return err('Två svarsalternativ är likadana.');
   var wait = WALL_POST_COOLDOWN_MS - (Date.now() - _wallLastPost); if(wait > 0) return err('Vänta ' + Math.ceil(wait / 1000) + ' s innan nästa inlägg.');
   var me = findUser(currentUser.username) || currentUser, ts = Date.now(), btn = document.getElementById('poll-send'), hadDraft = q === (_wallDraft || '').trim().slice(0, POLL_Q_LEN);
   var doc = { tourId: clubCasualFeedId(), clubhouse: currentClubId(), category: 'wallpost', playerUsername: currentUser.username, playerName: me.name || me.username,
-    text: q, caption: q, img: null, createdAt: ts, likes: {}, poll: { multi: document.getElementById('poll-multi').checked, opts: opts.map(function(t, i){ return { id: 'o' + (i + 1), t: t }; }) }, pollVotes: {} };
+    text: q, caption: q, img: null, createdAt: ts, likes: {}, poll: { multi: document.getElementById('poll-multi').checked, opts: rows.map(function(o, i){ return { id: 'o' + (i + 1), t: o.t }; }) }, pollVotes: {} };
   if(as) doc.asRole = as;
-  _pollBusy = true; if(btn) btn.disabled = true;
-  ACTIVITY_FEED_COL.add(doc).then(function(){
+  _pollBusy = true; if(btn) { btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2"></i> Publicerar…'; }
+  Promise.all(rows.map(function(o, i){
+    return !o.img ? null : uploadImageToStorage(o.img, 'chat-images/wall-' + doc.clubhouse + '/' + currentUser.username + '-' + ts + '-o' + (i + 1) + '.jpg').then(function(url){ if(!url) throw new Error('Bilduppladdningen misslyckades'); doc.poll.opts[i].img = url; });
+  })).then(function(){ return ACTIVITY_FEED_COL.add(doc); }).then(function(){
     _pollBusy = false; _wallLastPost = ts; _wallAs = ''; if(hadDraft) _wallDraft = '';
     if(document.getElementById('poll-opts')) closeModal();
     renderWallComposer();
-  }).catch(function(e){ console.error('Kunde inte publicera omröstningen', e); _pollBusy = false; if(btn) btn.disabled = false; err('Kunde inte publicera just nu. Kontrollera anslutningen och försök igen.'); });
+  }).catch(function(e){ console.error('Kunde inte publicera omröstningen', e); _pollBusy = false; if(btn) { btn.disabled = false; btn.innerHTML = '<i class="ti ti-send"></i> Publicera'; } err('Kunde inte publicera just nu. Kontrollera anslutningen och försök igen.'); });
 }
 
 function toggleWallPaused() {
@@ -37983,6 +38021,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (781)',
+    items: [
+      { type: 'new', text: 'Omröstningar på The Wall: lägg en bild på varje svarsalternativ, till exempel två loggor att välja mellan. Bilderna visas bredvid varandra. Tryck på en bild för att rösta, eller på förstoringsglaset för att se den större.' }
+    ]
+  },
   {
     date: '23 december 2026 (780)',
     items: [
