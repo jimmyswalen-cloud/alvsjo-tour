@@ -17181,7 +17181,7 @@ var _homeFeedUnsub = null;
 // bakom en "+ Visa fler"-knapp så flödet inte tar över hela startsidan. Sparar
 // senaste snapshotten separat så toggleHomeFeedExpanded() kan rita om utan att
 // behöva vänta på ett nytt Firestore-anrop.
-var HOME_FEED_COLLAPSED_COUNT = 3;
+var HOME_FEED_COLLAPSED_COUNT = 10; // release 765: 10 i stället för 3, nu när menyn under väggen är dold
 var _homeFeedItems = [];
 // Säsongsmästare (tourchampion) ska ALLTID ligga överst på The ÄGCC Wall och aldrig
 // knuffas ner av nyare inlägg. De hämtas därför i en egen fråga (inte bara bland de
@@ -17226,7 +17226,7 @@ function subscribeHomeActivityFeed() {
   var tourIds = (currentUser.tourAccess||[]).filter(function(id){ return clubTourIds.indexOf(id) >= 0; }).slice(0, 9).concat([clubCasualFeedId()]);
   subscribeHomeChampions(tourIds);
   el.innerHTML = '<p style="text-align:center;color:var(--text-3);font-size:12px;padding:10px 0">Laddar aktivitetsflöde…</p>';
-  _homeFeedUnsub = ACTIVITY_FEED_COL.where('tourId','in', tourIds).orderBy('createdAt','desc').limit(20)
+  _homeFeedUnsub = ACTIVITY_FEED_COL.where('tourId','in', tourIds).orderBy('createdAt','desc').limit(30)
     .onSnapshot(function(snap){
       var items = snap.docs.map(function(doc){ var d = doc.data(); d._id = doc.id; return d; });
       _homeFeedLatest = items;
@@ -17503,10 +17503,10 @@ function renderHomeActivityFeed(items) {
   if(items.length > HOME_FEED_COLLAPSED_COUNT + pinnedCount) {
     toggleBtn = _homeFeedExpanded
       ? '<button onclick="toggleHomeFeedExpanded()" style="background:none;border:none;cursor:pointer;color:var(--green-dark);font-weight:700;font-size:12px;padding:10px 0 0;width:100%;text-align:center">Visa färre</button>'
-      : '<button onclick="toggleHomeFeedExpanded()" style="background:none;border:none;cursor:pointer;color:var(--green-dark);font-weight:700;font-size:12px;padding:10px 0 0;width:100%;text-align:center"><i class="ti ti-plus" style="font-size:12px"></i> Visa fler ('+(items.length-HOME_FEED_COLLAPSED_COUNT)+')</button>';
+      : '<button onclick="toggleHomeFeedExpanded()" style="background:none;border:none;cursor:pointer;color:var(--green-dark);font-weight:700;font-size:12px;padding:10px 0 0;width:100%;text-align:center"><i class="ti ti-plus" style="font-size:12px"></i> Visa fler ('+(items.length-visibleItems.length)+')</button>';
   }
 
-  setWallCardBody(rows + toggleBtn + '<div class="home-wall-end"><i class="ti ti-messages"></i> Slut på '+esc(clubWallName())+'</div>');
+  setWallCardBody(rows + toggleBtn + (visibleItems.length < items.length ? '' : '<div class="home-wall-end"><i class="ti ti-messages"></i> Slut på '+esc(clubWallName())+'</div>'));
 }
 
 // Väggens kort byggs en gång (rubrik + skrivfält + inlägg). Vid nya snapshots
@@ -37597,6 +37597,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (765)',
+    items: [
+      { type: 'improve', text: 'Startsidan: väggen visar nu de 10 senaste inläggen direkt i stället för 3, plus de fästa mästarna. Under Visa fler finns upp till 30 inlägg, tidigare 20.' }
+    ]
+  },
   {
     date: '23 december 2026 (764)',
     items: [
