@@ -178,6 +178,9 @@ h3{font-size:16px;font-weight:600;color:var(--text);margin-bottom:12px}
 .btn-danger{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger-text)}
 .btn-sm{padding:5px 10px;font-size:12px}
 input[type=text],input[type=email],input[type=number],input[type=date],input[type=time],input[type=password],input[type=tel],textarea,select{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius);font-size:16px;background:var(--surface);color:var(--text);margin-bottom:8px;font-family:inherit}
+/* Release 778: iPhones datumfält var bredare och högre än rutan i deltävlingskorten */
+.ed-ev input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;height:40px;line-height:20px;text-align:left}
+.ed-ev input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0;min-height:20px}
 input:focus,select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(29,158,117,.1)}
 /* Release 552: fältinputs utan type (t.ex. med sökförslag/datalist) får samma stora stil som övriga fält */
 .field input:not([type]),.field input[type=search]{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius);font-size:16px;background:var(--surface);color:var(--text);margin-bottom:8px;font-family:inherit}
@@ -2686,24 +2689,28 @@ function removeCourseImageP(name, cb) {
   var up = {}; up[key] = { urlP: firebase.firestore.FieldValue.delete() };
   COURSE_BANK_REF.set(up, { merge: true }).then(function(){ if(courseBank[key]) delete courseBank[key].urlP; if(cb) cb(); }).catch(function(e){ console.warn(e); });
 }
+// Release 778: filväljaren måste sitta i sidan. iPhone kan annars slänga den medan bildväljaren är öppen, så att inget händer när bilden valts.
+function pickImageFile(cb) {
+  document.querySelectorAll('input.pick-img').forEach(function(x){ x.remove(); });
+  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.className = 'pick-img';
+  inp.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
+  inp.addEventListener('change', function(){ var f = inp.files && inp.files[0]; if(f) cb(f); setTimeout(function(){ inp.remove(); }, 0); });
+  document.body.appendChild(inp); inp.click();
+}
 function pickCourseImageP(name, after) {
-  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
-  inp.onchange = function(){ var f = inp.files && inp.files[0]; if(!f) return;
-    compressImage(f, 900, 1600, 0.9, function(d){ showCropModal(d, 1.7, function(cropped){ try { showPushToast('Laddar upp bilden', name); } catch(e) {} saveCourseImageP(name, cropped, function(url){ try { showPushToast(url ? 'Stående bild sparad' : 'Kunde inte spara bilden', name); } catch(e) {} if(after) after(url); try { renderHomeNextRoundWidget(); } catch(e) {} }); }); }); };
-  inp.click();
+  pickImageFile(function(f){
+    compressImage(f, 900, 1600, 0.9, function(d){ showCropModal(d, 1.7, function(cropped){ try { showPushToast('Laddar upp bilden', name); } catch(e) {} saveCourseImageP(name, cropped, function(url){ try { showPushToast(url ? 'Stående bild sparad' : 'Kunde inte spara bilden', name); } catch(e) {} if(after) after(url); try { renderHomeNextRoundWidget(); } catch(e) {} }); }); }); });
 }
 // Release 697: vanlig liggande banbild från banprofilen – samma lagring som övriga banbilder (saveCourseImage)
 function pickCourseImageL(name, after) {
-  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
-  inp.onchange = function(){ var f = inp.files && inp.files[0]; if(!f) return;
+  pickImageFile(function(f){
     try { showPushToast('Laddar upp banbilden', name); } catch(e) {}
     compressImage(f, 1600, 1200, 0.88, function(d){ saveCourseImage(name, d, function(url){
       var key = courseKey(name);
       if(url && key) { if(courseBank[key]) courseBank[key].url = url; else courseBank[key] = { displayName: name, url: url }; }
       try { showPushToast(url ? 'Banbild sparad' : 'Kunde inte spara bilden', name); } catch(e) {}
       if(after) after(url); try { renderHomeNextRoundWidget(); } catch(e) {}
-    }); }); };
-  inp.click();
+    }); }); });
 }
 // Stående bild som fyller hela kortets bildyta
 function homeTilePortraitHTML(img, gray, posX) {
@@ -4398,6 +4405,7 @@ function compressImage(file, maxW, maxH, quality, cb) {
       c.getContext('2d').drawImage(img,0,0,w,h);
       cb(c.toDataURL('image/jpeg',quality));
     };
+    img.onerror = function(){ alert('Bilden kunde inte läsas. Prova en annan bild (JPG eller PNG).'); };
     img.src = e.target.result;
   };
   reader.readAsDataURL(file);
@@ -11402,6 +11410,7 @@ function openEditTour() {
     '<button class="btn" onclick="_editTourDraft=null;closeModal()">Avbryt</button>'+
     '<button class="btn btn-primary" onclick="saveEditTour()">Spara</button></div>';
   showModal(h, true, true);
+  if(_editTourDraft.evNode) { var evl = document.getElementById('edit-events-list'); evl.parentNode.replaceChild(_editTourDraft.evNode, evl); }
   setTimeout(function(){
     var b=document.getElementById('edit-tour-img-btn');
     if(b) b.onclick=function(){ document.getElementById('edit-tour-img-inp').click(); };
@@ -11419,6 +11428,9 @@ function syncEditTourDraftFields() {
   if(s) _editTourDraft.season = s.value;
   var ht=document.getElementById('edit-tour-header-text');
   if(ht) _editTourDraft.headerText = ht.value;
+  // release 779: korten med deltävlingar sparas undan med allt ifyllt medan man väljer bild
+  var el=document.getElementById('edit-events-list');
+  if(el) _editTourDraft.evNode = el;
 }
 
 // ── EXTRA TOURBILDER: header och "kommande tävling" ─────────────────────────
@@ -11751,9 +11763,7 @@ function editEvRowHTML(e, i) {
     '</div>' +
     fld('Bollar', '<select id="edit-ev-boll-' + key + '" style="' + lbl + '"><option value="free"' + (sfMode(e) === 'free' ? ' selected' : '') + '>Spelarna går med i / skapar bollar själva</option><option value="admin"' + (sfMode(e) === 'admin' ? ' selected' : '') + '>Admin sätter bollar och starttider</option></select>') +
     (e.isFinal ? '' : '<label style="display:flex;align-items:center;gap:8px;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--gold-light);cursor:pointer;font-weight:700;color:var(--gold)"><input type="checkbox" id="edit-ev-major-' + key + '"' + (e.isMajor ? ' checked' : '') + ' style="width:auto;margin:0"> ' + majorBadgeHTML() + '<span style="font-weight:400;font-size:12px;color:var(--text-2)">ger 1,5× OoM-poäng</span></label>') +
-    fld('Banbild', '<div class="row" style="gap:10px;align-items:center"><div id="edit-ev-imgp-' + key + '" style="width:110px;height:56px;border-radius:8px;flex-shrink:0;background:var(--surface2) center/cover no-repeat' + (shown ? ';background-image:url(\'' + shown + '\')' : '') + '"></div>' +
-      '<div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn btn-sm" onclick="editEvPickImg(\'' + key + '\')"><i class="ti ti-photo"></i> ' + (img ? 'Byt' : 'Egen bild') + '</button>' + (img ? '<button type="button" class="btn btn-sm" style="color:#dc2626" onclick="editEvClearImg(\'' + key + '\')"><i class="ti ti-trash"></i></button>' : '') + '</div></div>' +
-      '<div style="font-size:11px;color:var(--text-3);margin-top:4px">' + (img ? 'Egen bild för deltävlingen.' : 'Utan egen bild används banans bild.') + '</div>') +
+    fld('Banbild', '<div id="edit-ev-imgbox-' + key + '">' + editEvImgHTML(key, img, shown) + '</div>') +
   '</div>';
 }
 function renumberEditEv() { var rows = document.querySelectorAll('#edit-events-list .ed-ev'); rows.forEach(function(r, k){ var n = r.querySelector('.ed-ev-no'); if(n) n.textContent = 'Deltävling ' + (k + 1); }); }
@@ -11764,17 +11774,33 @@ function moveEditEv(btn, dir) {
   renumberEditEv(); try { row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch(e) {}
 }
 function editEvPickImg(key) {
-  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
-  inp.onchange = function(){ var f = inp.files && inp.files[0]; if(!f) return;
+  pickImageFile(function(f){
     compressImage(f, 1100, 950, 0.92, function(d){ showCropModal(d, 0.32, function(cropped){
       _editTourDraft.evImg = _editTourDraft.evImg || {}; _editTourDraft.evImg[key] = cropped;
-      var pv = document.getElementById('edit-ev-imgp-' + key); if(pv) pv.style.backgroundImage = 'url(\'' + cropped + '\')';
-    }); }); };
-  inp.click();
+      editEvImgDraw(key);
+    }); }); });
+}
+// Release 779: välj en befintlig bild (Bildbibliotek eller Banbilder) till deltävlingen
+function editEvPickLib(key) {
+  syncEditTourDraftFields();
+  var back = function(){ openEditTour(); var r = document.getElementById('edit-ev-imgbox-' + key); if(r) r.scrollIntoView({ block: 'center' }); };
+  openTourCoverPicker(function(url){
+    _editTourDraft.evImg = _editTourDraft.evImg || {}; _editTourDraft.evImg[key] = url;
+    back(); editEvImgDraw(key);
+  }, back);
+}
+function editEvImgDraw(key) { // ritar om bildrutan med rätt knappar
+  var box = document.getElementById('edit-ev-imgbox-' + key), img = _editTourDraft.evImg[key], c = document.getElementById('edit-ev-course-' + key);
+  if(box) box.innerHTML = editEvImgHTML(key, img, img || (c && c.value ? getCourseImage(c.value) : null), true);
+}
+function editEvImgHTML(key, img, shown, changed) {
+  return '<div class="row" style="gap:10px;align-items:center;flex-wrap:nowrap"><div id="edit-ev-imgp-' + key + '" style="width:110px;height:56px;border-radius:8px;flex-shrink:0;background:var(--surface2) center/cover no-repeat' + (shown ? ';background-image:url(\'' + shown + '\')' : '') + '"></div>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn btn-sm" onclick="editEvPickImg(\'' + key + '\')"><i class="ti ti-photo"></i> Ladda upp</button><button type="button" class="btn btn-sm" onclick="editEvPickLib(\'' + key + '\')"><i class="ti ti-library-photo"></i> Bildbibliotek</button>' + (img ? '<button type="button" class="btn btn-sm" style="color:#dc2626" onclick="editEvClearImg(\'' + key + '\')" aria-label="Ta bort bilden"><i class="ti ti-trash"></i></button>' : '') + '</div></div>' +
+      '<div style="font-size:11px;color:var(--text-3);margin-top:4px">' + (img ? 'Egen bild för deltävlingen.' : 'Utan egen bild används banans bild.') + (changed ? ' Tryck Spara längst ner för att spara ändringen.' : '') + '</div>';
 }
 function editEvClearImg(key) {
   _editTourDraft.evImg = _editTourDraft.evImg || {}; _editTourDraft.evImg[key] = null;
-  var pv = document.getElementById('edit-ev-imgp-' + key); if(pv) pv.style.backgroundImage = 'none';
+  editEvImgDraw(key);
 }
 function addEventToTour() {
   if(!isAdmin()) return;
@@ -13156,7 +13182,7 @@ function openTourCoverPicker(onSelect, onCancel) {
   _coverPickerManage = !onSelect;
   var adm = isSuperAdmin(); // biblioteket delas av alla klubbhus – bara appens admin ändrar det
   var covers = allTourCovers();
-  var h = '<h3><i class="ti ti-photo"></i> '+(_coverPickerManage ? 'Omslagsbibliotek' : 'Välj omslagsbild')+'</h3>';
+  var h = '<h3><i class="ti ti-photo"></i> '+(_coverPickerManage ? 'Omslagsbibliotek' : 'Välj bild')+'</h3>';
   // Release 377: när man väljer bild finns även fliken Banbilder (bilderna på banorna i bandatabasen)
   if(!_coverPickerManage) {
     h += '<div class="row" style="gap:6px;margin-bottom:12px">'+
@@ -37852,6 +37878,20 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (779)',
+    items: [
+      { type: 'new', text: 'Redigera tour: bilden på en deltävling kan nu även väljas från Bildbiblioteket eller Banbilder.' },
+      { type: 'fix', text: 'Redigera tour: det du fyllt i på deltävlingarna ligger kvar när du byter omslag, headerbild eller andra bilder.' }
+    ]
+  },
+  {
+    date: '23 december 2026 (778)',
+    items: [
+      { type: 'fix', text: 'Redigera tour: Egen bild på en deltävling öppnar nu beskärningen när du valt bild. Samma rättning gäller banbilderna i banprofilen.' },
+      { type: 'fix', text: 'Redigera tour: datumfälten får plats i sina rutor på iPhone.' }
+    ]
+  },
   {
     date: '23 december 2026 (777)',
     items: [
