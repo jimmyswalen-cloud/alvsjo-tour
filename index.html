@@ -1173,7 +1173,8 @@ html.v-upd body{background:#2A150A}
 .scb-pad{background:#FBF3E2;border:1px solid #D9C9A4;border-radius:6px;padding:8px;margin-bottom:10px;position:sticky;bottom:calc(var(--bnav-h,0px) + 10px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 -6px 18px rgba(60,40,10,.18),0 6px 14px rgba(60,40,10,.18)}
 body.has-bnav .scb-pad{bottom:calc(98px + env(safe-area-inset-bottom))}
 body.kb-open .scb-pad{position:static}
-body.kb-open #lab-banner{display:none}
+body.kb-open #lab-banner,body:has(.modal-overlay) #lab-banner{display:none}
+.tcp-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}.tcp-tabs .btn{justify-content:center;flex-direction:column;gap:2px;padding:7px 2px;font-size:12px;line-height:1.2;white-space:nowrap;min-width:0}
 .scb-pad-h{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:12.5px;color:#5B4A2A;margin-bottom:7px}
 .scb-pad-h b{color:#2A1B08}.scb-pad-h .xs{color:#BA7517;font-weight:700}
 .scb-pad-h .clr{margin-left:auto;border:none;background:none;color:#B42318;font:700 12px -apple-system,sans-serif;cursor:pointer}
@@ -13229,9 +13230,14 @@ function openTourCoverPicker(onSelect, onCancel) {
   var h = '<h3><i class="ti ti-photo"></i> '+(_coverPickerManage ? 'Omslagsbibliotek' : 'Välj bild')+'</h3>';
   // Release 377: när man väljer bild finns även fliken Banbilder (bilderna på banorna i bandatabasen)
   if(!_coverPickerManage) {
-    h += '<div class="row" style="gap:6px;margin-bottom:12px">'+
-      '<button class="btn btn-sm'+(_coverPickerTab!=='course'?' btn-primary':'')+'" style="flex:1;justify-content:center" onclick="_coverPickerTab=\'lib\';reopenTourCoverPicker()"><i class="ti ti-library-photo"></i> Bildbibliotek</button>'+
-      '<button class="btn btn-sm'+(_coverPickerTab==='course'?' btn-primary':'')+'" style="flex:1;justify-content:center" onclick="_coverPickerTab=\'course\';reopenTourCoverPicker()"><i class="ti ti-golf"></i> Banbilder</button></div>';
+    h += '<div class="tcp-tabs">'+[['lib', 'ti-library-photo', 'Bibliotek'], ['tours', 'ti-trophy', 'Tidigare tourer'], ['course', 'ti-golf', 'Banbilder']].map(function(x){ // release 786: fliken Tidigare tourer
+      return '<button class="btn btn-sm'+(_coverPickerTab===x[0]?' btn-primary':'')+'" onclick="_coverPickerTab=\''+x[0]+'\';reopenTourCoverPicker()"><i class="ti '+x[1]+'"></i> '+x[2]+'</button>'; }).join('')+'</div>';
+    if(_coverPickerTab === 'tours') {
+      h += '<p id="tcp-tour-info" style="font-size:12px;color:var(--text-2);margin-bottom:12px">Bilder som använts i klubbhusets tourer. Klicka på en bild för att välja den.</p>'+ tourPicGridHTML()+
+        '<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" onclick="cancelTourCoverPicker()">Avbryt</button></div>';
+      showModal(h, true, true);
+      return;
+    }
     if(_coverPickerTab === 'course') {
       h += '<div style="position:relative;margin-bottom:10px"><i class="ti ti-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-3)"></i>'+
         '<input type="text" id="tcp-course-q" placeholder="Sök bana, klubb eller ort…" oninput="renderCoursePicGrid()" style="margin:0;padding-left:32px"></div>'+
@@ -13279,6 +13285,35 @@ function openTourCoverPicker(onSelect, onCancel) {
 }
 
 var _coverPickerTab = 'lib';
+// Release 786: bilder från tidigare tourer – omslag först, sedan headerbilder, rutor och deltävlingarnas egna bilder
+function tourPicList() {
+  var clubs = {}; try { accessibleClubs().forEach(function(c){ clubs[c.id] = 1; }); } catch(e) {} clubs[currentClubId()] = 1;
+  var last = function(t){ return (t.events || []).map(function(e){ return e.date || ''; }).concat([t.createdAt ? new Date(t.createdAt).toISOString().slice(0, 10) : '']).sort().pop() || ''; };
+  var ts = (S.tours || []).filter(function(t){ return t && !t.deleted && clubs[itemClub(t)]; }).sort(function(a, b){ return last(b).localeCompare(last(a)); }), seen = {}, out = [];
+  var add = function(url, t, what){ if(!url || !/^https?:|^[\w\/.-]+\.(jpe?g|png|webp)$/i.test(url) || seen[url]) return; seen[url] = true; out.push({ url: url, tour: t.name || 'Tour', what: what }); };
+  ts.forEach(function(t){ add(t.img, t, 'Omslag'); });
+  ts.forEach(function(t){ add(t.headerImg, t, 'Headerbild'); add(t.tileImg, t, 'Kommande tävling'); (t.events || []).forEach(function(e){ add(e.img, t, e.name || 'Deltävling'); }); });
+  return out;
+}
+function tourPicGridHTML() {
+  var l = tourPicList(); if(!l.length) return '<p style="font-size:13px;color:var(--text-3)">Inga bilder från tidigare tourer ännu.</p>';
+  return '<div id="tcp-tour-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:420px;overflow-y:auto">' + l.map(function(x){
+    return '<div style="border-radius:8px;overflow:hidden;border:1px solid var(--border);cursor:pointer" onclick="selectTourPic(\'' + esc(x.url).replace(/'/g, '&#39;') + '\')">' +
+      '<img src="' + esc(fastImg(x.url)) + '" loading="lazy" alt="" onerror="this.parentNode.remove()" style="width:100%;height:90px;object-fit:cover;display:block">' +
+      '<div style="padding:6px 8px;background:var(--surface2)"><div style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.tour) + '</div><div style="font-size:11px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.what) + '</div></div></div>'; }).join('') + '</div>';
+}
+// En tours egen bildfil skrivs över när den touren byter bild. Därför får den nya touren en egen kopia av bilden.
+var _tourPicBusy = false;
+function selectTourPic(url) {
+  if(_tourPicBusy) return;
+  var own = /(tour-covers|tour-headers|tour-tiles|event-images)(%2F|\/)(?!library-)/i.test(url); if(!own || !/^https?:/.test(url) || !window.fetch) { selectTourCover(url); return; }
+  _tourPicBusy = true; var cb = _coverPickerOnSelect, inf = document.getElementById('tcp-tour-info'); if(inf) inf.innerHTML = '<i class="ti ti-loader-2"></i> Kopierar bilden…';
+  var g = document.getElementById('tcp-tour-grid'); if(g) { g.style.opacity = '.5'; g.style.pointerEvents = 'none'; }
+  var done = function(u){ _tourPicBusy = false; if(cb && _coverPickerOnSelect === cb && document.getElementById('tcp-tour-info')) selectTourCover(u); }; // avbröts valet under tiden händer inget
+  fetch(url, { mode: 'cors', credentials: 'omit' }).then(function(r){ if(!r.ok) throw new Error(r.status); return r.blob(); }).then(function(b){
+    return new Promise(function(res, rej){ var rd = new FileReader(); rd.onload = function(){ res(rd.result); }; rd.onerror = rej; rd.readAsDataURL(/^image\//.test(b.type) ? b : new Blob([b], { type: 'image/jpeg' })); });
+  }).then(function(d){ return uploadImageToStorage(d, 'tour-covers/library-tour-' + Date.now() + '.jpg'); }).then(function(u){ done(u || url); }).catch(function(e){ console.warn('selectTourPic', e); done(url); });
+}
 function coursePicList() {
   var seen = {}, out = [];
   (courseDb || []).forEach(function(c){
@@ -38150,6 +38185,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '23 december 2026 (786)',
+    items: [
+      { type: 'new', text: 'Välj bild: ny flik Tidigare tourer med omslag, headerbilder och deltävlingsbilder från tidigare tourer. Finns när du skapar eller redigerar en tour.' },
+      { type: 'fix', text: 'Labbet: den gula remsan täcker inte längre knapparna i öppna rutor.' }
+    ]
+  },
   {
     date: '23 december 2026 (785)',
     items: [
