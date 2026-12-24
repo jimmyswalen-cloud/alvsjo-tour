@@ -10917,7 +10917,7 @@ function renderAnalysisHTML(sim) {
       (parPs.length ? parPs.sort(function(a,b){ var sa=(a.m.par3Avg||0)+(a.m.par4Avg||0)+(a.m.par5Avg||0), sb=(b.m.par3Avg||0)+(b.m.par4Avg||0)+(b.m.par5Avg||0); return sa-sb; }).map(function(p){
         var cell = function(v, best, ref){ return '<span style="text-align:center;font-size:12px;font-weight:700;padding:5px 0;border-radius:6px;background:'+anHeatColor(v, ref)+';'+(best?'outline:2px solid #D4A017;':'')+'">'+anPm(v,2)+'</span>'; };
         return '<div onclick="goToGlobalPlayerFromCourseStats(\''+esc(p.username)+'\')" style="display:grid;grid-template-columns:minmax(0,1fr) 56px 56px 56px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer">'+
-          '<span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(p.name)+'</span>'+
+          '<span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(abbreviateMiddleName(p.name))+'</span>'+
           cell(p.m.par3Avg, b3 && b3.name===p.name, ref3)+cell(p.m.par4Avg, b4 && b4.name===p.name, ref4)+cell(p.m.par5Avg, b5 && b5.name===p.name, ref5)+
         '</div>';
       }).join('') : '<div style="padding:10px 0;font-size:13px;color:var(--text-3)">Inte tillräckligt med data ännu.</div>')+
@@ -10944,7 +10944,7 @@ function renderAnalysisHTML(sim) {
         '<div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--text-3)"></div>'+
         '<div style="position:absolute;top:3px;bottom:3px;border-radius:3px;'+(good?'right:50%;background:#1D9E75;':'left:50%;background:#E24B4A;')+'width:'+w+'%"></div></div>';
       return '<div onclick="goToGlobalPlayerFromCourseStats(\''+esc(x.p.username)+'\')" style="display:grid;grid-template-columns:minmax(0,1fr) 110px 46px;gap:8px;align-items:center;padding:7px 0;cursor:pointer;'+(i<fbPs.length-1?'border-bottom:1px solid var(--border)':'')+'">'+
-        '<div style="min-width:0"><div style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.p.name)+'</div><div style="font-size:11px;color:var(--text-3)">ut '+anPm(x.p.m.frontAvg,1)+' · in '+anPm(x.p.m.backAvg,1)+'</div></div>'+
+        '<div style="min-width:0"><div style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(abbreviateMiddleName(x.p.name))+'</div><div style="font-size:11px;color:var(--text-3)">ut '+anPm(x.p.m.frontAvg,1)+' · in '+anPm(x.p.m.backAvg,1)+'</div></div>'+
         bar+
         '<div style="text-align:right;font-weight:700;font-size:13px;color:'+(good?'#0F6E56':'#A32D2D')+'">'+anPm(x.diff,1)+'</div>'+
       '</div>';
@@ -10957,7 +10957,7 @@ function renderAnalysisHTML(sim) {
     '<div style="padding:4px 16px 8px">'+(fPs.length ? fPs.map(function(p, i){
       var vals = p.m.form.slice(-10).map(function(x){ return x.v; });
       return '<div onclick="goToGlobalPlayerFromCourseStats(\''+esc(p.username)+'\')" style="display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:8px;align-items:center;padding:8px 0;cursor:pointer;'+(i<fPs.length-1?'border-bottom:1px solid var(--border)':'')+'">'+
-        '<div style="min-width:0"><div style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(p.name)+'</div>'+
+        '<div style="min-width:0"><div style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(abbreviateMiddleName(p.name))+'</div>'+
           '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:3px">'+anTrendChip(p.m.formTrend)+'<span style="font-size:11px;color:var(--text-3)">snitt '+anPm(p.m.formAll,1)+' · senaste 5 '+anPm(p.m.formLast5,1)+'</span></div></div>'+
         '<div>'+anSparkline(vals, 104, 34, '#185FA5')+'</div>'+
       '</div>';
@@ -31640,6 +31640,11 @@ function oomDisplayName(name) {
   return name.length <= 13 ? name : abbreviateFirstName(name);
 }
 
+// Release 801: behåller förnamnet men kortar mellannamnen i smala tabeller: "Andreas Jonsson Wrååk" -> "Andreas J Wrååk"
+function abbreviateMiddleName(name) {
+  var w = String(name || '').trim().split(/\s+/); if(w.length < 3 || name.length <= 20) return name;
+  return [w[0]].concat(w.slice(1, -1).map(function(x){ return x.charAt(0).toUpperCase(); }), w[w.length - 1]).join(' ');
+}
 function abbreviateFirstName(fullName) {
   if(!fullName) return fullName;
   var firstSpace = fullName.indexOf(' ');
@@ -38566,6 +38571,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '24 december 2026 (801)',
+    items: [
+      { type: 'improve', text: 'Statistik, Spelanalys: långa namn i tabellerna med mellannamn kortas så att hela efternamnet syns, till exempel "Andreas J Wrååk".' }
+    ]
+  },
   {
     date: '24 december 2026 (800)',
     items: [
