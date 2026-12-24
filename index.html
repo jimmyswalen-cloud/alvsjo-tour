@@ -2184,6 +2184,7 @@ html[data-theme="dark"] .leaflet-container{filter:brightness(.8)}
       <div class="cal-grid" id="cal-headers"></div>
       <div class="cal-grid" id="cal-days"></div>
     </div>
+    <div id="cal-tour-add"></div>
     <div id="cal-events-list"></div>
     <div id="cal-overview-list"></div>
   </div>
@@ -5523,6 +5524,34 @@ function tbNavButtons() {
   return Array.prototype.slice.call(document.querySelectorAll('#app-screen .nav .nav-btn')).filter(function(b){ return b.style.display !== 'none'; });
 }
 // Release 785: tourens bild som ett uppnålat foto överst på Tävlingar-fliken, i samma stil som på anslagstavlan
+// ══ Release 798: TRASIGA BILDER LAGAR SIG SJÄLVA ══
+// Går en bild inte att visa: 1) är kopian i telefonen trasig slängs den och bilden hämtas från molnet, 2) misslyckas
+// hämtningen provas den igen, 3) har filen i molnet fått en ny länk (t.ex. för att bilden sparats om) hämtas den länken.
+var _imgLink = {}, _imgDropped = {};
+function imgDropCopy(blob) { // glöm en trasig kopia, svara med bildens riktiga adress
+  if(_imgDropped[blob]) return _imgDropped[blob]; // flera bilder kan visa samma kopia
+  var orig = null; Object.keys(_roomBlobU).forEach(function(k){ if(_roomBlobU[k] !== blob) return; orig = k.replace(/#[SL]$/, ''); delete _roomBlobU[k]; delete _imgQSet[k];
+    try { if(_imgDb) _imgDb.transaction('img', 'readwrite').objectStore('img').delete(k); } catch(e) {} });
+  if(orig) _imgDropped[blob] = orig; return orig;
+}
+function imgFreshLink(u) { // samma fil i Firebase Storage, aktuell länk (null om filen inte finns eller länken är oförändrad)
+  if(_imgLink[u]) return _imgLink[u]; var m = /firebasestorage[^?]*\/o\/([^?#]+)/.exec(u); if(!m) return Promise.resolve(null);
+  return _imgLink[u] = new Promise(function(res){ try { storage.ref().child(decodeURIComponent(m[1])).getDownloadURL().then(function(n){ res(n && n !== u ? n : null); }, function(){ delete _imgLink[u]; res(null); }); } catch(e) { delete _imgLink[u]; res(null); } });
+}
+function imgLinkFixed(u, n) { // den nya länken fungerade: använd den i tourerna, och låt admin spara den
+  var c = 0; (S.tours || []).forEach(function(t){ ['img', 'headerImg', 'tileImg'].forEach(function(k){ if(t && t[k] === u) { t[k] = n; c++; } }); });
+  if(c && isAdmin()) try { save(); } catch(e) {}
+}
+document.addEventListener('error', function(ev){
+  var im = ev.target; if(!im || im.tagName !== 'IMG' || !im.isConnected) return; var cur = im.getAttribute('src') || '', d = im.dataset;
+  if(/^blob:/.test(cur)) { var o = d.hsrc && d.hblob === cur ? d.hsrc : imgDropCopy(cur) || (im.getAttribute('data-osrc') ? imgAbs(im.getAttribute('data-osrc')) : null); if(!o) return;
+    ev.stopPropagation(); d.hsrc = o; d.hn = '0'; im.src = o; return; }
+  if(!/^https?:/.test(cur) || (im.hasAttribute('onerror') && !d.hsrc)) return; // egna reservlösningar (t.ex. initialer) får gå först
+  var u = d.hsrc || cur, n = (+d.hn || 0) + 1; d.hsrc = u; d.hn = n;
+  if(n <= 2) { ev.stopPropagation(); setTimeout(function(){ if(im.isConnected && im.getAttribute('src') === cur) im.src = u + (u.indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now(); }, n * 700); return; }
+  if(n === 3) { ev.stopPropagation(); imgFreshLink(u).then(function(l){ if(!im.isConnected) return; if(!l) { im.dispatchEvent(new Event('error')); return; } im.addEventListener('load', function(){ imgLinkFixed(u, l); }, { once: true }); im.src = l; }); }
+}, true);
+function tbPhotoErr(im) { var b = im.closest('.tb-ph'), h = document.getElementById('tb-photo'); if(b) b.remove(); if(h) h.dataset.sig = ''; } // sista utväg: göm ramen, prova igen nästa gång touren ritas
 // Release 794: tourens introtext (t.intro) under bilden på Tävlingar-fliken. Långa texter viks ihop med "Läs mer".
 // Release 796: utfälld från början tills första deltävlingens spelperiod startar, sedan hopfälld. Eget val gäller tills appen laddas om.
 var TOUR_INTRO_MAX = 1500, _introOpen = {};
@@ -5547,7 +5576,7 @@ function tbPhotoSync() {
   var t = null; try { t = getTour(); } catch(e) {}
   var src = t && (t.img || t.headerImg), on = src && scr && scr.classList.contains('tb'), cl = on && src === t.img && t.coverLogo && t.coverLogo.url ? t.coverLogo : null;
   var sig = on ? [t.id, src, cl ? cl.url + cl.pos : '', t.coverText ? JSON.stringify(t.coverText) : '', t.name].join('|') : ''; if(el.dataset.sig === sig) return; el.dataset.sig = sig;
-  el.innerHTML = !on ? '' : '<div class="tb-ph"><button type="button" onclick="openImageLightbox(this.querySelector(\'img\').src)" aria-label="Visa tourens bild i helskärm"><img src="' + esc(fastImg(src)) + '" alt="' + esc(t.name || 'Tourens bild') + '" onerror="this.closest(\'.tb-ph\').remove()">' + (cl ? coverLogoOverlayHTML(cl.url, cl.pos, 110) : '') + coverTextOverlayHTML(t.coverText) + '</button></div>';
+  el.innerHTML = !on ? '' : '<div class="tb-ph"><button type="button" onclick="openImageLightbox(this.querySelector(\'img\').src)" aria-label="Visa tourens bild i helskärm"><img src="' + esc(fastImg(src)) + '" alt="' + esc(t.name || 'Tourens bild') + '" data-hsrc="' + esc(imgAbs(src)) + '" onerror="tbPhotoErr(this)">' + (cl ? coverLogoOverlayHTML(cl.url, cl.pos, 110) : '') + coverTextOverlayHTML(t.coverText) + '</button></div>';
 }
 function tourBinderRender() {
   try { setTimeout(tbPhotoSync, 0); } catch(e) {}
@@ -16171,7 +16200,7 @@ function renderEvents() {
   if(open.length)   html+='<p class="section-title">Öppna</p>'+open.map(function(x){return eventCardHTML(x.i,x.e);}).join('');
   if(closed.length) html+='<div style="display:flex;align-items:center;gap:12px;margin:20px 0 12px"><div style="flex:1;height:2px;background:var(--border)"></div><span style="font-size:11px;font-weight:700;color:var(--text-2);letter-spacing:.08em;padding:0 4px">AVSLUTADE</span><div style="flex:1;height:2px;background:var(--border)"></div></div>'+closed.map(function(x){return eventCardHTML(x.i,x.e);}).join('');
   // Release 422: Trackman-inställningarna alltid överst, före live-tabellen.
-  el.innerHTML = trackmanCardHTML(t) + liveStandingsHtml + top3Html + buildChickenCardHTML(t) + storyBanner + feeCard + titleBlock + html;
+  el.innerHTML = trackmanCardHTML(t) + liveStandingsHtml + top3Html + buildChickenCardHTML(t) + storyBanner + feeCard + calTourBtnHTML(t) + titleBlock + html;
   subscribeTourLiveStandings(t);
   refreshMissingResultsWarnings();
 }
@@ -19561,7 +19590,7 @@ function eventCardHTML(i,e) {
       '</div>'+
       '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex-shrink:0">'+registerBtn+statusBadgeEv+'</div>'+
     '</div>'+
-    '<div style="margin-bottom:10px">'+eventPeriodRowHTML(e)+'</div>'+
+    '<div style="margin-bottom:10px">'+eventPeriodRowHTML(e)+(calEventInfo(t, e) ? '<div style="margin-top:8px">'+calEvBtnHTML(t, e)+'</div>' : '')+'</div>'+
     callupEventHTML(t, e, myPi, i)+
     (e.isFinal && !e.closed ? finalGateHTML(t, true) : '')+ // release 703
     ((myPi >= 0 && cuPending(e, myPi)) ? '' : eventRegDeadlineHTML(e, myPi, i))+
@@ -19625,23 +19654,65 @@ function calBollInfo(t, e, g) {
 function calUtc(dt) { return dt.getUTCFullYear() + calPad(dt.getUTCMonth() + 1) + calPad(dt.getUTCDate()) + 'T' + calPad(dt.getUTCHours()) + calPad(dt.getUTCMinutes()) + '00Z'; }
 function calDay(d, add) { var x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + (add || 0)); return x.getFullYear() + calPad(x.getMonth() + 1) + calPad(x.getDate()); }
 function calIcsEsc(v) { return String(v || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1'); }
-function calIcs(b) {
-  var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ClubhouseTour//SV', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
-    'UID:' + b.uid, 'DTSTAMP:' + calUtc(new Date())];
-  if(b.start) { L.push('DTSTART:' + calUtc(b.start), 'DTEND:' + calUtc(b.end)); }
-  else { L.push('DTSTART;VALUE=DATE:' + calDay(b.date), 'DTEND;VALUE=DATE:' + calDay(b.date, 1)); }
-  L.push('SUMMARY:' + calIcsEsc(b.title));
-  if(b.loc) L.push('LOCATION:' + calIcsEsc(b.loc));
-  if(b.lat != null && b.lng != null) L.push('GEO:' + b.lat + ';' + b.lng);
-  L.push('DESCRIPTION:' + calIcsEsc(b.desc));
-  L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + calIcsEsc(b.title), 'TRIGGER:' + (b.start ? '-PT2H' : '-PT6H'), 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR');
-  return L.join('\r\n') + '\r\n';
+function calIcsFold(l) { // långa rader delas vid 75 byte, som kalenderstandarden kräver
+  var out = '', n = 0; Array.from(l).forEach(function(ch){ var c = ch.codePointAt(0), k = c < 128 ? 1 : c < 2048 ? 2 : c < 65536 ? 3 : 4; if(n + k > 73) { out += '\r\n '; n = 1; } out += ch; n += k; }); return out;
+}
+function calIcs(bs) { // en händelse eller en lista (release 799)
+  var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ClubhouseTour//SV', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  [].concat(bs).forEach(function(b){
+    L.push('BEGIN:VEVENT', 'UID:' + b.uid, 'DTSTAMP:' + calUtc(new Date()));
+    if(b.start) { L.push('DTSTART:' + calUtc(b.start), 'DTEND:' + calUtc(b.end)); }
+    else { L.push('DTSTART;VALUE=DATE:' + calDay(b.date), 'DTEND;VALUE=DATE:' + calDay(b.dateEnd || b.date, 1)); }
+    L.push('SUMMARY:' + calIcsEsc(b.title));
+    if(b.free) L.push('TRANSP:TRANSPARENT'); // spelperioden ska inte visa dig som upptagen
+    if(b.loc) L.push('LOCATION:' + calIcsEsc(b.loc));
+    if(b.lat != null && b.lng != null) L.push('GEO:' + b.lat + ';' + b.lng);
+    L.push('DESCRIPTION:' + calIcsEsc(b.desc));
+    L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + calIcsEsc(b.title), 'TRIGGER:' + (b.start ? '-PT2H' : '-PT6H'), 'END:VALARM', 'END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  return L.map(calIcsFold).join('\r\n') + '\r\n';
 }
 function calGoogleUrl(b) {
-  var dates = b.start ? calUtc(b.start) + '/' + calUtc(b.end) : calDay(b.date) + '/' + calDay(b.date, 1);
+  var dates = b.start ? calUtc(b.start) + '/' + calUtc(b.end) : calDay(b.date) + '/' + calDay(b.dateEnd || b.date, 1);
   return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(b.title) + '&dates=' + dates +
     '&details=' + encodeURIComponent(b.desc) + (b.loc ? '&location=' + encodeURIComponent(b.loc) : '');
 }
+// ===== Release 799: DELTÄVLINGAR OCH HELA TOUREN I MOBILENS KALENDER =====
+// Spelperioden blir en heldagshändelse (en eller flera dagar). Avslutade och passerade deltävlingar tas inte med.
+function calEventInfo(t, e) {
+  if(!t || !e || e.closed || e.pacedWaiting) return null; var ok = function(x){ return /^\d{4}-\d{2}-\d{2}$/.test(x || ''); };
+  var s = ok(e.periodStart) ? e.periodStart : e.date, z = ok(e.periodEnd) ? e.periodEnd : (e.date || s); if(!ok(s)) return null; if(!ok(z) || z < s) z = s;
+  if(z < hcpTodayISO()) return null;
+  var sim = isSimTour(t), c = !sim && e.course ? courseDbEntryFor(e.course) : null, D = [(t.name || '') + (t.season && String(t.name || '').indexOf(t.season) < 0 ? ' ' + t.season : '')];
+  if(e.course) D.push('Bana: ' + e.course + (sim ? ' (simulator)' : ''));
+  if(z !== s) D.push('Får spelas: ' + dateShortSv(s, false) + ' – ' + dateShortSv(z, true));
+  if(ok(e.date) && z !== s) D.push('Ordinarie datum: ' + dateShortSv(e.date, true));
+  return { title: '⛳ ' + (e.name || 'Golf') + (sim ? ' (simulator)' : ''), date: s, dateEnd: z, start: null, end: null, free: z !== s, loc: sim ? '' : (e.course || ''),
+    desc: D.join('\n') + '\n\nClubhouseTour: https://jimmyswalen-cloud.github.io/alvsjo-tour/', lat: c && c.lat != null ? c.lat : null, lng: c && c.lng != null ? c.lng : null, uid: (e.id || s) + '-' + (t.id || '') + '-period@clubhousetour' };
+}
+function calTourList(t) { return ((t && t.events) || []).map(function(e){ return calEventInfo(t, e); }).filter(Boolean).sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }); }
+function calWhen(b) { return b.dateEnd && b.dateEnd !== b.date ? dateShortSv(b.date, false) + ' – ' + dateShortSv(b.dateEnd, true) : dateShortSv(b.date, true); }
+function calEvBtnHTML(t, e, style) {
+  if(!calEventInfo(t, e)) return '';
+  return '<button type="button" class="btn btn-sm" style="' + (style || 'padding:4px 10px;font-size:12px') + '" aria-label="Lägg ' + esc(e.name || 'deltävlingen') + ' i min kalender" onclick="event.stopPropagation();openEventToCalendar(\'' + t.id + '\',' + t.events.indexOf(e) + ')"><i class="ti ti-calendar-plus"></i> Lägg i min kalender</button>';
+}
+function calTourBtnHTML(t) {
+  var n = calTourList(t).length; if(n < 2) return '';
+  return '<button type="button" class="btn" style="width:100%;justify-content:center;margin:0 0 16px" onclick="openTourToCalendar(\'' + t.id + '\')"><i class="ti ti-calendar-plus"></i> Lägg hela touren i min kalender</button>';
+}
+function openEventToCalendar(tid, i) { var t = (S.tours || []).find(function(x){ return x.id === tid; }), b = t && calEventInfo(t, t.events[i]); if(b) calOpenB(b); }
+function openTourToCalendar(tid) {
+  var t = (S.tours || []).find(function(x){ return x.id === tid; }), L = calTourList(t); if(!L.length) return; _calB = L; _calName = t.name || 'tour';
+  var android = /Android/i.test(navigator.userAgent), ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  showModal('<h3><i class="ti ti-calendar-plus"></i> Lägg hela touren i kalendern</h3><p style="font-size:13px;color:var(--text-2);margin:0 0 12px">' + esc(t.name) + ': ' + L.length + ' tävlingar läggs in på en gång, med sina spelperioder.</p>' +
+    '<button class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:6px" onclick="calDownloadIcs()"><i class="ti ti-calendar-plus"></i> ' + (android ? 'Hämta kalenderfil' : 'iPhone / Outlook-kalender') + '</button>' +
+    '<p style="font-size:11px;color:var(--text-3);margin:0 0 14px">Påminnelse kvällen före varje start.' + (ios ? ' På iPhone: tryck "Lägg till alla" när kalendern öppnas.' : '') + ' Ändras datumen i appen uppdateras inte din kalender.</p>' +
+    '<div style="font-size:13px;font-weight:700;margin-bottom:2px"><i class="ti ti-brand-google"></i> Google Kalender</div><p style="font-size:12px;color:var(--text-3);margin:0 0 4px">Google tar emot en i taget. Tryck på den du vill lägga in.</p>' +
+    L.map(function(b, i){ return '<button type="button" onclick="window.open(calGoogleUrl(_calB[' + i + ']),\'_blank\')" style="display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 0;margin:0;border:none;border-top:1px solid var(--border);background:none;font-family:inherit;text-align:left;color:var(--text);cursor:pointer"><span style="flex:1;min-width:0"><b style="font-size:13px">' + esc(b.title) + '</b><br><span style="font-size:12px;color:var(--text-2)">' + esc(calWhen(b)) + '</span></span><i class="ti ti-plus" style="color:var(--green-dark)"></i></button>'; }).join('') +
+    '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" onclick="closeModal()">Stäng</button></div>');
+}
+var _calName = '';
 var _calB = null;
 function calFind(tourId, eid, gid) {
   var t = (S.tours || []).find(function(x){ return x.id === tourId; }); if(!t) return null;
@@ -19661,7 +19732,7 @@ function calOpenB(b) { // release 735: gemensam för bollar och möten
   _calB = b;
   var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var android = /Android/i.test(navigator.userAgent);
-  var when = sfDateLbl(b.date) + (b.start ? ' · ' + calPad(b.start.getHours()) + ':' + calPad(b.start.getMinutes()) + '–' + calPad(b.end.getHours()) + ':' + calPad(b.end.getMinutes()) : ' · heldag (tid ej satt)');
+  var when = b.dateEnd ? calWhen(b) : sfDateLbl(b.date) + (b.start ? ' · ' + calPad(b.start.getHours()) + ':' + calPad(b.start.getMinutes()) + '–' + calPad(b.end.getHours()) + ':' + calPad(b.end.getMinutes()) : ' · heldag (tid ej satt)');
   var bApple = '<button class="btn ' + (android ? '' : 'btn-primary') + '" style="width:100%;justify-content:center;margin-bottom:8px" onclick="calDownloadIcs()"><i class="ti ti-brand-apple"></i> iPhone / Outlook-kalender</button>';
   var bGoogle = '<button class="btn ' + (android ? 'btn-primary' : '') + '" style="width:100%;justify-content:center;margin-bottom:8px" onclick="window.open(calGoogleUrl(_calB),\'_blank\')"><i class="ti ti-brand-google"></i> Google Kalender</button>';
   showModal('<h3><i class="ti ti-calendar-plus"></i> Lägg i kalendern</h3>' +
@@ -19674,7 +19745,7 @@ function calOpenB(b) { // release 735: gemensam för bollar och möten
 }
 function calDownloadIcs() {
   if(!_calB) return;
-  var ics = calIcs(_calB), name = ('golf-' + _calB.date).replace(/[^a-z0-9\-]/gi, '') + '.ics';
+  var ics = calIcs(_calB), name = (Array.isArray(_calB) ? 'tour-' + _calName.toLowerCase().replace(/[åä]/g, 'a').replace(/ö/g, 'o').replace(/\s+/g, '-') : 'golf-' + _calB.date).replace(/[^a-z0-9\-]/gi, '') + '.ics';
   try {
     var blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' }), url = URL.createObjectURL(blob);
     var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click();
@@ -25580,6 +25651,7 @@ function renderCalendar(){
   document.getElementById('cal-headers').innerHTML=['Mån','Tis','Ons','Tor','Fre','Lör','Sön'].map(function(d){return '<div class="cal-header">'+d+'</div>';}).join('');
   var first=new Date(y,m,1).getDay(),offset=(first+6)%7,dim=new Date(y,m+1,0).getDate();
   calDrawMonth(t, y, m, offset, dim);
+  var cta=document.getElementById('cal-tour-add'); if(cta) cta.innerHTML=calTourBtnHTML(t);
   var now=new Date();now.setHours(0,0,0,0);
   var upcoming=t.events.filter(function(e){return new Date(e.date)>=now;}).sort(function(a,b){return new Date(a.date)-new Date(b.date);}).slice(0,3);
   var cel=document.getElementById('cal-events-list');
@@ -25590,7 +25662,7 @@ function renderCalendar(){
       return '<div class="card" style="'+(e.img?'padding:0;overflow:hidden':'')+'">'+
         (getEventImage(e)?'<img src="'+getEventImage(e)+'" style="width:100%;height:90px;object-fit:cover;display:block" alt="'+e.name+'"><div style="padding:.85rem 1.25rem">':'')+
         '<div class="row"><div style="flex:1"><div style="font-weight:600">'+e.name+'</div>'+
-        '<div style="font-size:13px;color:var(--text-2)">'+e.course+' · '+e.date+'</div></div>'+
+        '<div style="font-size:13px;color:var(--text-2)">'+e.course+' · '+e.date+'</div>'+(calEventInfo(t, e) ? '<div style="margin-top:8px">'+calEvBtnHTML(t, e)+'</div>' : '')+'</div>'+
         '<span class="badge '+(e.closed?'badge-gray':'badge-green')+'">'+(e.closed?'Avslutad':'Öppen')+'</span></div>'+
         (e.img?'</div>':'')+
       '</div>';
@@ -25646,7 +25718,8 @@ function showCalEvent(i){
     '<p style="font-size:14px;color:var(--text-2);margin-bottom:8px"><i class="ti ti-map-pin"></i> '+e.course+' · '+e.date+'</p>'+
     (e.periodStart && e.periodEnd && e.periodEnd !== e.periodStart ? '<p style="font-size:14px;color:var(--text-2);margin-bottom:8px"><i class="ti ti-calendar"></i> Får spelas '+dateShortSv(e.periodStart, false)+' – '+dateShortSv(e.periodEnd, true)+'</p>' : '')+
     '<p style="font-size:13px;color:var(--text-3)">Anmälda: '+(e.registrations||[]).length+' spelare</p>'+
-    (function(){ try { var mg = sfGroupOf(e, getMyPi(t)); return mg ? '<div style="margin-top:6px">'+calBtnHTML(t, e, mg, 'padding:6px 12px')+'</div>' : ''; } catch(x) { return ''; } })()+ // release 720
+    (calEventInfo(t, e) ? '<div style="margin-top:10px">'+calEvBtnHTML(t, e, 'padding:6px 12px')+'</div>' : '')+ // release 799
+    (function(){ try { var mg = sfGroupOf(e, getMyPi(t)), mb = mg && calBtnHTML(t, e, mg, 'padding:6px 12px'); return mb ? '<div style="margin-top:8px"><span style="font-size:12px;color:var(--text-2)">Din boll:</span> '+mb+'</div>' : ''; } catch(x) { return ''; } })()+ // release 720
     '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>');
 }
 
@@ -38492,6 +38565,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '24 december 2026 (799)',
+    items: [
+      { type: 'new', text: 'Lägg tävlingarna i mobilens egen kalender: hela touren på en gång, eller en deltävling i taget. Knapparna finns på varje deltävling, på fliken Tävlingar och i tävlingskalendern. Spelperioden läggs in som heldag, med påminnelse kvällen före.' }
+    ]
+  },
+  {
+    date: '23 december 2026 (798)',
+    items: [
+      { type: 'fix', text: 'Bilder som inte går att visa (blått frågetecken eller tomt) lagar sig själva: en trasig kopia i telefonen slängs och bilden hämtas på nytt från molnet. Tourens bild försvinner inte heller längre från fliken Tävlingar.' }
+    ]
+  },
   {
     date: '23 december 2026 (797)',
     items: [
