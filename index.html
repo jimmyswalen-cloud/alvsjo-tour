@@ -785,7 +785,6 @@ html.v-book body .modal-overlay .modal{color:#111827}
 .cw-tee{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;font-weight:600;color:var(--text-2)}.cw-tee select{flex:1;min-width:0;margin:0;padding:7px 9px}
 .cw-si{margin-top:6px;font-size:12px;color:var(--text-2);line-height:1.5}.cw-si.man{color:#5B2C8C}.cw-si.warn{color:#B45309}.cw-si button{border:none;background:none;padding:2px 4px;margin:0;font:inherit;font-weight:700;color:var(--green-dark);text-decoration:underline;cursor:pointer}
 .wall-as{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:12px;font-weight:600;color:var(--text-2)}.wall-as span{flex:none}.wall-as select{flex:1;min-width:0;margin:0;padding:6px 9px;border-radius:10px}
-.wall-voice{display:flex;width:fit-content;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;margin:0 0 5px;padding:3px 10px;border-radius:3px;border:1px solid #8A6A2A;background:linear-gradient(180deg,#F3E3AE,#DDBE6E 45%,#C9A456 60%,#E2C77C);box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 1px 2px rgba(0,0,0,.2);font:700 12.5px/1.35 Georgia,'Times New Roman',serif;color:#3B2A0B;white-space:normal}
 .role-plate b{font:700 11px/1.35 Georgia,'Times New Roman',serif;letter-spacing:.12em;text-transform:uppercase;color:#3B2A0B;text-shadow:0 1px 0 rgba(255,255,255,.45)}
 .role-plate small{font:600 10.5px/1.35 Georgia,serif;color:#5A4210;letter-spacing:.03em}
 .role-plate::before,.role-plate::after{content:'';position:absolute;top:50%;width:4px;height:4px;margin-top:-2px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#FFF6D0,#7A5A1E)}
@@ -5792,6 +5791,24 @@ function gbFetchAll(n) {
     _gbAll = Object.keys(m).map(function(k){ return m[k]; }).sort(function(a, b){ return b.last - a.last; }); gbBookRender();
   }).catch(function(e){ console.warn('gamebook', e); fail(String((e && e.code) || 'okänt').replace(/^firestore\//, '')); });
 }
+// Release 804: sökfält i stället för rullista. Banor med tips kommer först, sedan övriga i bokstavsordning.
+var _gbQ = '', _gbHits = [];
+function gbSearch() {
+  var box = document.getElementById('gb-hits'), all = document.getElementById('gb-all'); if(!box) return;
+  var w = _gbQ.trim().toLowerCase().split(/\s+/).filter(Boolean); if(all) all.style.display = w.length ? 'none' : '';
+  if(!w.length) { box.innerHTML = ''; _gbHits = []; return; }
+  var tips = {}, seen = {}, q = w.join(' '); (_gbAll || []).forEach(function(x){ tips[gbKey(x.course)] = x; });
+  var L = (courseDb || []).filter(function(c){ return c && c.name && !c.hidden; }).map(function(c){ return { n: c.name, c: c, t: (c.name + ' ' + bookSearchText(c)).toLowerCase() }; });
+  L.forEach(function(x){ seen[gbKey(x.n)] = 1; }); (_gbAll || []).forEach(function(x){ if(!seen[gbKey(x.course)]) L.push({ n: x.course, c: {}, t: String(x.course).toLowerCase() }); });
+  L = L.filter(function(x){ return w.every(function(k){ return x.t.indexOf(k) >= 0; }); });
+  var rank = function(x){ return (tips[gbKey(x.n)] ? 0 : 4) + (x.n.toLowerCase().indexOf(q) === 0 ? 0 : x.n.toLowerCase().indexOf(q) > 0 ? 1 : 2); };
+  L.sort(function(a, b){ return rank(a) - rank(b) || a.n.localeCompare(b.n, 'sv'); });
+  _gbHits = L.slice(0, 30).map(function(x){ return x.n; });
+  box.innerHTML = L.length ? '<div class="gb-list">' + L.slice(0, 30).map(function(x, i){ var t = tips[gbKey(x.n)], sub = [x.c.klubb && gbKey(x.c.klubb) !== gbKey(x.n) ? x.c.klubb : '', x.c.district || x.c.kommun || x.c.land || ''].filter(Boolean).join(' · ');
+    return '<button type="button" onclick="gbPick(' + i + ')"><span>' + esc(x.n) + (sub ? '<br><small style="font-weight:400">' + esc(sub) + '</small>' : '') + '</span>' + (t ? '<small>' + t.n + ' tips</small>' : '') + '<i class="ti ti-chevron-right"></i></button>'; }).join('') + '</div>' +
+    (L.length > 30 ? '<p class="empty">Visar 30 av ' + L.length + '. Skriv mer för att hitta rätt.</p>' : '') : '<p class="empty">Ingen bana matchar sökningen.</p>';
+}
+function gbPick(i) { var n = _gbHits[i]; if(!n) return; delete _gb[gbKey(n)]; _gbQ = ''; _gbBook = { course: n }; gbBookRender(); var pg = document.getElementById('bk-page'); if(pg) pg.scrollTop = 0; }
 function gbBookRender() {
   var inn = document.getElementById('bk-page-in'); if(!inn) return;
   gbCheckClub();
@@ -5827,11 +5844,10 @@ function gbBookRender() {
       ' Inga tips har tagits bort av det här felet.<br><span style="font-size:11px;opacity:.8">Felkod: ' + esc(_gbErr) + '</span><br><button type="button" class="btn btn-sm" style="margin-top:8px" onclick="_gbAll=null;_gbErr=null;gbBookRender()"><i class="ti ti-refresh"></i> Försök igen</button></div>';
     return;
   }
-  var names = (courseDb || []).filter(function(c){ return !c.hidden; }).map(function(c){ return c.name; }).sort(function(a, b){ return a.localeCompare(b, 'sv'); });
   inn.innerHTML = head + '<p class="gb-intro">Gängets bandbok – tips hål för hål. Skriv under ronden via <i class="ti ti-notebook"></i> på hålet, eller här.</p>' +
-    (_gbAll.length ? '<div class="gb-list">' + _gbAll.map(function(x){ return '<button type="button" onclick="delete _gb[gbKey(\'' + esc(x.course).replace(/'/g, '&#39;') + '\')];_gbBook={course:\'' + esc(x.course).replace(/'/g, '&#39;') + '\'};gbBookRender()"><span>' + esc(x.course) + '</span><small>' + x.n + (x.n === 1 ? ' tips' : ' tips') + '</small><i class="ti ti-chevron-right"></i></button>'; }).join('') + '</div>' : '<p class="empty">' + (_gbHidden ? 'Inga tips i det här klubbhuset. ' + _gbHidden + (_gbHidden === 1 ? ' testtips är skrivet' : ' testtips är skrivna') + ' i Labbet och syns bara där.' : _gbBefore ? 'Databasen svarade, men innehåller inga tips. Senast fanns här ' + _gbBefore + '.' : 'Inga tips ännu – bli först!') + '</p>') +
-    '<div class="gb-new"><select id="gb-course-pick"><option value="">Välj bana för att skriva…</option>' + names.map(function(n){ return '<option>' + esc(n) + '</option>'; }).join('') + '</select>' +
-    '<button type="button" class="btn btn-sm" onclick="var v=document.getElementById(\'gb-course-pick\').value;if(v){_gbBook={course:v};gbBookRender();}">Öppna</button></div>';
+    '<div style="position:relative;margin:0 0 8px"><i class="ti ti-search" style="position:absolute;left:11px;top:50%;transform:translateY(-50%);color:#8A8272;font-size:16px;pointer-events:none"></i><input id="gb-q" type="text" autocomplete="off" autocorrect="off" enterkeyhint="search" aria-label="Sök bana" placeholder="Sök bana, klubb eller ort…" value="' + esc(_gbQ) + '" oninput="_gbQ=this.value;gbSearch()" onkeydown="if(event.key===\'Enter\')this.blur()" style="width:100%;box-sizing:border-box;margin:0;padding-left:34px;font-size:16px"></div><div id="gb-hits"></div><div id="gb-all">' +
+    (_gbAll.length ? '<div class="gb-list">' + _gbAll.map(function(x){ return '<button type="button" onclick="delete _gb[gbKey(\'' + esc(x.course).replace(/'/g, '&#39;') + '\')];_gbBook={course:\'' + esc(x.course).replace(/'/g, '&#39;') + '\'};gbBookRender()"><span>' + esc(x.course) + '</span><small>' + x.n + (x.n === 1 ? ' tips' : ' tips') + '</small><i class="ti ti-chevron-right"></i></button>'; }).join('') + '</div>' : '<p class="empty">' + (_gbHidden ? 'Inga tips i det här klubbhuset. ' + _gbHidden + (_gbHidden === 1 ? ' testtips är skrivet' : ' testtips är skrivna') + ' i Labbet och syns bara där.' : _gbBefore ? 'Databasen svarade, men innehåller inga tips. Senast fanns här ' + _gbBefore + '.' : 'Inga tips ännu – bli först!') + '</p>') + '</div>';
+  gbSearch();
 }
 // ══ SCOREKORTSHÅLLAREN (release 585) ═══════════════════════════════════════
 // Livescoringen och sällskapsronden förs på ett scorekort i ett läderfodral. Fodralets bild
@@ -9262,7 +9278,7 @@ function bookOpenSection(k) {
     _bookView = 'open'; renderCourseBook();
     var inn = document.getElementById('bk-page-in');
     if(k === 'guide') { inn.innerHTML = bookPageHead(_bookRegion === 'se' ? 'Banor i Sverige' : (_bookRegion === 'world' ? 'Banor i världen' : 'Banguide')) + bookGuideHTML(); }
-    else if(k === 'gamebook') { _gbBook = _gbPending ? { course: _gbPending } : {}; _gbPending = null; _gbAll = null; _gbErr = null; gbBookRender(); }
+    else if(k === 'gamebook') { _gbBook = _gbPending ? { course: _gbPending } : {}; _gbPending = null; _gbAll = null; _gbErr = null; _gbQ = ''; gbBookRender(); }
     else if(k === 'map') {
       var districts = [];
       (courseDb || []).forEach(function(c){ if(c.district && districts.indexOf(c.district) === -1) districts.push(c.district); });
@@ -17715,8 +17731,7 @@ function feedPhotoPostHTML(it, avatar, likeCount, iLiked) {
     '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">'+
       avatar+
       '<div style="flex:1;min-width:0">'+
-        wallVoiceHTML(it)+
-        '<div style="font-size:14px;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+wallPlayerLink(it.playerUsername, it.playerName)+'</div>'+
+        '<div style="font-size:14px;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+wallPlayerLink(it.playerUsername, wallAuthor(it))+'</div>'+
         '<div style="font-size:11px;color:var(--text-3);margin-top:1px">'+(it._pinned?'<span style="color:#B45309;font-weight:700"><i class="ti ti-pin"></i> Fäst</span> · ':'')+subtitleName+(subtitleName?' · ':'')+formatRelativeTime(it.createdAt)+feedEditedTag(it)+'</div>'+
       '</div>'+
       feedEditButtonHTML(it, 16)+
@@ -17871,7 +17886,7 @@ function renderHomeActivityFeed(items) {
     } else if(it.category === 'bagupdate') {
       lineHtml = '🏌️ <b>'+esc(it.playerName)+'</b> '+esc(it.text||'')+' <a href="#" class="feed-trophy-link" onclick="event.preventDefault();event.stopPropagation();wallOpenProfile(\''+esc(it.playerUsername||'').replace(/'/g,'&#39;')+'\')"><i class="ti ti-golf"></i> Kika i bagen ›</a>';
     } else if(it.category === 'wallpost') {
-      lineHtml = wallVoiceHTML(it)+'<b>'+esc(it.playerName)+'</b><div style="font-size:14px;line-height:1.45;margin-top:2px;white-space:pre-wrap;overflow-wrap:anywhere">'+esc(it.text||'')+'</div>';
+      lineHtml = '<b>'+esc(wallAuthor(it))+'</b><div style="font-size:14px;line-height:1.45;margin-top:2px;white-space:pre-wrap;overflow-wrap:anywhere">'+esc(it.text||'')+'</div>';
     } else if(it.category === 'chatpost') {
       lineHtml = '<b>'+esc(it.playerName)+'</b>'+(it.caption ? ': '+esc(it.caption) : ' delade en bild i chatten');
     } else if(it.category === 'casualround') {
@@ -17889,7 +17904,7 @@ function renderHomeActivityFeed(items) {
       lineHtml = '<b>'+esc(it.playerName)+'</b> <span style="background:'+meta.bg+';color:'+meta.color+';font-weight:700;padding:1px 7px;border-radius:10px;font-size:12px">'+meta.text+'</span> på hål '+it.hole+' <span style="color:var(--text-3)">(par '+it.par+')</span>';
     }
     // Release 646: spelarens namn blir en länk till profilen
-    if(it.playerUsername && it.playerName) lineHtml = lineHtml.replace('<b>'+esc(it.playerName)+'</b>', wallPlayerLink(it.playerUsername, it.playerName));
+    if(it.playerUsername && it.playerName) lineHtml = lineHtml.replace('<b>'+esc(wallAuthor(it))+'</b>', function(){ return wallPlayerLink(it.playerUsername, wallAuthor(it)); });
     // Undertexten visar deltävlingens namn om det finns, annars tourens namn
     // (t.ex. för säsongsmästare utan final, som inte hör till en specifik deltävling).
     var subtitleName = it.eventName ? esc(it.eventName) : (it.tourName ? esc(it.tourName) : '');
@@ -17983,7 +17998,7 @@ function renderWallHeadActions() {
     '<i class="ti '+(p?'ti-player-play':'ti-player-pause')+'"></i> '+(p?'Pausad':'Pausa')+'</button>';
 }
 
-// Release 773: styrelsen och funktionärerna kan skriva i sin roll – "Ordföranden har ordet". Namnet står alltid kvar under.
+// Release 773: styrelsen och funktionärerna kan skriva i sin roll, till exempel "Ordföranden".
 // Bara roller som är aktiva i det här klubbhuset. Klubbchefen kan även skriva som Tävlingsledningen, styrelsen som Styrelsen.
 var _wallAs = '';
 var WALL_ROLE_TXT = { 'Ordförande': 'Ordföranden', 'Vice ordförande': 'Vice ordföranden', 'Sekreterare': 'Sekreteraren', 'Kassör': 'Kassören', 'Klubbchef': 'Klubbchefen', 'Försäljningsansvarig': 'Försäljningsansvarig', 'Revisor': 'Revisorn', 'Valberedning': 'Valberedningen' };
@@ -18002,7 +18017,8 @@ function wallVoiceSelHTML(id, cur, js) {
   return '<label class="wall-as"><span>Skriv som</span><select id="' + id + '"' + (js ? ' onchange="' + js + '"' : '') + '><option value="">' + esc(me.name || me.username) + ' (du)</option>' +
     vs.map(function(v){ return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select></label>';
 }
-function wallVoiceHTML(it) { return it && it.category === 'wallpost' && it.asRole ? '<div class="wall-voice"><i class="ti ti-speakerphone" aria-hidden="true"></i> ' + esc(it.asRole) + ' har ordet</div>' : ''; }
+// Release 805: titeln ersätter namnet (ingen guldskylt). Tryck på titeln eller bilden för att se vem som skrev.
+function wallAuthor(it) { return it && it.category === 'wallpost' && it.asRole ? it.asRole : (it && it.playerName) || ''; }
 function renderWallComposer() {
   if(_wallAs && wallVoices().indexOf(_wallAs) < 0) _wallAs = '';
   renderWallHeadActions();
@@ -38602,6 +38618,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '27 december 2026 (805)',
+    items: [
+      { type: 'changed', text: 'Väggen: när man skriver i en roll står titeln, till exempel Klubbchefen, i stället för namnet. Guldskylten "… har ordet" är borttagen.' }
+    ]
+  },
+  {
+    date: '27 december 2026 (804)',
+    items: [
+      { type: 'new', text: 'Yardage book har ett sökfält: skriv bana, klubb eller ort och tryck på träffen för att läsa eller skriva tips. Banor som redan har tips visas först.' }
+    ]
+  },
   {
     date: '24 december 2026 (803)',
     items: [
