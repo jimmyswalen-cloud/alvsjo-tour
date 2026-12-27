@@ -1074,6 +1074,8 @@ body:has(#yme) #lab-banner{display:none}
 .ymf-gt{position:absolute;right:14px;top:calc(107px + env(safe-area-inset-top));max-width:150px;text-align:right;font-size:12.5px;line-height:1.25}
 .ymphone #ymf-hud .ymf-gps{right:18px;top:100px;min-height:44px;border-radius:22px;font-size:15px}.ymphone .ymf-gt{right:20px;top:150px;font-size:13px}
 .ymphone .ymf-m.tip{display:none}.ymp-hj{color:rgba(244,241,230,.78);font-size:13px;margin:0 0 6px}
+#ymf{touch-action:none!important}#ymf-ms .dot{filter:drop-shadow(0 0 2px rgba(0,0,0,.6))}#ymf-ms .fl{stroke:#F6F2E4;stroke-width:1.5}#ymf-ms .fd{fill:#D8362F;stroke:none}#ymf-ms .tl{stroke:rgba(255,255,255,.75);stroke-width:1}#ymf-ms .tp{stroke:#fff;stroke-width:1}#ymf-ms .tb{fill:rgba(38,40,34,.72);stroke:none}#ymf-ms .tt{font-size:12px;font-weight:600;fill:#F4F1E6}
+#ymf.zm .ymf-b,#ymf.zm .ymf-lg,#ymf.zm .ymf-m.tip{display:none}#ymf-hud .ymf-all{display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));min-height:42px;padding:0 16px;border-radius:21px;border:1px solid rgba(255,255,255,.3);background:rgba(20,22,16,.72);font-size:14px;align-items:center;gap:6px;white-space:nowrap}#ymf.zm .ymf-all{display:flex!important}.ymphone #ymf-hud .ymf-all{bottom:92px;min-height:46px;font-size:15px}
 .ymb-hint{position:absolute;z-index:2;left:4px;bottom:4px;background:rgba(255,253,244,.85);color:#5A4520;border:1px solid #CDBB8E;border-radius:12px;padding:3px 9px;font:700 11px -apple-system,'Segoe UI',sans-serif;pointer-events:none}
 .ymb-att{font:9.5px -apple-system,'Segoe UI',sans-serif;color:#8A7A5E;text-align:right;margin-top:2px}.ymb-att a{color:#8A6420}
 .ymb-bot{position:absolute;z-index:2;box-sizing:border-box;padding-right:12px;overflow-y:auto;scrollbar-width:none}
@@ -7314,12 +7316,35 @@ function ymfOpen() {
   var o = document.createElement('div'); o.id = 'ymf'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Hålkarta i flygvy');
   o.innerHTML = '<canvas id="ymf-c"></canvas>' + YMF_LAY + '<div id="ymf-hud"></div>'; document.body.appendChild(o);
   ymfSwipe(o);
-  _ymf = { run: 0 }; ymfRender();
+  _ymf = { run: 0, z: { s: 1, x: 0, y: 0 } }; ymfRender();
 }
+// Release 809: gester. Ett finger sveper mellan hålen, eller flyttar bilden när den är inzoomad. Två fingrar zoomar.
 function ymfSwipe(o) {
-  ymfTapInit(o);
-  var sx = null; o.addEventListener('touchstart', function(e){ sx = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
-  o.addEventListener('touchend', function(e){ if(!sx || !e.changedTouches.length) return; var dx = e.changedTouches[0].clientX - sx[0], dy = e.changedTouches[0].clientY - sx[1]; sx = null; if(Math.abs(dx) > 60 && Math.abs(dx) > 1.7 * Math.abs(dy)) ymfStep(dx < 0 ? 1 : -1); });
+  ymfTapInit(o); var g = null, mid = function(t){ return ymfXY({ clientX: (t[0].clientX + t[1].clientX) / 2, clientY: (t[0].clientY + t[1].clientY) / 2 }); }, gap = function(t){ return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1; };
+  var begin = function(e){ var t = e.touches, z = _ymf && _ymf.z; if(!z || !_ymf.cam && t.length > 1) { g = null; return; }
+    if(t.length === 2) g = { n: 2, d: gap(t), m: mid(t), z: [z.s, z.x, z.y] }; else if(t.length === 1) g = { n: 1, c: [t[0].clientX, t[0].clientY], p: ymfXY(t[0]), z: [z.s, z.x, z.y], after: !!g && g.n === 2 }; else g = null; };
+  o.addEventListener('touchstart', begin, { passive: true });
+  o.addEventListener('touchmove', function(e){ if(!g || !_ymf) return; e.preventDefault(); var t = e.touches, z = _ymf.z;
+    if(g.n === 2 && t.length === 2) { var m = mid(t), k = Math.max(1, Math.min(6, g.z[0] * gap(t) / g.d)) / g.z[0]; ymfZ(g.z[0] * k, m[0] - (g.m[0] - g.z[1]) * k, m[1] - (g.m[1] - g.z[2]) * k); }
+    else if(g.n === 1 && z.s > 1.01 && _ymf.cam) { if(!g.on && Math.hypot(t[0].clientX - g.c[0], t[0].clientY - g.c[1]) < 6) return; g.on = 1; var p = ymfXY(t[0]); ymfZ(z.s, g.z[1] + p[0] - g.p[0], g.z[2] + p[1] - g.p[1]); }
+  }, { passive: false });
+  o.addEventListener('touchend', function(e){ if(!g || !_ymf) return; var q = g; if(e.touches.length) { begin(e); if(g) g.after = true; return; } g = null; if(_ymf.z.s > 1.01) { ymfSharpSoon(); return; } if(q.n === 2) { ymfZ(1, 0, 0); return; }
+    if(q.after || q.on) return; var dx = e.changedTouches[0].clientX - q.c[0], dy = e.changedTouches[0].clientY - q.c[1]; if(Math.abs(dx) > 60 && Math.abs(dx) > 1.7 * Math.abs(dy)) ymfStep(dx < 0 ? 1 : -1); });
+  o.addEventListener('touchcancel', function(){ g = null; }); o.addEventListener('gesturestart', function(e){ e.preventDefault(); });
+  o.addEventListener('wheel', function(e){ if(!_ymf || !_ymf.cam) return; e.preventDefault(); var p = ymfXY(e); ymfZoomAt(p, _ymf.z.s * Math.exp(-e.deltaY * .002)); }, { passive: false });
+}
+function ymfZ(s, x, y) { // zoomläget: skala och förskjutning, aldrig utanför bilden
+  var c = _ymf && _ymf.cam, cv = document.getElementById('ymf-c'), o = document.getElementById('ymf'); if(!cv || !_ymf) return; if(s < 1.01 || !c) { s = 1; x = y = 0; } else { x = Math.max(c.W * (1 - s), Math.min(0, x)); y = Math.max(c.H * (1 - s), Math.min(0, y)); }
+  _ymf.z = { s: s, x: x, y: y }; cv.style.transformOrigin = '0 0'; cv.style.transform = s > 1 ? 'translate(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')' : ''; o.classList.toggle('zm', s > 1); ymfMeasure();
+}
+function ymfZoomAt(p, s) { var z = _ymf.z, k; s = Math.max(1, Math.min(6, s)); k = s / z.s; ymfZ(s, p[0] - (p[0] - z.x) * k, p[1] - (p[1] - z.y) * k); ymfSharpSoon(); }
+function ymfPr(q) { var a = _ymf.cam.pr(q), z = _ymf.z; return [a[0] * z.s + z.x, a[1] * z.s + z.y, a[2] * z.s]; }
+// Rita om i högre upplösning när fingrarna släppt, så att det inte blir suddigt inzoomat
+var _ymfSh = null;
+function ymfSharpSoon() { clearTimeout(_ymfSh); _ymfSh = setTimeout(ymfSharp, 220); }
+function ymfSharp() {
+  var u = _ymf, cv = document.getElementById('ymf-c'); if(!u || !cv || !u.cam || !u.job || u.z.s < 1.25) return; var c = u.cam, D = Math.min(u.D * Math.min(2, u.z.s), Math.sqrt(8e6 / (c.W * c.H))); if(D < u.Dn * 1.15) return;
+  try { var b = ymfCv(c.W * D, c.H * D), hc = Object.assign({}, c, { hi: 1 }); ymfPaint(b.getContext('2d'), D, u.job.h, u.G, hc, u.job.img, u.job.hole); cv.width = b.width; cv.height = b.height; cv.getContext('2d').drawImage(b, 0, 0); u.Dn = D; b.width = b.height = 1; } catch(e) { console.warn('flygvy skärpa', e); }
 }
 function ymfClose() { var o = document.getElementById('ymf'); if(o) o.remove(); if(_ymf) { _ymf = null; try { if(document.getElementById('gb-sheet')) ymRender(); } catch(e) {} } }
 function ymfN() { var c = ymCourse(_ymCtx.course), st = _ym[gbKey(_ymCtx.course)] || {}; return (c && c.holePars && c.holePars.length) || (st.data && st.data.n > 9 ? 18 : (st.data && st.data.n) || 18); }
@@ -7364,16 +7389,17 @@ function ymfRender() {
   var course = _ymCtx.course, hole = _ymCtx.hole, st = _ym[gbKey(course)] || {}, h = st.data && st.data.holes ? st.data.holes[hole] : null, run = ++_ymf.run; if(_ymf.phone) ymPhonePanel();
   var W = o.clientWidth || window.innerWidth, H = o.clientHeight || window.innerHeight, cv = document.getElementById('ymf-c'), D = Math.min(2.5, window.devicePixelRatio || 1);
   cv.width = Math.round(W * D); cv.height = Math.round(H * D); var x = cv.getContext('2d'); x.fillStyle = '#12160E'; x.fillRect(0, 0, cv.width, cv.height);
-  _ymf.cam = _ymf.G = _ymf.geo = null; if(_ymfGps.on && _ymfGps.id == null && !_ymfGps.err) ymfGpsStart();
+  var zk = ymfKey() + W + 'x' + H, keep = _ymf.zk === zk ? _ymf.z : null; _ymf.zk = zk; _ymf.D = _ymf.Dn = D; _ymf.job = null; _ymf.cam = _ymf.G = _ymf.geo = null; ymfZ(1, 0, 0); if(_ymfGps.on && _ymfGps.id == null && !_ymfGps.err) ymfGpsStart();
   if(!h || ymfPts(h.l).length < 2) { setTimeout(ymfMeasure, 0); ymfHud(null, null, !st.state || st.state === 'loading' ? 'Ritar upp banan…' : st.state === 'ok' ? 'Hål ' + hole + ' är inte inritat ännu.' : (st.msg || 'Ingen hålkarta för banan.')); return; }
   var G = ymGeo(h, ymTee()), cam = ymfCam(G.L, W, H), again = function(){ if(_ymf && _ymCtx && _ymCtx.hole === hole && _ymCtx.course === course) ymfRender(); };
   var geo = ymfGeoOf(course, hole, again), photo = ymfPhoto() && geo; _ymf.cam = cam; _ymf.G = G; _ymf.geo = geo;
-  ymfPaint(x, D, h, G, cam, null, hole); ymfHud(G, geo, photo ? 'Hämtar flygfoto…' : '');
+  if(keep && keep.s > 1) ymfZ(keep.s, keep.x, keep.y);
+  ymfPaint(x, D, h, G, cam, null, hole); _ymf.job = { h: h, hole: hole, img: null }; if(!photo && _ymf.z.s > 1) ymfSharpSoon(); ymfHud(G, geo, photo ? 'Hämtar flygfoto…' : '');
   if(!photo) return;
-  ymfGround(geo, cam, h).then(function(img){ if(!_ymf || run !== _ymf.run) return; if(img) ymfPaint(x, D, h, G, cam, img, hole); ymfHud(G, geo, img ? '' : 'Flygfotot kunde inte hämtas.', !!img); });
+  ymfGround(geo, cam, h).then(function(img){ if(!_ymf || run !== _ymf.run) return; if(img) { ymfPaint(cv.getContext('2d'), _ymf.Dn, h, G, cam, img, hole); _ymf.job.img = img; } if(_ymf.z.s > 1) { _ymf.Dn = _ymf.D; ymfSharpSoon(); } ymfHud(G, geo, img ? '' : 'Flygfotot kunde inte hämtas.', !!img); });
 }
 // Mått för den platta markbilden som sedan läggs i perspektiv
-function ymfFlat(cam) { var hw = Math.max(cam.ox, cam.W - cam.ox) / cam.S * (1 + cam.p) + 4, w = 2 * hw, hh = cam.Yl, s = Math.min(cam.S * 1.7, Math.sqrt(5.2e6 / (w * hh)), 4000 / hh); return { hw: hw, s: s, w: w * s, h: hh * s, X: function(q){ return [(q[0] - cam.cx + hw) * s, (cam.y1 - q[1]) * s]; } }; }
+function ymfFlat(cam) { var hw = Math.max(cam.ox, cam.W - cam.ox) / cam.S * (1 + cam.p) + 4, w = 2 * hw, hh = cam.Yl, s = Math.min(cam.S * (cam.hi ? 3.4 : 1.7), Math.sqrt(5.2e6 / (w * hh)), 4000 / hh); return { hw: hw, s: s, w: w * s, h: hh * s, X: function(q){ return [(q[0] - cam.cx + hw) * s, (cam.y1 - q[1]) * s]; } }; }
 function ymfGround(geo, cam, h) {
   var fl = ymfFlat(cam), la = geo[0], ln = geo[1], co = Math.cos(geo[2]), si = Math.sin(geo[2]), mppOf = function(z){ return 156543.03392 * Math.cos(la * Math.PI / 180) / Math.pow(2, z); };
   var c4 = [[-fl.hw, cam.y0], [fl.hw, cam.y0], [-fl.hw, cam.y1], [fl.hw, cam.y1]].map(function(q){ var X = q[0] + cam.cx, Y = q[1]; return [X * co + Y * si, X * si - Y * co]; }); // öster, söder i meter från tee
@@ -7490,7 +7516,7 @@ function ymfRay(alb, F, T, cam, fl, D, photo, seed) {
     put('water', false, 'rgb(44,255,0)', 'rgb(48,0,0)', 2.4); put('bunker', true, 'rgb(36,0,0)', 'rgb(58,0,0)', 1.8); put('building', false, 'rgb(102,0,0)'); x.restore();
     x.globalCompositeOperation = 'lighten'; var S = ymfDomes(); T.forEach(function(t, i){ var r = t[2] * ms * 1.18; x.drawImage(S[(i * 7 + Math.floor(t[2] * 13)) % 9], (t[0] - cam.cx + fl.hw) * ms - r, (cam.y1 - t[1]) * ms - r, 2 * r, 2 * r); });
     if(alb.width > E.max || alb.height > E.max) return null;
-    var DD = Math.min(D, 2), W = Math.round(cam.W * DD), H = Math.round(cam.H * DD); E.c.width = W; E.c.height = H; gl.viewport(0, 0, W, H);
+    var DD = Math.min(D, cam.hi ? 4 : 2), W = Math.round(cam.W * DD), H = Math.round(cam.H * DD); E.c.width = W; E.c.height = H; gl.viewport(0, 0, W, H);
     [alb, m].forEach(function(c, i){ gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, E.tx[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, c); });
     gl.uniform4f(E.u('V'), cam.W, cam.H, cam.ox, cam.S); gl.uniform4f(E.u('K'), cam.p, cam.Yl, fl.hw, DD); gl.uniform4f(E.u('Q'), cam.Yl * (1 / cam.p + .5) * 1.05, photo ? 1 : 0, seed * 3.7, photo ? .92 : 1.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3); return gl.getError() ? null : E.c;
@@ -7558,11 +7584,6 @@ function ymfPaint(out, D, h, G, cam, photo, seed) {
   var W1 = cam.W, H1 = cam.H, g = out.createLinearGradient(0, H1 * .15, W1, H1 * .75); g.addColorStop(0, 'rgba(255,206,110,.0)'); g.addColorStop(.42, 'rgba(255,206,110,.15)'); g.addColorStop(.8, 'rgba(255,206,110,.0)'); out.globalCompositeOperation = 'soft-light'; out.globalAlpha = 1; out.fillStyle = g; out.fillRect(0, 0, W1, H1); out.globalCompositeOperation = 'source-over';
   var mid = cam.pr(at(tot * .5)); g = out.createRadialGradient(mid[0], H1 * .46, W1 * .22, mid[0], H1 * .46, H1 * .62); g.addColorStop(0, 'rgba(10,12,6,0)'); g.addColorStop(.55, 'rgba(10,12,6,' + (photo ? .2 : .34) + ')'); g.addColorStop(1, 'rgba(8,10,5,' + (photo ? .72 : .82) + ')'); out.fillStyle = g; out.fillRect(0, 0, W1, H1);
   g = out.createLinearGradient(0, 0, W1 * .34, 0); g.addColorStop(0, 'rgba(8,10,5,.5)'); g.addColorStop(1, 'rgba(8,10,5,0)'); out.fillStyle = g; out.fillRect(0, 0, W1, H1);
-  // 9. flagga, avståndsprickar (100/150/200 m till greenens mitt) och vald tee
-  var e = cam.pr(G.L[G.L.length - 1]), fh = Math.max(15, Math.min(26, 8 * e[2])); out.strokeStyle = '#F6F2E4'; out.lineWidth = 1.3; out.beginPath(); out.moveTo(e[0], e[1]); out.lineTo(e[0], e[1] - fh); out.stroke(); out.fillStyle = '#D8362F'; out.beginPath(); out.moveTo(e[0], e[1] - fh); out.lineTo(e[0] + fh * .5, e[1] - fh * .8); out.lineTo(e[0], e[1] - fh * .58); out.fill();
-  [[100, '#D9473E'], [150, '#F0CF4F'], [200, '#FFFFFF']].forEach(function(m){ if(m[0] > G.len - 40) return; var en = G.L[G.L.length - 1], a = 0, b = tot, z; for(z = 0; z < 24; z++) { var md = (a + b) / 2, q = at(md); if(Math.hypot(q[0] - en[0], q[1] - en[1]) > m[0]) a = md; else b = md; } var c1 = cam.pr(at((a + b) / 2)); out.save(); out.shadowColor = 'rgba(0,0,0,.6)'; out.shadowBlur = 4; out.fillStyle = m[1]; out.beginPath(); out.arc(c1[0], c1[1], 4.6, 0, 7); out.fill(); out.restore(); });
-  var tq = cam.pr(G.sel.c), tn = YM_TEES[G.tk].n, right = tq[0] < W1 * .66; out.font = 'italic 600 12px -apple-system,"Segoe UI",sans-serif'; var tw = out.measureText(tn).width + 18, bx = right ? tq[0] + 16 : tq[0] - 16 - tw; out.strokeStyle = 'rgba(255,255,255,.75)'; out.lineWidth = 1; out.beginPath(); out.moveTo(tq[0], tq[1]); out.lineTo(right ? bx : bx + tw, tq[1]); out.stroke(); out.fillStyle = YM_TEES[G.tk].c; out.beginPath(); out.arc(tq[0], tq[1], 4.2, 0, 7); out.fill(); out.stroke();
-  out.fillStyle = 'rgba(38,40,34,.72)'; out.beginPath(); var rx = bx, ry = tq[1] - 11, rw = tw, rh = 22, rr = 6; out.moveTo(rx + rr, ry); out.arcTo(rx + rw, ry, rx + rw, ry + rh, rr); out.arcTo(rx + rw, ry + rh, rx, ry + rh, rr); out.arcTo(rx, ry + rh, rx, ry, rr); out.arcTo(rx, ry, rx + rw, ry, rr); out.fill(); out.fillStyle = '#F4F1E6'; out.textBaseline = 'middle'; out.fillText(tn, bx + 9, tq[1] + .5);
 }
 function ymfHud(G, geo, msg, photoOn) {
   var el = document.getElementById('ymf-hud'); if(!el || !_ymCtx) return; var course = _ymCtx.course, hole = _ymCtx.hole, c = ymCourse(course) || {}, st = _ym[gbKey(course)] || {}, h = st.data && st.data.holes ? st.data.holes[hole] : null;
@@ -7574,10 +7595,10 @@ function ymfHud(G, geo, msg, photoOn) {
     '<div class="ymf-b">' + comp + '<div class="ymf-t">' + tees + '</div></div>' +
     (G && G.len >= 140 ? '<div class="ymf-lg">' + [[100, '#D9473E'], [150, '#F0CF4F'], [200, '#fff']].filter(function(m){ return m[0] <= G.len - 40; }).map(function(m){ return '<span><i style="background:' + m[1] + '"></i>' + m[0] + '</span>'; }).join('') + '<small>m till greenens mitt</small></div>' : '') +
     (geo ? '<button type="button" class="ymf-gps" id="ymf-gps" onclick="ymfGpsToggle()" aria-label="GPS, mät från där jag står"><i class="ti ti-current-location"></i> GPS</button><div class="ymf-gt" id="ymf-gt" style="display:none"></div>' : '') +
-    (msg ? '<div class="ymf-m">' + esc(msg) + '</div>' : G && !ymfHinted() ? '<div class="ymf-m tip">Tryck på banan för avstånd</div>' : '') +
+    (msg ? '<div class="ymf-m">' + esc(msg) + '</div>' : G && !ymfHinted() ? '<div class="ymf-m tip">Tryck på banan för avstånd, nyp för att zooma</div>' : '') +
     '<div class="ymf-nav"><button type="button" onclick="ymfStep(-1)"><i class="ti ti-chevron-left"></i> Hål ' + side(-1) + '</button>' + (geo ? '<button type="button" onclick="ymfToggle()"><i class="ti ti-' + (ymfPhoto() ? 'brush' : 'photo') + '"></i> ' + (ymfPhoto() ? 'Målad' : 'Flygfoto') + '</button>' : '') + '<button type="button" onclick="ymfStep(1)">Hål ' + side(1) + ' <i class="ti ti-chevron-right"></i></button></div>' +
     '<div class="ymf-a">' + (photoOn ? 'Bild © Esri, Maxar, Earthstar Geographics · ' : '') + 'Kartdata © OpenStreetMap</div>';
-  ymfMeasure();
+  el.insertAdjacentHTML('beforeend', '<button type="button" class="ymf-all" onclick="ymfZ(1,0,0)"><i class="ti ti-zoom-out"></i> Hela hålet</button>'); ymfMeasure();
 }
 function ymfHinted() { try { return !!localStorage.getItem('ymfHint'); } catch(e) { return true; } }
 // ══ Release 807: TELEFONEN – hålkartan visas som flygvy i en telefon i handen ═══════════════════
@@ -7601,7 +7622,7 @@ function ymPhoneRender() {
       '<img class="ymp-i" src="' + YMP.img + '" alt=""></div>' +
       '<button type="button" class="ymp-x" onclick="gbClose()" aria-label="Stäng"><i class="ti ti-x"></i></button>' +
       '<div class="ymp-p" id="ymp-p" style="top:' + (ih - 20) + 'px;left:' + ((vw - pw) / 2) + 'px;width:' + pw + 'px"></div>';
-    ymfSwipe(document.getElementById('ymf')); _ymf = { run: 0, phone: 1 };
+    ymfSwipe(document.getElementById('ymf')); _ymf = { run: 0, phone: 1, z: { s: 1, x: 0, y: 0 } };
   }
   ymfRender();
 }
@@ -7610,7 +7631,7 @@ function ymPhonePanel() {
   var course = _ymCtx.course, hole = _ymCtx.hole, st = _ym[gbKey(course)] || { state: 'loading' }, hd = st.data && st.data.holes ? st.data.holes[hole] : null, cE = esc(String(course)).replace(/'/g, '&#39;'), G = hd ? ymGeo(hd, ymTee()) : null, tips = gbTips(course, hole), fix = '';
   if(!hd && st.state !== 'loading') fix = '<div class="ymp-fix">' + (st.state === 'err' ? '<button type="button" class="btn btn-sm" onclick="delete _ym[gbKey(\'' + cE + '\')];ymLoad(\'' + cE + '\',ymRender);ymRender()">Försök igen</button>' : st.state !== 'ok' ? '<button type="button" class="btn btn-sm" onclick="gbClose();ymGuide(\'' + cE + '\',' + hole + ')">Hämta banguide</button>' : '') + ymeBtnHTML(course, hole) + '</div>';
   p.innerHTML = '<div class="ymp-bt"><button type="button" class="pri" onclick="ymPhoneTip()"><i class="ti ti-pencil"></i> Skriv tips</button><button type="button" onclick="ymfOpen()"><i class="ti ti-arrows-maximize"></i> Förstora</button><button type="button" onclick="ymPhoneSet(false)"><i class="ti ti-notebook"></i> Boken</button></div>' + fix +
-    '<div class="ymp-tips">' + (hd ? '<div class="ymp-hj"><i class="ti ti-hand-finger"></i> Tryck på banan för avstånd. Dra i punkten för att flytta den.</div>' : '') + (tips.length ? tips.map(gbTipHTML).join('') : '<div class="gb-tx ymp-e">' + gbEmptyTxt(course, hole) + '</div>') +
+    '<div class="ymp-tips">' + (hd && !ymfHinted() ? '<div class="ymp-hj"><i class="ti ti-hand-finger"></i> Tryck på banan för avstånd. Nyp för att zooma.</div>' : '') + (tips.length ? tips.map(gbTipHTML).join('') : '<div class="gb-tx ymp-e">' + gbEmptyTxt(course, hole) + '</div>') +
     (G ? '<div class="ymp-ln">' + ymGreenLine(G, true) + ymBunkerLine(G, true) + ymMarkLine(G, true) + '</div>' : '') +
     '<div class="ymp-ad">' + (ymIsManual(st.data) ? ymManualTag(st.data, true) : 'Kartdata © OpenStreetMap') + (isAdmin() && st.state !== 'loading' ? ' · <a href="#" onclick="ymRefetch(\'' + cE + '\');return false">Hämta om</a> · <a href="#" onclick="ymeOpen(\'' + cE + '\',' + hole + ');return false">Rita</a>' : '') + '</div></div>';
 }
@@ -7625,15 +7646,29 @@ function ymfXY(e) { // skärmpunkt -> flygvyns egna mått (telefonen är vriden,
   if(_ymf && _ymf.phone) { var r = o.closest('.ymp').getBoundingClientRect(), k = r.width / YMP.w, u = (e.clientX - r.left) / k, v = (e.clientY - r.top) / k, n = YMP.n, w = n[6] * u + n[7] * v + n[8]; return [(n[0] * u + n[1] * v + n[2]) / w, (n[3] * u + n[4] * v + n[5]) / w]; }
   var q = o.getBoundingClientRect(); return [e.clientX - q.left, e.clientY - q.top];
 }
-function ymfToM(s) { var c = _ymf.cam, t = c.tOf(Math.max(0, Math.min(1, 1 - s[1] / c.H))); return [c.cx + (s[0] - c.ox) * (1 + c.p * t) / c.S, c.y0 + t * c.Yl]; }
+function ymfToM(s) { var z = _ymf.z; s = [(s[0] - z.x) / z.s, (s[1] - z.y) / z.s]; var c = _ymf.cam, t = c.tOf(Math.max(0, Math.min(1, 1 - s[1] / c.H))); return [c.cx + (s[0] - c.ox) * (1 + c.p * t) / c.S, c.y0 + t * c.Yl]; }
+var _ymfTap = null;
+function ymfDbl(e, s) { // andra trycket på samma ställe: zooma in dit, eller ut igen. Mätpunkten blir som den var före första trycket.
+  var n = Date.now(), a = _ymfTap; if(a && n - a.t < 320 && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 32) { _ymfTap = null; _ymfT = a.T; if(_ymf.z.s > 1) ymfZ(1, 0, 0); else ymfZoomAt(s, 2.6); return true; }
+  _ymfTap = { t: n, x: e.clientX, y: e.clientY, T: _ymfT ? { k: _ymfT.k, p: _ymfT.p.slice() } : null }; return false;
+}
 function ymfTapInit(o) {
-  o.addEventListener('click', function(e){ if(!_ymf || !_ymf.cam || (e.target.closest && e.target.closest('button,#ymf-h'))) return; var s = ymfXY(e); if(!s) return; _ymfT = { k: ymfKey(), p: ymfToM(s) }; try { localStorage.setItem('ymfHint', '1'); } catch(x) {} var m = o.querySelector('.ymf-m.tip'); if(m) m.remove(); ymfMeasure(); });
+  o.addEventListener('click', function(e){ if(!_ymf || !_ymf.cam || (e.target.closest && e.target.closest('button,#ymf-h'))) return; var s = ymfXY(e); if(!s || ymfDbl(e, s)) return; _ymfT = { k: ymfKey(), p: ymfToM(s) }; try { localStorage.setItem('ymfHint', '1'); } catch(x) {} var m = o.querySelector('.ymf-m.tip'); if(m) m.remove(); ymfMeasure(); });
   var h = o.querySelector('#ymf-h'), g = null, moved = false;
   h.addEventListener('touchstart', function(e){ e.stopPropagation(); }, { passive: true }); h.addEventListener('touchmove', function(e){ e.preventDefault(); }, { passive: false }); h.addEventListener('touchend', function(e){ e.stopPropagation(); });
-  h.addEventListener('pointerdown', function(e){ if(!_ymf || !_ymf.cam || !_ymfT) return; var s = ymfXY(e), p = _ymf.cam.pr(_ymfT.p); g = [p[0] - s[0], p[1] - s[1], e.clientX, e.clientY]; moved = false; try { h.setPointerCapture(e.pointerId); } catch(x) {} });
+  h.addEventListener('pointerdown', function(e){ if(!_ymf || !_ymf.cam || !_ymfT) return; var s = ymfXY(e), p = ymfPr(_ymfT.p); g = [p[0] - s[0], p[1] - s[1], e.clientX, e.clientY]; moved = false; try { h.setPointerCapture(e.pointerId); } catch(x) {} });
   h.addEventListener('pointermove', function(e){ if(!g || !_ymf || !_ymf.cam || !_ymfT) return; if(!moved && Math.hypot(e.clientX - g[2], e.clientY - g[3]) < 5) return; moved = true; var s = ymfXY(e), c = _ymf.cam; _ymfT.p = ymfToM([Math.max(6, Math.min(c.W - 6, s[0] + g[0])), Math.max(20, Math.min(c.H - 20, s[1] + g[1]))]); ymfMeasure(); });
   ['pointerup', 'pointercancel'].forEach(function(t){ h.addEventListener(t, function(){ g = null; }); });
-  h.addEventListener('click', function(e){ e.stopPropagation(); if(moved) { moved = false; return; } _ymfT = null; ymfMeasure(); }); // tryck på punkten = ta bort
+  h.addEventListener('click', function(e){ e.stopPropagation(); if(moved) { moved = false; return; } if(!_ymf || !_ymf.cam || ymfDbl(e, ymfXY(e))) return; _ymfT = null; ymfMeasure(); }); // tryck på punkten = ta bort
+}
+function ymfClip(p, q, W, H) { var t0 = 0, t1 = 1, d = [q[0] - p[0], q[1] - p[1]], ok = [[-d[0], p[0] - 20], [d[0], W - 20 - p[0]], [-d[1], p[1] - 70], [d[1], H - 100 - p[1]]].every(function(b){ if(Math.abs(b[0]) < 1e-9) return b[1] >= 0; var r = b[1] / b[0]; if(b[0] < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r); return true; }); return ok && t0 < t1 ? [[p[0] + d[0] * t0, p[1] + d[1] * t0], [p[0] + d[0] * t1, p[1] + d[1] * t1]] : null; }
+// Flagga, avståndsprickar (100/150/200 m till greenens mitt) och vald tee. Ligger ovanpå bilden så att de behåller sin storlek när man zoomar.
+function ymfMarks(c, G) {
+  var f = function(v){ return v.toFixed(1); }, L = G.L, en = L[L.length - 1], e = ymfPr(en), h = Math.max(15, Math.min(44, 8 * e[2])), s = '';
+  var at = function(d){ var acc = 0; for(var i = 1; i < L.length; i++) { var a = L[i - 1], b = L[i], q = Math.hypot(b[0] - a[0], b[1] - a[1]); if(acc + q >= d) { var t = (d - acc) / (q || 1); return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]; } acc += q; } return en; };
+  [[100, '#D9473E'], [150, '#F0CF4F'], [200, '#FFFFFF']].forEach(function(m){ if(m[0] > G.len - 40) return; var a = 0, b = G.tot; for(var z = 0; z < 24; z++) { var md = (a + b) / 2, q = at(md); if(Math.hypot(q[0] - en[0], q[1] - en[1]) > m[0]) a = md; else b = md; } var p = ymfPr(at((a + b) / 2)); s += '<circle class="dot" cx="' + f(p[0]) + '" cy="' + f(p[1]) + '" r="4.8" style="fill:' + m[1] + '"/>'; });
+  s += '<path class="fl" d="M' + f(e[0]) + ' ' + f(e[1]) + 'v' + f(-h) + '"/><path class="fd" d="M' + f(e[0]) + ' ' + f(e[1] - h) + 'l' + f(h * .5) + ' ' + f(h * .2) + 'l' + f(-h * .5) + ' ' + f(h * .22) + 'z"/>';
+  var t = ymfPr(G.sel.c), n = YM_TEES[G.tk].n, w = n.length * 7.4 + 18, r = t[0] < c.W * .66, x = r ? t[0] + 16 : t[0] - 16 - w; return s + '<path class="tl" d="M' + f(t[0]) + ' ' + f(t[1]) + 'H' + f(r ? x : x + w) + '"/><circle class="tp" cx="' + f(t[0]) + '" cy="' + f(t[1]) + '" r="4.4" style="fill:' + YM_TEES[G.tk].c + '"/><g transform="translate(' + f(x + w / 2) + ' ' + f(t[1]) + ')"><rect class="tb" x="' + f(-w / 2) + '" y="-11" width="' + f(w) + '" height="22" rx="6"/><text class="tt" y="4.4">' + n + '</text></g>';
 }
 // Din plats i hålets mått: null = GPS av eller ingen position, far = för långt från hålet för att mäta på kartan
 function ymfMe() {
@@ -7649,9 +7684,10 @@ function ymfMeasure() {
   ymfGpsUI(); if(!c || !G) { sv.innerHTML = ''; h.style.display = 'none'; return; }
   sv.setAttribute('viewBox', '0 0 ' + c.W + ' ' + c.H);
   var me = ymfMe(), use = me && !me.far, A = use ? me.p : G.sel.c, E = G.L[G.L.length - 1], T = _ymfT && _ymfT.p, s = '', dist = function(a, b){ return Math.round(Math.hypot(a[0] - b[0], a[1] - b[1])); };
-  var a = c.pr(A), e = c.pr(E), t = T && c.pr(T), f = function(v){ return v.toFixed(1); }, ln = function(p, q, d){ return '<path d="M' + f(p[0]) + ' ' + f(p[1]) + 'L' + f(q[0]) + ' ' + f(q[1]) + '" class="' + (d ? 'd' : '') + '"/>'; };
-  var pill = function(p, q, big, small, dir){ var w = 22 + big.length * 10.5 + small.length * 7, x = (p[0] + q[0]) / 2, y = (p[1] + q[1]) / 2; if(Math.hypot(p[0] - q[0], p[1] - q[1]) < 74) { x += dir * (w / 2 + 24); } x = Math.max(w / 2 + 8, Math.min(c.W - w / 2 - 8, x)); return '<g transform="translate(' + f(x) + ' ' + f(y) + ')"><rect x="' + f(-w / 2) + '" y="-15" width="' + f(w) + '" height="30" rx="15"/><text y="6">' + big + (small ? '<tspan class="s">' + small + '</tspan>' : '') + '</text></g>'; };
-  if(use) { var r = Math.min(60, Math.max(9, me.acc * a[2])); s += '<circle class="acc" cx="' + f(a[0]) + '" cy="' + f(a[1]) + '" r="' + f(r) + '"/>'; }
+  var a = ymfPr(A), e = ymfPr(E), t = T && ymfPr(T), f = function(v){ return v.toFixed(1); }, ln = function(p, q, d){ return '<path d="M' + f(p[0]) + ' ' + f(p[1]) + 'L' + f(q[0]) + ' ' + f(q[1]) + '" class="' + (d ? 'd' : '') + '"/>'; };
+  var pill = function(p, q, big, small, dir){ var w = 22 + big.length * 10.5 + small.length * 7, v = ymfClip(p, q, c.W, c.H); if(!v) return ''; var x = (v[0][0] + v[1][0]) / 2, y = (v[0][1] + v[1][1]) / 2; if(Math.hypot(p[0] - q[0], p[1] - q[1]) < 74) { x += dir * (w / 2 + 24); } x = Math.max(w / 2 + 8, Math.min(c.W - w / 2 - 8, x)); return '<g transform="translate(' + f(x) + ' ' + f(y) + ')"><rect x="' + f(-w / 2) + '" y="-15" width="' + f(w) + '" height="30" rx="15"/><text y="6">' + big + (small ? '<tspan class="s">' + small + '</tspan>' : '') + '</text></g>'; };
+  s += ymfMarks(c, G);
+  if(use) { var r = Math.min(200, Math.max(9, me.acc * a[2])); s += '<circle class="acc" cx="' + f(a[0]) + '" cy="' + f(a[1]) + '" r="' + f(r) + '"/>'; }
   if(T) s += ln(a, t) + ln(t, e, 1); else if(use) s += ln(a, e, 1);
   if(use) s += '<circle class="me" cx="' + f(a[0]) + '" cy="' + f(a[1]) + '" r="7"/>';
   if(T) { var side = t[0] < c.W * .5 ? 1 : -1; s += '<circle class="t" cx="' + f(t[0]) + '" cy="' + f(t[1]) + '" r="13"/><circle class="t2" cx="' + f(t[0]) + '" cy="' + f(t[1]) + '" r="2.4"/>' + pill(a, t, dist(A, T) + ' m', '', -side) + pill(t, e, dist(T, E) + ' m', ' kvar', side); }
@@ -39019,6 +39055,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '27 december 2026 (809)',
+    items: [
+      { type: 'new', text: 'Zooma i flygvyn. Nyp med två fingrar, dra för att flytta bilden och dubbeltryck för att zooma in eller ut. Mätpunkten, GPS och avstånden följer med. Knappen Hela hålet tar dig tillbaka.' }
+    ]
+  },
   {
     date: '27 december 2026 (808)',
     items: [
