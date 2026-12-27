@@ -1076,6 +1076,9 @@ body:has(#yme) #lab-banner{display:none}
 .ymphone .ymf-m.tip{display:none}.ymp-hj{color:rgba(244,241,230,.78);font-size:13px;margin:0 0 6px}
 #ymf{touch-action:none!important}#ymf-ms .dot{filter:drop-shadow(0 0 2px rgba(0,0,0,.6))}#ymf-ms .fl{stroke:#F6F2E4;stroke-width:1.5}#ymf-ms .fd{fill:#D8362F;stroke:none}#ymf-ms .tl{stroke:rgba(255,255,255,.75);stroke-width:1}#ymf-ms .tp{stroke:#fff;stroke-width:1}#ymf-ms .tb{fill:rgba(38,40,34,.72);stroke:none}#ymf-ms .tt{font-size:12px;font-weight:600;fill:#F4F1E6}
 #ymf.zm .ymf-b,#ymf.zm .ymf-lg,#ymf.zm .ymf-m.tip{display:none}#ymf-hud .ymf-all{display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));min-height:42px;padding:0 16px;border-radius:21px;border:1px solid rgba(255,255,255,.3);background:rgba(20,22,16,.72);font-size:14px;align-items:center;gap:6px;white-space:nowrap}#ymf.zm .ymf-all{display:flex!important}.ymphone #ymf-hud .ymf-all{bottom:92px;min-height:46px;font-size:15px}
+.ymp-p{padding-top:0;touch-action:none}.ymp-p.an{transition:top .26s cubic-bezier(.2,.8,.3,1)}.ymp-g{flex:none;display:flex;align-items:center;justify-content:center;width:100%;height:24px;padding:0;border:none;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}.ymp-g i{width:44px;height:5px;border-radius:3px;background:rgba(244,241,230,.42)}
+.ymp-tips{overflow:hidden;overscroll-behavior:contain}.ymp-p.up .ymp-tips{overflow-y:auto;touch-action:pan-y}.ymp-p.more .ymp-tips{-webkit-mask-image:linear-gradient(#000 calc(100% - 34px),transparent);mask-image:linear-gradient(#000 calc(100% - 34px),transparent)}
+@media (prefers-reduced-motion:reduce){.ymp-p.an{transition:none}}
 .ymb-hint{position:absolute;z-index:2;left:4px;bottom:4px;background:rgba(255,253,244,.85);color:#5A4520;border:1px solid #CDBB8E;border-radius:12px;padding:3px 9px;font:700 11px -apple-system,'Segoe UI',sans-serif;pointer-events:none}
 .ymb-att{font:9.5px -apple-system,'Segoe UI',sans-serif;color:#8A7A5E;text-align:right;margin-top:2px}.ymb-att a{color:#8A6420}
 .ymb-bot{position:absolute;z-index:2;box-sizing:border-box;padding-right:12px;overflow-y:auto;scrollbar-width:none}
@@ -7622,7 +7625,7 @@ function ymPhoneRender() {
       '<img class="ymp-i" src="' + YMP.img + '" alt=""></div>' +
       '<button type="button" class="ymp-x" onclick="gbClose()" aria-label="Stäng"><i class="ti ti-x"></i></button>' +
       '<div class="ymp-p" id="ymp-p" style="top:' + (ih - 20) + 'px;left:' + ((vw - pw) / 2) + 'px;width:' + pw + 'px"></div>';
-    ymfSwipe(document.getElementById('ymf')); _ymf = { run: 0, phone: 1, z: { s: 1, x: 0, y: 0 } };
+    ympInit(document.getElementById('ymp-p'), ih - 20, vh); ymfSwipe(document.getElementById('ymf')); _ymf = { run: 0, phone: 1, z: { s: 1, x: 0, y: 0 } };
   }
   ymfRender();
 }
@@ -7630,10 +7633,12 @@ function ymPhonePanel() {
   var p = document.getElementById('ymp-p'); if(!p || !_ymCtx) return;
   var course = _ymCtx.course, hole = _ymCtx.hole, st = _ym[gbKey(course)] || { state: 'loading' }, hd = st.data && st.data.holes ? st.data.holes[hole] : null, cE = esc(String(course)).replace(/'/g, '&#39;'), G = hd ? ymGeo(hd, ymTee()) : null, tips = gbTips(course, hole), fix = '';
   if(!hd && st.state !== 'loading') fix = '<div class="ymp-fix">' + (st.state === 'err' ? '<button type="button" class="btn btn-sm" onclick="delete _ym[gbKey(\'' + cE + '\')];ymLoad(\'' + cE + '\',ymRender);ymRender()">Försök igen</button>' : st.state !== 'ok' ? '<button type="button" class="btn btn-sm" onclick="gbClose();ymGuide(\'' + cE + '\',' + hole + ')">Hämta banguide</button>' : '') + ymeBtnHTML(course, hole) + '</div>';
-  p.innerHTML = '<div class="ymp-bt"><button type="button" class="pri" onclick="ymPhoneTip()"><i class="ti ti-pencil"></i> Skriv tips</button><button type="button" onclick="ymfOpen()"><i class="ti ti-arrows-maximize"></i> Förstora</button><button type="button" onclick="ymPhoneSet(false)"><i class="ti ti-notebook"></i> Boken</button></div>' + fix +
+  var ot = p.querySelector('.ymp-tips'), keep = ot && _ymp && _ymp.k === ymfKey() ? ot.scrollTop : 0;
+  p.innerHTML = '<button type="button" class="ymp-g" onclick="ympSet(!(_ymp && _ymp.open))" aria-label="Dra upp eller ner tipsen"><i></i></button><div class="ymp-bt"><button type="button" class="pri" onclick="ymPhoneTip()"><i class="ti ti-pencil"></i> Skriv tips</button><button type="button" onclick="ymfOpen()"><i class="ti ti-arrows-maximize"></i> Förstora</button><button type="button" onclick="ymPhoneSet(false)"><i class="ti ti-notebook"></i> Boken</button></div>' + fix +
     '<div class="ymp-tips">' + (hd && !ymfHinted() ? '<div class="ymp-hj"><i class="ti ti-hand-finger"></i> Tryck på banan för avstånd. Nyp för att zooma.</div>' : '') + (tips.length ? tips.map(gbTipHTML).join('') : '<div class="gb-tx ymp-e">' + gbEmptyTxt(course, hole) + '</div>') +
     (G ? '<div class="ymp-ln">' + ymGreenLine(G, true) + ymBunkerLine(G, true) + ymMarkLine(G, true) + '</div>' : '') +
     '<div class="ymp-ad">' + (ymIsManual(st.data) ? ymManualTag(st.data, true) : 'Kartdata © OpenStreetMap') + (isAdmin() && st.state !== 'loading' ? ' · <a href="#" onclick="ymRefetch(\'' + cE + '\');return false">Hämta om</a> · <a href="#" onclick="ymeOpen(\'' + cE + '\',' + hole + ');return false">Rita</a>' : '') + '</div></div>';
+  if(_ymp) { _ymp.k = ymfKey(); if(_ymp.open && keep) p.querySelector('.ymp-tips').scrollTop = keep; if(!_ymp.drag) ympSet(_ymp.open, true); }
 }
 function ymPhoneTip() { if(!_ymCtx) return; var c = { course: _ymCtx.course, hole: _ymCtx.hole }; ymfDrop(); gbOpenWrite(c.course, c.hole); _ymBack = c; }
 // ══ Release 808: MÄT AVSTÅND – tryck på banan, dra punkten, GPS ════════════════════════════════
@@ -7708,6 +7713,29 @@ function ymfGpsStart() {
 function ymfGpsPause() { var g = _ymfGps; if(g.id != null) { try { navigator.geolocation.clearWatch(g.id); } catch(e) {} g.id = null; } g.pos = null; }
 function ymfGpsStop() { ymfGpsPause(); _ymfGps.on = false; _ymfGps.err = ''; }
 document.addEventListener('visibilitychange', function(){ if(!_ymfGps.on) return; if(document.hidden) ymfGpsPause(); else if(document.getElementById('ymf')) { ymfGpsStart(); ymfMeasure(); } });
+// ══ Release 810: tipsen dras upp med tummen ═══════════════════════════════════════════════════
+var _ymp = null;
+function ympInit(p, base, vh) {
+  _ymp = { base: base, vh: vh, open: false, top: base, drag: null };
+  p.addEventListener('touchstart', function(e){ var u = _ymp; if(!u || e.touches.length !== 1) return; var t = e.touches[0], l = e.target.closest && e.target.closest('.ymp-tips'); u.drag = { x: t.clientX, y: t.clientY, top: u.top, list: l, ly: t.clientY, lt: Date.now(), v: 0, on: false, max: ympTop() }; }, { passive: true });
+  p.addEventListener('touchmove', function(e){ var u = _ymp, d = u && u.drag; if(!d) return; var t = e.touches[0], dy = t.clientY - d.y;
+    if(!d.on) { if(Math.abs(dy) < 5) return; if(Math.abs(t.clientX - d.x) > Math.abs(dy) || (d.list && u.open && (dy < 0 || d.list.scrollTop > 0))) { u.drag = null; return; } d.on = true; d.y = t.clientY; dy = 0; p.classList.remove('an'); p.classList.add('dr'); } // uppdragen lista skrollar som vanligt
+    if(e.cancelable) e.preventDefault(); var n = Date.now(); if(n > d.lt) { d.v = (t.clientY - d.ly) / (n - d.lt); d.ly = t.clientY; d.lt = n; }
+    u.top = Math.max(d.max, Math.min(u.base, d.top + dy)); p.style.top = u.top + 'px';
+  }, { passive: false });
+  var end = function(){ var u = _ymp, d = u && u.drag; if(!d) return; u.drag = null; p.classList.remove('dr'); if(!d.on) return; if(Date.now() - d.lt > 90) d.v = 0; ympSet(Math.abs(d.v) > .25 ? d.v < 0 : u.top < (u.base + d.max) / 2); };
+  p.addEventListener('touchend', end); p.addEventListener('touchcancel', end);
+}
+function ympNeed(p, l) { return p.offsetHeight - l.clientHeight + (l.lastElementChild ? l.lastElementChild.getBoundingClientRect().bottom - l.firstElementChild.getBoundingClientRect().top : 0) + 8; }
+function ympTop() { // så högt som tipsen behöver, minst halva skärmen, men aldrig över telefonens överkant
+  var p = document.getElementById('ymp-p'), l = p && p.querySelector('.ymp-tips'), u = _ymp; if(!l) return u.base;
+  var need = ympNeed(p, l); return Math.min(u.base, Math.max(64, u.vh - Math.max(need, u.vh * .5)));
+}
+function ympSet(open, still) {
+  var p = document.getElementById('ymp-p'), l = p && p.querySelector('.ymp-tips'), u = _ymp; if(!l || !u) return;
+  u.open = !!open; if(!open) l.scrollTop = 0; u.top = open ? ympTop() : u.base; p.classList.toggle('an', !still); p.classList.toggle('up', !!open); p.style.top = u.top + 'px';
+  var g = p.querySelector('.ymp-g'); if(g) g.setAttribute('aria-expanded', open ? 'true' : 'false'); p.classList.toggle('more', !open && ympNeed(p, l) > u.vh - u.base + 12);
+}
 // ══ SCOREKORTET (release 586) ══════════════════════════════════════════════
 // Score förs på ett riktigt scorekort: hålen som rader (Hål · Par · Index) och spelarna som
 // kolumner, siffrorna handskrivna, birdie inringad och bogey i fyrkant – som på ett papperskort.
@@ -39055,6 +39083,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '27 december 2026 (810)',
+    items: [
+      { type: 'new', text: 'Tipsen under telefonen går att dra upp med tummen, så att hela texten får plats. Dra ner igen eller tryck på strecket för att fälla ihop.' }
+    ]
+  },
   {
     date: '27 december 2026 (809)',
     items: [
