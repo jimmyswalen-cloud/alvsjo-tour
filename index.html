@@ -1079,11 +1079,11 @@ body:has(#yme) #lab-banner{display:none}
 .ymp-p{padding-top:0;touch-action:none}.ymp-p.an{transition:top .26s cubic-bezier(.2,.8,.3,1)}.ymp-g{flex:none;display:flex;align-items:center;justify-content:center;width:100%;height:24px;padding:0;border:none;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}.ymp-g i{width:44px;height:5px;border-radius:3px;background:rgba(244,241,230,.42)}
 .ymp-tips{overflow:hidden;overscroll-behavior:contain}.ymp-p.up .ymp-tips{overflow-y:auto;touch-action:pan-y}.ymp-p.more .ymp-tips{-webkit-mask-image:linear-gradient(#000 calc(100% - 34px),transparent);mask-image:linear-gradient(#000 calc(100% - 34px),transparent)}
 @media (prefers-reduced-motion:reduce){.ymp-p.an{transition:none}}
-#ymf-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;transform-origin:0 0}#ymf-fx svg{position:absolute;inset:0;width:100%;height:100%}#ymf-fx path{fill:#FFF3CF;opacity:0;animation:ymfgl 3s ease-in-out infinite}@keyframes ymfgl{0%,62%,100%{opacity:0}80%{opacity:.95}}
+#ymf-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;transform-origin:0 0}
 #ymf-fx i{position:absolute;width:130%;height:46%;left:-150%;background:radial-gradient(closest-side,rgba(4,8,4,.34),rgba(4,8,4,.2) 45%,transparent);animation:ymfcl 70s linear infinite}#ymf-fx .c1{top:4%}#ymf-fx .c2{top:48%;animation-duration:95s;animation-delay:-52s}@keyframes ymfcl{to{transform:translate(215%,-12%)}}
-@media (prefers-reduced-motion:reduce){#ymf-fx i{display:none}#ymf-fx path{animation:none}}
+@media (prefers-reduced-motion:reduce){#ymf-fx i{display:none}}
 body:has(#gb-sheet.ymphone) #lab-banner{bottom:auto!important;top:calc(2px + env(safe-area-inset-top));font-size:9.5px!important;padding:3px 10px!important}
-.ymb-hint{position:absolute;z-index:2;left:4px;bottom:4px;background:rgba(255,253,244,.85);color:#5A4520;border:1px solid #CDBB8E;border-radius:12px;padding:3px 9px;font:700 11px -apple-system,'Segoe UI',sans-serif;pointer-events:none}
+.yme-tn{background:rgba(16,24,14,.85)!important;color:#fff!important;border:none!important;box-shadow:none!important;padding:1px 6px!important;border-radius:6px;font:700 12px -apple-system,sans-serif}.yme-tn:before{display:none!important}.ymb-hint{position:absolute;z-index:2;left:4px;bottom:4px;background:rgba(255,253,244,.85);color:#5A4520;border:1px solid #CDBB8E;border-radius:12px;padding:3px 9px;font:700 11px -apple-system,'Segoe UI',sans-serif;pointer-events:none}
 .ymb-att{font:9.5px -apple-system,'Segoe UI',sans-serif;color:#8A7A5E;text-align:right;margin-top:2px}.ymb-att a{color:#8A6420}
 .ymb-bot{position:absolute;z-index:2;box-sizing:border-box;padding-right:12px;overflow-y:auto;scrollbar-width:none}
 .ymb-bot::-webkit-scrollbar{display:none}
@@ -6170,8 +6170,15 @@ function ymClip(poly, x0, x1, y0, y1) {
 // Release 657: fler teefärger – svart och blå (och orange) för banor med fler än tre tees
 var YM_TEES = { svart: { n: 'Svart', c: '#1E1E1E' }, vit: { n: 'Vit', c: '#FFFFFF' }, bla: { n: 'Blå', c: '#2563EB' }, gul: { n: 'Gul', c: '#F2C230' }, rod: { n: 'Röd', c: '#D7262E' }, orange: { n: 'Orange', c: '#F07F1D' } };
 var YM_TEE_ORDER = ['svart', 'vit', 'bla', 'gul', 'rod', 'orange'];
-function ymTeeKey(v) { v = String(v || '').toLowerCase().trim(); var m = { black: 'svart', svart: 'svart', white: 'vit', vit: 'vit', blue: 'bla', 'blå': 'bla', bla: 'bla', yellow: 'gul', gul: 'gul', red: 'rod', 'röd': 'rod', rod: 'rod', orange: 'orange' }; return m[v] || ''; }
-function ymTee() { try { var t = localStorage.getItem('ymTee'); return YM_TEES[t] ? t : 'gul'; } catch(e) { return 'gul'; } }
+function ymTeeKey(v) { v = String(v || '').toLowerCase().trim(); var m = { black: 'svart', svart: 'svart', white: 'vit', vit: 'vit', blue: 'bla', 'blå': 'bla', bla: 'bla', yellow: 'gul', gul: 'gul', red: 'rod', 'röd': 'rod', rod: 'rod', orange: 'orange' }; if(m[v]) return m[v]; var x = v.match(/^n?(\d{2})$/); return x ? ymTeeReg('n' + x[1]) : ''; }
+// Release 814: numrerade tees (61, 57, 52 …). Nyckeln är n61 och så vidare, längst först.
+function ymTeeReg(k) { if(!YM_TEES[k] && /^n\d{2}$/.test(k)) YM_TEES[k] = { n: k.slice(1), c: '#C9D6DD', num: +k.slice(1) }; return YM_TEES[k] ? k : ''; }
+function ymTeeNums(cdb, d) { // siffror som banan använder: från scorekortets teelista och från det som redan är ritat
+  var o = {}; ((cdb && cdb.tees) || []).forEach(function(t){ var m = String((t && t.n) || '').match(/(?:^|\D)([3-7]\d)(?!\d)/); if(m) o['n' + m[1]] = 1; });
+  ((d && d.f) || []).forEach(function(f){ if(f.t === 'tee' && /^n\d{2}$/.test(f.col || '')) o[f.col] = 1; }); return Object.keys(o).sort(function(a, b){ return +b.slice(1) - +a.slice(1); }).map(ymTeeReg);
+}
+function ymeTeeNum() { var v = prompt('Vilken siffra har teet? (t.ex. 57)', ''); if(v == null) return; var k = ymTeeKey(String(v).replace(/\D/g, '')); if(!k) { alert('Skriv två siffror, till exempel 57.'); return; } _yme.teeCol = k; (_yme.nums = _yme.nums || {})[k] = 1; ymeOpts(); }
+function ymTee() { try { var t = localStorage.getItem('ymTee'); return ymTeeReg(t || '') || 'gul'; } catch(e) { return 'gul'; } }
 function ymSetTee(t) { try { localStorage.setItem('ymTee', t); } catch(e) {} ymRender(); }
 function ymGeo(h, tee) {
   var pts = function(s){ return String(s || '').split(' ').filter(Boolean).map(function(x){ var a = x.split(','); return [+a[0], +a[1]]; }); };
@@ -6188,7 +6195,13 @@ function ymGeo(h, tee) {
   if(tees.some(function(t){ return t.k; })) {
     idx = {}; tees.forEach(function(t, i){ if(t.k && idx[t.k] == null) idx[t.k] = i; });
     avail = YM_TEE_ORDER.filter(function(k){ return idx[k] != null; });
-    YM_TEE_ORDER.forEach(function(k, oi){ if(idx[k] != null) return; var best = null; avail.forEach(function(a){ var d = Math.abs(YM_TEE_ORDER.indexOf(a) - oi); if(best == null || d < best.d) best = { d: d, i: idx[a] }; }); idx[k] = best ? best.i : 0; });
+    var nums = Object.keys(idx).filter(function(k){ return YM_TEES[k] && YM_TEES[k].num; }).sort(function(a, b){ return YM_TEES[b].num - YM_TEES[a].num; });
+    if(nums.length) { // siffror: vald färg eller siffra från en annan bana översätts till närmaste tee
+      if(/^n\d{2}$/.test(tee || '') && idx[tee] == null) tee = nums.reduce(function(a, b){ return Math.abs(YM_TEES[b].num - +tee.slice(1)) < Math.abs(YM_TEES[a].num - +tee.slice(1)) ? b : a; });
+      if(!avail.length) { var oi0 = YM_TEE_ORDER.indexOf(tee || 'gul'); if(oi0 >= 0) tee = nums[Math.min(nums.length - 1, Math.round(Math.max(0, oi0 - 1) / 3 * (nums.length - 1)))]; }
+      avail = avail.concat(nums);
+    }
+    YM_TEE_ORDER.forEach(function(k, oi){ if(idx[k] != null) return; var best = null; avail.forEach(function(a){ var d = nums.indexOf(a) >= 0 ? 9 : Math.abs(YM_TEE_ORDER.indexOf(a) - oi); if(best == null || d < best.d) best = { d: d, i: idx[a] }; }); idx[k] = best ? best.i : 0; });
   }
   var want = tee || 'gul'; if(idx[want] == null) want = avail[Math.min(1, avail.length - 1)] || 'vit';
   var sel = tees[idx[want]] || tees[0];
@@ -6294,12 +6307,12 @@ function ymGuideBtnHTML(course, hole, cls, style) {
 var _yme = null;
 var YME_TOOLS = [
   { k: 'tee', l: 'Tee', i: 'ti-flag-3', h: 'Tryck där teet ligger. Lägg alla tees för hålet – den bakersta blir startpunkt för längden.' },
-  { k: 'green', l: 'Green', i: 'ti-circle-dot', h: 'Tryck mitt på greenen. Välj storlek, eller slå på Rita form och tryck runt kanten.' },
-  { k: 'bunker', l: 'Bunker', i: 'ti-beach', h: 'Tryck på varje bunker. Välj storlek, eller Rita form för exakt form.' },
+  { k: 'green', l: 'Green', i: 'ti-circle-dot', h: 'Tryck mitt på greenen, så läses kanten av från fotot. Du kan också välja storlek eller Rita form.' },
+  { k: 'bunker', l: 'Bunker', i: 'ti-beach', h: 'Tryck på varje bunker, så läses kanten av från fotot. Du kan också välja storlek eller Rita form.' },
   { k: 'bend', l: 'Brytpunkt', i: 'ti-route', h: 'Doglegs: tryck där spellinjen svänger. Punkterna går att dra.' },
-  { k: 'water', l: 'Vatten', i: 'ti-droplet', h: 'Tryck runt vattnet, minst tre punkter, och tryck Klar.' },
+  { k: 'water', l: 'Vatten', i: 'ti-droplet', h: 'Tryck mitt i vattnet, så läses kanten av från fotot. Eller Rita form: tryck runt kanten och tryck Klar.' },
   { k: 'stream', l: 'Bäck', i: 'ti-ripple', h: 'Välj bredd, tryck några punkter längs bäcken eller diket och tryck Klar. Den blir vatten på hålkartan.' },
-  { k: 'fairway', l: 'Fairway', i: 'ti-brand-planetscale', h: 'Valfritt: tryck runt fairwayn och tryck Klar.' },
+  { k: 'fairway', l: 'Fairway', i: 'ti-brand-planetscale', h: 'Tryck mitt på fairwayn, så läses kanten av från fotot. Eller Rita form: tryck runt den och tryck Klar.' },
   { k: 'waste', l: 'Waste', i: 'ti-grain', h: 'Waste area: tryck runt ytan, minst tre punkter, och tryck Klar.' },
   { k: 'path', l: 'Väg', i: 'ti-road', h: 'Väg: välj Asfalt eller Grus, tryck längs vägen och tryck Klar.' },
   { k: 'tree', l: 'Träd', i: 'ti-tree', h: 'Tryck där trädet står. Välj storlek på kronan. Skogspartier ritas med Rita form.' },
@@ -6394,16 +6407,21 @@ function ymeOpts() {
   var el = document.getElementById('yme-opts'); if(!el) return;
   var k = _yme.tool, h = '';
   if(k === 'tee') { // release 657: teefärg
+    var nn = ymTeeNums(_yme.cdb, _yme.d); Object.keys(_yme.nums || {}).forEach(function(k2){ if(nn.indexOf(k2) < 0) nn.push(k2); }); nn.sort(function(a, b){ return +b.slice(1) - +a.slice(1); });
+    if(!_yme.teeCol && nn.length) _yme.teeCol = nn[Math.min(1, nn.length - 1)];
     var tc = _yme.teeCol || 'gul';
-    h += YM_TEE_ORDER.map(function(c){ return '<button type="button" class="' + (tc === c ? 'on' : '') + '" onclick="_yme.teeCol=\'' + c + '\';ymeOpts()"><i style="display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:-1px;margin-right:4px;border:1px solid #888;background:' + YM_TEES[c].c + '"></i>' + YM_TEES[c].n + '</button>'; }).join('');
+    h += nn.concat(YM_TEE_ORDER).map(function(c){ return '<button type="button" class="' + (tc === c ? 'on' : '') + '" onclick="_yme.teeCol=\'' + c + '\';ymeOpts()"><i style="display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:-1px;margin-right:4px;border:1px solid #888;background:' + YM_TEES[c].c + '"></i>' + YM_TEES[c].n + '</button>'; }).join('') + '<button type="button" onclick="ymeTeeNum()"><i class="ti ti-plus"></i> Siffra</button>';
   }
   if(k === 'stream') h += [[3, 'Smal'], [5, 'Mellan'], [8, 'Bred']].map(function(w){ return '<button type="button" class="' + ((_yme.stW || 3) === w[0] ? 'on' : '') + '" onclick="_yme.stW=' + w[0] + ';ymeOpts()">' + w[1] + ' ' + w[0] + ' m</button>'; }).join('');
   if(k === 'path') { var sf = _yme.pathSurf || 'a'; h += '<button type="button" class="' + (sf === 'a' ? 'on' : '') + '" onclick="_yme.pathSurf=\'a\';ymeOpts()">Asfalt</button><button type="button" class="' + (sf === 'g' ? 'on' : '') + '" onclick="_yme.pathSurf=\'g\';ymeOpts()">Grus</button>'; }
+  var auto = YMW[k] && _yme.auto !== false;
+  if(YMW[k]) h += '<button type="button" class="' + (_yme.auto !== false ? 'on' : '') + '" onclick="_yme.auto=true;_yme.shape=false;_yme.tmp=[];ymeOpts();ymeDraw()"><i class="ti ti-wand"></i> Läs av foto</button>';
+  if(k === 'water' || k === 'fairway') h += '<button type="button" class="' + (auto ? '' : 'on') + '" onclick="_yme.auto=false;_yme.tmp=[];ymeOpts();ymeDraw()"><i class="ti ti-polygon"></i> Rita form</button>';
   if(k === 'green' || k === 'bunker' || k === 'tree' || k === 'rock' || k === 'building') {
-    h += ['Liten', 'Mellan', 'Stor'].map(function(l, i){ return '<button type="button" class="' + (!_yme.shape && _yme.size === i ? 'on' : '') + '" onclick="_yme.size=' + i + ';_yme.shape=false;_yme.tmp=[];ymeOpts();ymeDraw()">' + l + '</button>'; }).join('') +
-      (k === 'rock' ? '' : '<button type="button" class="' + (_yme.shape ? 'on' : '') + '" onclick="_yme.shape=true;_yme.tmp=[];ymeOpts();ymeDraw()"><i class="ti ti-polygon"></i> Rita form</button>');
+    h += ['Liten', 'Mellan', 'Stor'].map(function(l, i){ return '<button type="button" class="' + (!auto && !_yme.shape && _yme.size === i ? 'on' : '') + '" onclick="' + (YMW[k] ? '_yme.auto=false;' : '') + '_yme.size=' + i + ';_yme.shape=false;_yme.tmp=[];ymeOpts();ymeDraw()">' + l + '</button>'; }).join('') +
+      (k === 'rock' ? '' : '<button type="button" class="' + (!auto && _yme.shape ? 'on' : '') + '" onclick="' + (YMW[k] ? '_yme.auto=false;' : '') + '_yme.shape=true;_yme.tmp=[];ymeOpts();ymeDraw()"><i class="ti ti-polygon"></i> Rita form</button>');
   }
-  if((k === 'water' || k === 'stream' || k === 'fairway' || k === 'waste' || k === 'path' || ((k === 'green' || k === 'bunker' || k === 'tree' || k === 'building') && _yme.shape))) {
+  if(!auto && (k === 'water' || k === 'stream' || k === 'fairway' || k === 'waste' || k === 'path' || ((k === 'green' || k === 'bunker' || k === 'tree' || k === 'building') && _yme.shape))) {
     h += '<button type="button" class="ok" onclick="ymeFinish()"' + (_yme.tmp.length < (k === 'path' || k === 'stream' ? 2 : 3) ? ' disabled' : '') + '><i class="ti ti-check"></i> Klar (' + _yme.tmp.length + ')</button>';
   }
   if(k === 'edit') {
@@ -6442,6 +6460,7 @@ function ymeTap(ll) {
   var p = [+ll.lat.toFixed(7), +ll.lng.toFixed(7)], k = _yme.tool, h = _yme.hole, d = _yme.d;
   if(k === 'del') return;
   if(k === 'edit') { if(_yme.sel) { _yme.sel = null; ymeOpts(); ymeDraw(); } return; }
+  if(YMW[k] && _yme.auto !== false && !_yme.tmp.length) { ymwTap(p); return; } // release 815: läs av fotot
   var outline = k === 'water' || k === 'stream' || k === 'fairway' || k === 'waste' || k === 'path' || ((k === 'green' || k === 'bunker' || k === 'tree' || k === 'building') && _yme.shape);
   if(outline) { _yme.tmp.push(p); ymeOpts(); ymeDraw(); return; }
   ymeSnap();
@@ -6454,7 +6473,7 @@ function ymeTap(ll) {
     if(k === 'green') d.f = d.f.filter(function(f){ return !(f.h === h && f.t === 'green'); }); // en green per hål
     if(k === 'tree' || k === 'rock') d.f.push({ id: uid(), t: k, h: h, g: [p], r: YME_SIZE[k][_yme.size] });
     else if(k === 'building') { var cm = ymeM(p), hw = YME_SIZE.building[_yme.size], hh2 = hw * .7; d.f.push({ id: uid(), t: k, h: h, g: [[-hw, -hh2], [hw, -hh2], [hw, hh2], [-hw, hh2]].map(function(o2){ return ymeLL([cm[0] + o2[0], cm[1] + o2[1]]); }) }); }
-    else { var nf = { id: uid(), t: k, h: h, g: ymeCircle(p, YME_SIZE[k][_yme.size], k === 'tee' ? 8 : 14) }; if(k === 'tee') nf.col = _yme.teeCol || 'gul'; d.f.push(nf); }
+    else { var nf = { id: uid(), t: k, h: h, g: ymeCircle(p, YME_SIZE[k][_yme.size], k === 'tee' ? 8 : 14) }; if(k === 'tee') { nf.col = _yme.teeCol || 'gul'; } d.f.push(nf); }
   }
   ymeDraw();
 }
@@ -6488,12 +6507,13 @@ function ymeDraw() {
     }
     var cur = f.h === h || f.h == null, col = YME_COL[f.t] || '#fff';
     var edit = _yme.tool === 'edit', isSel = edit && _yme.sel === f.id;
-    if(f.t === 'tee' && f.col && YM_TEES[f.col]) col = YM_TEES[f.col].c; // release 657
+    if(f.t === 'tee' && f.col && (YM_TEES[f.col] || ymTeeReg(f.col))) col = YM_TEES[f.col].c; // release 657
     if(f.t === 'path') { var pl = L.polyline(f.g, { color: f.surf === 'g' ? '#CDB78C' : '#7C7E83', weight: cur ? 6 : 4, opacity: cur ? .95 : .55, interactive: del });
       if(del) pl.on('click', function(e){ L.DomEvent.stop(e); ymeSnap(); d.f = d.f.filter(function(x){ return x !== f; }); ymeDraw(); }); pl.addTo(lay); return; }
     var pg = L.polygon(f.g, { color: isSel ? '#FFE14D' : (cur ? '#fff' : col), weight: isSel ? 2.5 : (cur ? 1.6 : 1), fillColor: col, fillOpacity: cur ? .62 : .28, opacity: cur ? .95 : .5, interactive: del || edit });
     if(del) pg.on('click', function(e){ L.DomEvent.stop(e); ymeSnap(); d.f = d.f.filter(function(x){ return x !== f; }); ymeDraw(); });
     if(edit) pg.on('click', function(e){ L.DomEvent.stop(e); _yme.sel = f.id; ymeOpts(); ymeDraw(); });
+    if(f.t === 'tee' && cur && YM_TEES[f.col] && YM_TEES[f.col].num && pg.bindTooltip) pg.bindTooltip(YM_TEES[f.col].n, { permanent: true, direction: 'right', className: 'yme-tn', offset: [6, 0] });
     pg.addTo(lay);
     if(isSel) ymeHandles(f, pg, lay);
   });
@@ -7355,13 +7375,8 @@ function ymfZ(s, x, y) { // zoomläget: skala och förskjutning, aldrig utanför
   _ymf.z = { s: s, x: x, y: y }; var fx = document.getElementById('ymf-fx'); if(fx) { fx.style.transform = s > 1 ? 'translate(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')' : ''; } cv.style.transformOrigin = '0 0'; cv.style.transform = s > 1 ? 'translate(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')' : ''; o.classList.toggle('zm', s > 1); ymfMeasure();
 }
 function ymfZoomAt(p, s) { var z = _ymf.z, k; s = Math.max(1, Math.min(6, s)); k = s / z.s; ymfZ(s, p[0] - (p[0] - z.x) * k, p[1] - (p[1] - z.y) * k); ymfSharpSoon(); }
-// Rörligt ljus: solglitter på vattnet och långsamma molnskuggor. Ligger som eget lager, så banan behöver inte ritas om.
-function ymfFx(h, cam, seed) {
-  var el = document.getElementById('ymf-fx'); if(!el) return; if(!h || !cam || !ymfGl()) { el.innerHTML = ''; return; } var R = ymfRnd(seed * 331 + 7), s = '', left = 46;
-  (h.f || []).forEach(function(f){ if(f.t !== 'water' || left < 1) return; var g = ymfPts(f.g); if(g.length < 3) return; var X = g.map(function(p){ return p[0]; }), Y = g.map(function(p){ return p[1]; }), a = Math.min.apply(null, X), b = Math.max.apply(null, X), c = Math.min.apply(null, Y), d = Math.max.apply(null, Y), n = Math.min(left, 18);
-    for(var i = 0, k = 0; i < 90 && k < n; i++) { var q = [a + R() * (b - a), c + R() * (d - c)]; if(!ymfIn(q, g)) continue; var p = cam.pr(q); if(p[1] < 0 || p[1] > cam.H || p[0] < 0 || p[0] > cam.W) continue; k++; left--; var z = .7 + R() * 1.1; s += '<path d="M' + (p[0] - 3.4 * z).toFixed(1) + ' ' + p[1].toFixed(1) + 'q' + (3.4 * z).toFixed(1) + ' ' + (-.9 * z).toFixed(1) + ' ' + (6.8 * z).toFixed(1) + ' 0q' + (-3.4 * z).toFixed(1) + ' ' + (.9 * z).toFixed(1) + ' ' + (-6.8 * z).toFixed(1) + ' 0" style="animation-delay:-' + (R() * 5).toFixed(2) + 's;animation-duration:' + (2.2 + R() * 3).toFixed(2) + 's"/>'; } });
-  el.innerHTML = '<i class="c1"></i><i class="c2"></i><svg viewBox="0 0 ' + cam.W + ' ' + cam.H + '">' + s + '</svg>';
-}
+// Långsamma molnskuggor i ett eget lager, så banan behöver inte ritas om
+function ymfFx(h, cam) { var el = document.getElementById('ymf-fx'); if(el) el.innerHTML = h && cam && ymfGl() ? '<i class="c1"></i><i class="c2"></i>' : ''; }
 function ymfPr(q) { var a = _ymf.cam.pr(q), z = _ymf.z; return [a[0] * z.s + z.x, a[1] * z.s + z.y, a[2] * z.s]; }
 // Rita om i högre upplösning när fingrarna släppt, så att det inte blir suddigt inzoomat
 var _ymfSh = null;
@@ -7846,6 +7861,68 @@ function ympSet(open, still) {
   var p = document.getElementById('ymp-p'), l = p && p.querySelector('.ymp-tips'), u = _ymp; if(!l || !u) return;
   u.open = !!open; if(!open) l.scrollTop = 0; u.top = open ? ympTop() : u.base; p.classList.toggle('an', !still); p.classList.toggle('up', !!open); p.style.top = u.top + 'px';
   var g = p.querySelector('.ymp-g'); if(g) g.setAttribute('aria-expanded', open ? 'true' : 'false'); p.classList.toggle('more', !open && ympNeed(p, l) > u.vh - u.base + 12);
+}
+// ══ Release 815: LÄS AV FOTO – ett tryck på ytan, appen hittar kanten i flygfotot ══════════════
+// Växer ut från trycket över punkter med liknande färg, provar många toleranser och väljer den där kanten är skarpast.
+var YMW = { // r = sökradie, m = meter per punkt, a = rimlig yta i m², op = hur smala läckor som stängs (m)
+  green: { r: 34, m: .3, a: [90, 1500], op: 1.5, n: 26 }, bunker: { r: 32, m: .3, a: [8, 1400], op: .5, n: 26 },
+  fairway: { r: 240, m: .7, a: [500, 42000], op: 3.4, n: 90 }, water: { r: 170, m: .6, a: [30, 60000], op: 1, n: 80 } };
+function ymwSegment(d, W, H, sx, sy, type, ok) { // d = RGBA. Ger { p: [[x,y]…], area, q } i bildpunkter, eller { err }
+  var o = YMW[type], mp = o.m, n = W * H, i, j, X, Y, F = [0, 1, 2].map(function(){ return new Float32Array(n); }), blur = function(A, r){ if(r < 1) return A; var B = new Float32Array(n), C = new Float32Array(n), a, s, w = 2 * r + 1; for(Y = 0; Y < H; Y++) { s = 0; for(a = -r; a <= r; a++) s += A[Y * W + Math.max(0, Math.min(W - 1, a))]; for(X = 0; X < W; X++) { B[Y * W + X] = s / w; s += A[Y * W + Math.min(W - 1, X + r + 1)] - A[Y * W + Math.max(0, X - r)]; } } for(X = 0; X < W; X++) { s = 0; for(a = -r; a <= r; a++) s += B[Math.max(0, Math.min(H - 1, a)) * W + X]; for(Y = 0; Y < H; Y++) { C[Y * W + X] = s / w; s += B[Math.min(H - 1, Y + r + 1) * W + X] - B[Math.max(0, Y - r) * W + X]; } } return C; };
+  for(i = 0; i < n; i++) { var r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], su = r + g + b + 1; F[0][i] = (.3 * r + .59 * g + .11 * b) / 6; F[1][i] = 100 * (2 * g - r - b) / su / 3; F[2][i] = 100 * (r - g) / su / 2.6; }
+  F = F.map(function(A){ return blur(blur(A, Math.max(1, Math.round((type === 'bunker' ? .3 : .6) / mp))), 1); });
+  // frö: typiskt värde runt trycket
+  var R = Math.max(1, Math.round((type === 'bunker' ? .9 : 1.8) / mp)), S = [[], [], []]; for(Y = -R; Y <= R; Y++) for(X = -R; X <= R; X++) { var xx = sx + X, yy = sy + Y; if(xx < 0 || yy < 0 || xx >= W || yy >= H) continue; for(j = 0; j < 3; j++) S[j].push(F[j][yy * W + xx]); }
+  if(!S[0].length) return { err: 'utanför' }; var mu = S.map(function(a){ a.sort(function(p, q){ return p - q; }); return a[a.length >> 1]; }), D = new Float32Array(n), G = new Float32Array(n);
+  for(i = 0; i < n; i++) { var e = 0; for(j = 0; j < 3; j++) e += (F[j][i] - mu[j]) * (F[j][i] - mu[j]); D[i] = ok && !ok[i] ? 1e3 : Math.sqrt(e); }
+  var st2 = Math.max(1, Math.round(.6 / mp)); // kantens skärpa: hur mycket färgen ändras över drygt en meter
+  for(Y = st2; Y < H - st2; Y++) for(X = st2; X < W - st2; X++) { i = Y * W + X; e = 0; for(j = 0; j < 3; j++) { var gx = F[j][i + st2] - F[j][i - st2], gy = F[j][i + st2 * W] - F[j][i - st2 * W]; e += gx * gx + gy * gy; } G[i] = Math.sqrt(e); }
+  // väx i ordning efter färgskillnad: varje punkt får den lägsta tolerans som når den från fröet
+  var lam = { green: .75, bunker: 0, fairway: .9, water: .25 }[type], bins = 120, stp = .06, q = []; for(i = 0; i < bins + 1; i++) q.push([]); var T = new Uint8Array(n).fill(255), s0 = sy * W + sx, k; T[s0] = 0; q[0].push(s0); var cnt = new Int32Array(bins + 1);
+  for(k = 0; k <= bins; k++) for(var hd = 0; hd < q[k].length; hd++) { var c = q[k][hd]; cnt[k]++; X = c % W; var nb = [X > 0 ? c - 1 : -1, X < W - 1 ? c + 1 : -1, c - W, c + W]; for(j = 0; j < 4; j++) { var v = nb[j]; if(v < 0 || v >= n || T[v] !== 255) continue; var t = Math.max(k, Math.ceil((D[v] + lam * G[v]) / stp)); if(t > bins) continue; T[v] = t; q[t].push(v); } }
+  // kantens medelskärpa för varje tolerans
+  var best = null, area = 0, gs = new Float64Array(bins + 2), gn = new Float64Array(bins + 2), eb = new Uint8Array(bins + 2);
+  for(i = 0; i < n; i++) { if(T[i] === 255) continue; X = i % W; Y = (i / W) | 0; if(X === 0 || Y === 0 || X === W - 1 || Y === H - 1) eb[T[i]] = 1; var mx = 0; if(X > 0) mx = Math.max(mx, T[i - 1]); if(X < W - 1) mx = Math.max(mx, T[i + 1]); if(Y > 0) mx = Math.max(mx, T[i - W]); if(Y < H - 1) mx = Math.max(mx, T[i + W]); if(mx > T[i]) { gs[T[i]] += G[i]; gn[T[i]]++; gs[Math.min(bins + 1, mx)] -= G[i]; gn[Math.min(bins + 1, mx)]--; } }
+  var a0 = 0, b0 = 0, edge = false, Q = []; for(k = 0; k <= bins; k++) { area += cnt[k]; a0 += gs[k]; b0 += gn[k]; if(eb[k]) edge = true; Q.push({ k: k, A: area * mp * mp, e: b0 > 0 ? a0 / b0 : 0, edge: edge }); }
+  // läcker ytan ut över kanten hoppar arean plötsligt: varje sådant hopp drar ner betyget för allt som är större
+  var pen = 1, cap = { green: 52, bunker: 120, fairway: 58, water: 62 }[type], lj = -9;
+  Q.forEach(function(z, x){ if(x >= 2 && Q[x - 2].A > o.a[0] * 1.2 && z.A / Q[x - 2].A > 1.28 && x - lj > 3) { pen *= .62; lj = x; } if(x > cap || z.A < o.a[0] || z.A > o.a[1]) return; var sc = z.e * pen * (1 + .07 * Math.log(z.A)) * (z.edge ? (type === 'fairway' ? .95 : .7) : 1); if(!best || sc >= best.sc * .985) best = { sc: Math.max(sc, best ? best.sc : 0), k: x, e: z.e, A: z.A }; });
+  if(!best) return { err: 'ingen kant' };
+  // städa: stäng smala läckor, behåll delen vid trycket, fyll hål
+  var M = new Float32Array(n); for(i = 0; i < n; i++) M[i] = T[i] <= best.k ? 1 : 0; var rr = Math.max(1, Math.round(o.op / mp)); M = blur(blur(M, rr), rr);
+  var L = new Uint8Array(n), st = [], thr = .5, z0 = s0; if(M[z0] <= thr) return { err: 'för smalt' }; L[z0] = 1; st.push(z0); var cn = 0; while(st.length) { c = st.pop(); cn++; X = c % W; [X > 0 ? c - 1 : -1, X < W - 1 ? c + 1 : -1, c - W, c + W].forEach(function(v){ if(v >= 0 && v < n && !L[v] && M[v] > thr) { L[v] = 1; st.push(v); } }); }
+  var O = new Uint8Array(n); st = []; for(X = 0; X < W; X++) { [X, (H - 1) * W + X].forEach(function(v){ if(!L[v] && !O[v]) { O[v] = 1; st.push(v); } }); } for(Y = 0; Y < H; Y++) { [Y * W, Y * W + W - 1].forEach(function(v){ if(!L[v] && !O[v]) { O[v] = 1; st.push(v); } }); }
+  while(st.length) { c = st.pop(); X = c % W; [X > 0 ? c - 1 : -1, X < W - 1 ? c + 1 : -1, c - W, c + W].forEach(function(v){ if(v >= 0 && v < n && !L[v] && !O[v]) { O[v] = 1; st.push(v); } }); }
+  cn = 0; for(i = 0; i < n; i++) if(!O[i]) { L[i] = 1; cn++; } var A = cn * mp * mp; if(A < o.a[0] * .7) return { err: 'för liten' };
+  // följ kanten (Moore) från översta punkten
+  for(i = 0; i < n && !L[i]; i++); var dir = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], px = i % W, py = (i / W) | 0, x0 = px, y0 = py, dd = 0, P = [], lim = 4 * n, at = function(x, y){ return x >= 0 && y >= 0 && x < W && y < H && L[y * W + x]; };
+  do { P.push([px, py]); var found = false; for(k = 0; k < 8; k++) { var nd = (dd + 5 + k) % 8; if(at(px + dir[nd][0], py + dir[nd][1])) { px += dir[nd][0]; py += dir[nd][1]; dd = nd; found = true; break; } } if(!found) break; } while((px !== x0 || py !== y0) && P.length < lim);
+  // jämna ut och glesa ur
+  var w = Math.max(1, Math.round(1.1 / mp)), N = P.length, sm = P.map(function(_, a){ var x = 0, y = 0; for(var b = -w; b <= w; b++) { var p = P[(a + b + N * 4) % N]; x += p[0]; y += p[1]; } return [x / (2 * w + 1), y / (2 * w + 1)]; });
+  var dp = function(pt, eps){ if(pt.length < 3) return pt; var a = pt[0], b = pt[pt.length - 1], md = 0, mi = 0, l = Math.hypot(b[0] - a[0], b[1] - a[1]); for(var u = 1; u < pt.length - 1; u++) { var h = l ? Math.abs((b[0] - a[0]) * (a[1] - pt[u][1]) - (a[0] - pt[u][0]) * (b[1] - a[1])) / l : Math.hypot(pt[u][0] - a[0], pt[u][1] - a[1]); if(h > md) { md = h; mi = u; } } return md > eps ? dp(pt.slice(0, mi + 1), eps).slice(0, -1).concat(dp(pt.slice(mi), eps)) : [a, b]; };
+  var half = N >> 1, eps = .3 / mp, out; for(k = 0; k < 14; k++) { out = dp(sm.slice(0, half + 1), eps).slice(0, -1).concat(dp(sm.slice(half).concat([sm[0]]), eps).slice(0, -1)); if(out.length <= o.n) break; eps *= 1.3; }
+  return { p: out, area: A, q: best.e };
+}
+// Hämtar fotot runt punkten utan det som är ritat, norrut uppåt
+function ymwPatch(ll, type) {
+  var o = YMW[type], W = Math.round(2 * o.r / o.m), la = ll[0], ln = ll[1], go = function(z){
+    var m = 156543.03392 * Math.cos(la * Math.PI / 180) / Math.pow(2, z), n = Math.pow(2, z) * 256, px = (ln + 180) / 360 * n, sn = Math.sin(la * Math.PI / 180), py = (.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * n, c = ymfCv(W, W), x = c.getContext('2d', { willReadFrequently: true }), k = m / o.m, R = o.r / m, jobs = [], ok = 0; x.imageSmoothingQuality = 'high';
+    for(var ty = Math.floor((py - R) / 256); ty <= Math.floor((py + R) / 256); ty++) for(var tx = Math.floor((px - R) / 256); tx <= Math.floor((px + R) / 256); tx++) (function(tx, ty){ jobs.push(ymfTile(z, ty, tx).then(function(im){ if(!im) return; ok++; x.drawImage(im, (tx * 256 - px) * k + W / 2, (ty * 256 - py) * k + W / 2, 256 * k + .6, 256 * k + .6); })); })(tx, ty);
+    return Promise.all(jobs).then(function(){ if(ok < jobs.length * .85) { if(z > 17) return go(z - 1); throw { code: 'foto' }; } return { d: x.getImageData(0, 0, W, W).data, W: W }; });
+  }; return go(o.m < .5 ? 19 : 18);
+}
+function ymwHint(t) { var e = document.getElementById('yme-hint'); if(e) e.textContent = t; }
+function ymwTap(p) {
+  var Y = _yme, k = Y.tool, h = Y.hole, o = YMW[k], nm = { green: 'greenen', bunker: 'bunkern', fairway: 'fairwayn', water: 'vattnet' }[k]; if(Y.busy) return; Y.busy = true; ymwHint('Läser av ' + nm + ' i flygfotot…');
+  ymwPatch(p, k).then(function(ph){
+    if(_yme !== Y) return; var W = ph.W, ok = null, c = ymeM(p);
+    if(k === 'fairway') { var ln = ymeLine(h); if(ln && ln.length > 1) { ln = ln.map(ymeM); ok = new Uint8Array(W * W); for(var j = 0; j < W; j += 3) for(var i = 0; i < W; i += 3) { var q = [c[0] + (i + 1.5 - W / 2) * o.m, c[1] - (j + 1.5 - W / 2) * o.m], d = 1e9; for(var s = 1; s < ln.length; s++) { var a = ln[s - 1], b = ln[s], ax = b[0] - a[0], ay = b[1] - a[1], t = Math.max(0, Math.min(1, ((q[0] - a[0]) * ax + (q[1] - a[1]) * ay) / (ax * ax + ay * ay || 1))); d = Math.min(d, Math.hypot(a[0] + t * ax - q[0], a[1] + t * ay - q[1])); } if(d < 48) for(var v = 0; v < 3; v++) for(var u = 0; u < 3; u++) if(j + v < W && i + u < W) ok[(j + v) * W + i + u] = 1; } if(!ok[(W >> 1) * W + (W >> 1)]) ok = null; } }
+    var r = ymwSegment(ph.d, W, W, W >> 1, W >> 1, k, ok); Y.busy = false;
+    if(r.err) { ymwHint('Kanten syns inte tydligt nog här. Prova att trycka på en jämnare del, eller välj ' + (k === 'green' || k === 'bunker' ? 'storlek eller ' : '') + 'Rita form.'); return; }
+    var g = r.p.map(function(q){ return ymeLL([c[0] + (q[0] + .5 - W / 2) * o.m, c[1] - (q[1] + .5 - W / 2) * o.m]); });
+    ymeSnap(); Y.d.f = Y.d.f.filter(function(f){ return !(f.t === k && !f.s && (f.h === h || f.h == null) && ((k === 'green' && f.h === h) || ymfIn(p, f.g) || (f.h === h && f.g.length > 2 && ymfIn(ymeCent(f.g), g)))); }); // en ny avläsning ersätter den gamla formen
+    Y.d.f.push({ id: uid(), t: k, h: h, g: g }); ymeOpts(); ymeDraw(); ymwHint('Klart: ' + Math.round(r.area).toLocaleString('sv-SE') + ' m². Justera med Ändra, eller tryck Ångra om kanten blev fel.');
+  }).catch(function(e){ console.warn('läs av foto', e); if(_yme === Y) { Y.busy = false; ymwHint('Flygfotot kunde inte hämtas. Försök igen om en stund.'); } });
 }
 // ══ SCOREKORTET (release 586) ══════════════════════════════════════════════
 // Score förs på ett riktigt scorekort: hålen som rader (Hål · Par · Index) och spelarna som
@@ -39194,6 +39271,24 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '27 december 2026 (815)',
+    items: [
+      { type: 'new', text: 'Rita hålen: Läs av foto. Tryck en gång mitt på en green, bunker, fairway eller damm, så hittar appen kanten i flygfotot och ritar formen. Trycker du på en yta som redan är ritad ersätts den gamla formen. Blev det fel trycker du Ångra eller justerar med Ändra.' }
+    ]
+  },
+  {
+    date: '27 december 2026 (814)',
+    items: [
+      { type: 'new', text: 'Tees med siffror. I Rita kan du nu märka tees med 61, 57, 52 och så vidare i stället för färg. Finns siffrorna i banans teelista kommer de upp som val, annars lägger du till dem med Siffra. Hålkartan och flygvyn visar siffrorna.' }
+    ]
+  },
+  {
+    date: '27 december 2026 (813)',
+    items: [
+      { type: 'changed', text: 'Det rörliga solglittret på vattnet i flygvyn är borttaget.' }
+    ]
+  },
   {
     date: '27 december 2026 (812)',
     items: [
