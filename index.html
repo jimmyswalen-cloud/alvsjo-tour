@@ -6494,7 +6494,7 @@ function ymeFinish() {
   if(_yme.tool === 'stream') { _yme.d.f.push({ id: uid(), t: 'water', s: 1, h: _yme.hole, g: ymeRibbon(_yme.tmp, _yme.stW || 3) }); _yme.tmp = []; ymeOpts(); ymeDraw(); return; }
   var k = _yme.tool, h = _yme.hole;
   if(k === 'green') _yme.d.f = _yme.d.f.filter(function(f){ return !(f.h === h && f.t === 'green'); });
-  var nf2 = { id: uid(), t: k === 'tree' ? 'wood' : k, h: k === 'tree' ? null : h, g: _yme.tmp.slice() }; if(k === 'tree') nf2.mine = 1; if(k === 'path') nf2.surf = _yme.pathSurf || 'a'; _yme.d.f.push(nf2); _yme.tmp = []; ymeOpts(); ymeDraw();
+  var nf2 = { id: uid(), t: k === 'tree' ? 'wood' : k, h: k === 'tree' ? null : h, g: _yme.tmp.slice() }; if(k === 'tree') nf2.mine = 1; if(k === 'path') nf2.surf = _yme.pathSurf || 'a'; _yme.d.f.push(nf2); if(k === 'fairway') ymwJoin(_yme.d, nf2); _yme.tmp = []; ymeOpts(); ymeDraw();
 }
 function ymeClearHole() {
   var h = _yme.hole; if(!confirm('Ta bort allt du ritat på hål ' + h + '?')) return; ymeSnap();
@@ -7893,6 +7893,16 @@ function ympSet(open, still) {
 var YMW = { // r = sökradie, m = meter per punkt, a = rimlig yta i m², op = hur smala läckor som stängs (m)
   green: { r: 34, m: .3, a: [90, 1500], op: 1.5, n: 26 }, bunker: { r: 32, m: .3, a: [8, 1400], op: .5, n: 26 },
   fairway: { r: 240, m: .7, a: [500, 42000], op: 4.6, n: 70 }, water: { r: 170, m: .6, a: [30, 60000], op: 1, n: 80 } };
+function ymwTrace(L, W, H, sw, mp, max) {
+  // följ kanten (Moore) från översta punkten
+  var n = W * H, i, k; for(i = 0; i < n && !L[i]; i++); if(i === n) return []; var dir = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], px = i % W, py = (i / W) | 0, x0 = px, y0 = py, dd = 0, P = [], lim = 4 * n, at = function(x, y){ return x >= 0 && y >= 0 && x < W && y < H && L[y * W + x]; };
+  do { P.push([px, py]); var found = false; for(k = 0; k < 8; k++) { var nd = (dd + 5 + k) % 8; if(at(px + dir[nd][0], py + dir[nd][1])) { px += dir[nd][0]; py += dir[nd][1]; dd = nd; found = true; break; } } if(!found) break; } while((px !== x0 || py !== y0) && P.length < lim);
+  // jämna ut och glesa ur
+  var w = Math.max(1, Math.round(sw / mp)), N = P.length, sm = P.map(function(_, a){ var x = 0, y = 0; for(var b = -w; b <= w; b++) { var p = P[(a + b + N * 4) % N]; x += p[0]; y += p[1]; } return [x / (2 * w + 1), y / (2 * w + 1)]; });
+  var dp = function(pt, eps){ if(pt.length < 3) return pt; var a = pt[0], b = pt[pt.length - 1], md = 0, mi = 0, l = Math.hypot(b[0] - a[0], b[1] - a[1]); for(var u = 1; u < pt.length - 1; u++) { var h = l ? Math.abs((b[0] - a[0]) * (a[1] - pt[u][1]) - (a[0] - pt[u][0]) * (b[1] - a[1])) / l : Math.hypot(pt[u][0] - a[0], pt[u][1] - a[1]); if(h > md) { md = h; mi = u; } } return md > eps ? dp(pt.slice(0, mi + 1), eps).slice(0, -1).concat(dp(pt.slice(mi), eps)) : [a, b]; };
+  var half = N >> 1, eps = .3 / mp, out; for(k = 0; k < 14; k++) { out = dp(sm.slice(0, half + 1), eps).slice(0, -1).concat(dp(sm.slice(half).concat([sm[0]]), eps).slice(0, -1)); if(out.length <= max) break; eps *= 1.3; }
+  return out;
+}
 function ymwSegment(d, W, H, sx, sy, type, ok, line) { // d = RGBA. Ger { p: [[x,y]…], area, q } i bildpunkter, eller { err }
   var o = YMW[type], mp = o.m, n = W * H, i, j, k, X, Y, F = [0, 1, 2].map(function(){ return new Float32Array(n); }), blur = function(A, r){ if(r < 1) return A; var B = new Float32Array(n), C = new Float32Array(n), a, s, w = 2 * r + 1; for(Y = 0; Y < H; Y++) { s = 0; for(a = -r; a <= r; a++) s += A[Y * W + Math.max(0, Math.min(W - 1, a))]; for(X = 0; X < W; X++) { B[Y * W + X] = s / w; s += A[Y * W + Math.min(W - 1, X + r + 1)] - A[Y * W + Math.max(0, X - r)]; } } for(X = 0; X < W; X++) { s = 0; for(a = -r; a <= r; a++) s += B[Math.max(0, Math.min(H - 1, a)) * W + X]; for(Y = 0; Y < H; Y++) { C[Y * W + X] = s / w; s += B[Math.min(H - 1, Y + r + 1) * W + X] - B[Math.max(0, Y - r) * W + X]; } } return C; };
   for(i = 0; i < n; i++) { var r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], su = r + g + b + 1; F[0][i] = (.3 * r + .59 * g + .11 * b) / 6; F[1][i] = 100 * (2 * g - r - b) / su / 3; F[2][i] = 100 * (r - g) / su / 2.6; }
@@ -7905,7 +7915,12 @@ function ymwSegment(d, W, H, sx, sy, type, ok, line) { // d = RGBA. Ger { p: [[x
   if(line && line.length > 4) {
     var cAt = function(q){ var X0 = Math.round(q[0]), Y0 = Math.round(q[1]), z = [[], [], []], r = Math.max(1, Math.round(2.2 / mp)); if(X0 < r || Y0 < r || X0 >= W - r || Y0 >= H - r) return null; for(var b = -r; b <= r; b++) for(var a = -r; a <= r; a++) for(var t = 0; t < 3; t++) z[t].push(F[t][(Y0 + b) * W + X0 + a]); return z.map(function(v){ v.sort(function(p, q){ return p - q; }); return v[v.length >> 1]; }); }, cd = function(a, b){ return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
     var ni = 0, nd = 1e9; line.forEach(function(q, x){ var l = Math.hypot(q[0] - sx, q[1] - sy); if(l < nd) { nd = l; ni = x; } });
-    if(nd * mp < 34) [1, -1].forEach(function(dr){ var last = mu, miss = 0; for(var x = dr > 0 ? ni : ni - 1; x >= 0 && x < line.length; x += dr) { var c1 = cAt(line[x]); if(!c1) break; if(cd(c1, last) < 1.9 && cd(c1, mu) < 4.4 && c1[1] > mu[1] - 3.2) { sd.push({ x: line[x][0], y: line[x][1], c: c1 }); last = [0, 1, 2].map(function(t){ return last[t] * .5 + c1[t] * .5; }); miss = 0; } else if(++miss > 2) break; } });
+    var walk = function(c0, at0){ var sd = [], mu = c0; [1, -1].forEach(function(dr){ var last = mu, miss = 0; for(var x = dr > 0 ? at0 : at0 - 1; x >= 0 && x < line.length; x += dr) { var c1 = cAt(line[x]); if(!c1) break; if(cd(c1, last) < 1.9 && cd(c1, mu) < 4.4 && c1[1] > mu[1] - 3.2) { sd.push({ x: line[x][0], y: line[x][1], c: c1 }); last = [0, 1, 2].map(function(t){ return last[t] * .5 + c1[t] * .5; }); miss = 0; } else if(++miss > 2) break; } }); return sd; };
+    if(nd * mp < 34) {
+      var bw = walk(mu, ni); // låg trycket vid kanten eller på en fläck: utgå från det ställe på spellinjen i närheten som följer hålet längst
+      if(bw.length < Math.min(10, line.length * .4)) { var b2 = null; for(var g2 = -6; g2 <= 6; g2++) { var i2 = ni + g2, c2 = i2 >= 0 && i2 < line.length ? cAt(line[i2]) : null; if(!c2 || c2[1] < 2) continue; var w2 = walk(c2, i2); if(!b2 || w2.length > b2.length) b2 = w2; } if(b2 && b2.length > bw.length + 3) { sd = []; bw = b2; sx = Math.round(bw[0].x); sy = Math.round(bw[0].y); } }
+      sd = sd.concat(bw);
+    }
   }
   var far = 42 / mp; for(Y = 0; Y < H; Y++) for(X = 0; X < W; X++) { i = Y * W + X; if(ok && !ok[i]) { D[i] = 1e3; continue; } var bd = 1e3, e; for(k = 0; k < sd.length; k++) { var z1 = sd[k], ex = X - z1.x, ey = Y - z1.y, l1 = sd.length > 1 ? ex * ex + ey * ey : 0; if(l1 > far * far && k) continue; e = 0; for(j = 0; j < 3; j++) { var q1 = F[j][i] - z1.c[j]; e += q1 * q1; } e = Math.sqrt(e) + (l1 ? Math.max(0, Math.sqrt(l1) * mp - 14) * .035 : 0); if(e < bd) bd = e; } D[i] = bd; }
   var st2 = Math.max(1, Math.round(.6 / mp)); // kantens skärpa: hur mycket färgen ändras över drygt en meter
@@ -7914,27 +7929,34 @@ function ymwSegment(d, W, H, sx, sy, type, ok, line) { // d = RGBA. Ger { p: [[x
   var lam = { green: .75, bunker: 0, fairway: .9, water: .25 }[type], bins = 120, stp = .06, q = []; for(i = 0; i < bins + 1; i++) q.push([]); var T = new Uint8Array(n).fill(255), s0 = sy * W + sx; T[s0] = 0; q[0].push(s0); sd.forEach(function(z){ var v = Math.round(z.y) * W + Math.round(z.x); if(T[v] === 255 && D[v] < 1e3) { T[v] = 0; q[0].push(v); } }); var cnt = new Int32Array(bins + 1);
   for(k = 0; k <= bins; k++) for(var hd = 0; hd < q[k].length; hd++) { var c = q[k][hd]; cnt[k]++; X = c % W; var nb = [X > 0 ? c - 1 : -1, X < W - 1 ? c + 1 : -1, c - W, c + W]; for(j = 0; j < 4; j++) { var v = nb[j]; if(v < 0 || v >= n || T[v] !== 255) continue; var t = Math.max(k, Math.ceil((D[v] + lam * G[v]) / stp)); if(t > bins) continue; T[v] = t; q[t].push(v); } }
   // kantens medelskärpa för varje tolerans
-  var best = null, area = 0, gs = new Float64Array(bins + 2), gn = new Float64Array(bins + 2), eb = new Uint8Array(bins + 2);
+  var amin = o.a[0], amax = o.a[1], best = null, area = 0, gs = new Float64Array(bins + 2), gn = new Float64Array(bins + 2), eb = new Uint8Array(bins + 2);
   for(i = 0; i < n; i++) { if(T[i] === 255) continue; X = i % W; Y = (i / W) | 0; if(X === 0 || Y === 0 || X === W - 1 || Y === H - 1) eb[T[i]] = 1; var mx = 0; if(X > 0) mx = Math.max(mx, T[i - 1]); if(X < W - 1) mx = Math.max(mx, T[i + 1]); if(Y > 0) mx = Math.max(mx, T[i - W]); if(Y < H - 1) mx = Math.max(mx, T[i + W]); if(mx > T[i]) { gs[T[i]] += G[i]; gn[T[i]]++; gs[Math.min(bins + 1, mx)] -= G[i]; gn[Math.min(bins + 1, mx)]--; } }
   var a0 = 0, b0 = 0, edge = false, Q = []; for(k = 0; k <= bins; k++) { area += cnt[k]; a0 += gs[k]; b0 += gn[k]; if(eb[k]) edge = true; Q.push({ k: k, A: area * mp * mp, e: b0 > 0 ? a0 / b0 : 0, edge: edge }); }
   // läcker ytan ut över kanten hoppar arean plötsligt: varje sådant hopp drar ner betyget för allt som är större
   var pen = 1, cap = { green: 52, bunker: 120, fairway: 58, water: 62 }[type], lj = -9;
-  Q.forEach(function(z, x){ if(x >= 2 && Q[x - 2].A > o.a[0] * 1.2 && z.A / Q[x - 2].A > 1.28 && x - lj > 3) { pen *= .62; lj = x; } if(x > cap || z.A < o.a[0] || z.A > o.a[1]) return; var sc = z.e * pen * (1 + .07 * Math.log(z.A)) * (z.edge ? (type === 'fairway' ? .95 : .7) : 1); if(!best || sc >= best.sc * .985) best = { sc: Math.max(sc, best ? best.sc : 0), k: x, e: z.e, A: z.A }; });
+  Q.forEach(function(z, x){ if(x >= 2 && Q[x - 2].A > amin * 1.2 && z.A / Q[x - 2].A > 1.28 && x - lj > 3) { pen *= .62; lj = x; } if(x > cap || z.A < amin || z.A > amax) return; var sc = z.e * pen * (1 + .07 * Math.log(z.A)) * (z.edge ? (type === 'fairway' ? .95 : .7) : 1); if(!best || sc >= best.sc * .985) best = { sc: Math.max(sc, best ? best.sc : 0), k: x, e: z.e, A: z.A }; });
   if(!best) return { err: 'ingen kant' };
   // städa: stäng smala läckor, behåll delen vid trycket, fyll hål
   var M = new Float32Array(n); for(i = 0; i < n; i++) M[i] = T[i] <= best.k ? 1 : 0; var rr = Math.max(1, Math.round(o.op / mp)); M = blur(blur(M, rr), rr);
   var L = new Uint8Array(n), st = [], thr = .5, z0 = s0; if(M[z0] <= thr) return { err: 'för smalt' }; L[z0] = 1; st.push(z0); var cn = 0; while(st.length) { c = st.pop(); cn++; X = c % W; [X > 0 ? c - 1 : -1, X < W - 1 ? c + 1 : -1, c - W, c + W].forEach(function(v){ if(v >= 0 && v < n && !L[v] && M[v] > thr) { L[v] = 1; st.push(v); } }); }
   var O = new Uint8Array(n); st = []; for(X = 0; X < W; X++) { [X, (H - 1) * W + X].forEach(function(v){ if(!L[v] && !O[v]) { O[v] = 1; st.push(v); } }); } for(Y = 0; Y < H; Y++) { [Y * W, Y * W + W - 1].forEach(function(v){ if(!L[v] && !O[v]) { O[v] = 1; st.push(v); } }); }
   while(st.length) { c = st.pop(); X = c % W; [X > 0 ? c - 1 : -1, X < W - 1 ? c + 1 : -1, c - W, c + W].forEach(function(v){ if(v >= 0 && v < n && !L[v] && !O[v]) { O[v] = 1; st.push(v); } }); }
-  cn = 0; for(i = 0; i < n; i++) if(!O[i]) { L[i] = 1; cn++; } var A = cn * mp * mp; if(A < o.a[0] * .7) return { err: 'för liten' };
-  // följ kanten (Moore) från översta punkten
-  for(i = 0; i < n && !L[i]; i++); var dir = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], px = i % W, py = (i / W) | 0, x0 = px, y0 = py, dd = 0, P = [], lim = 4 * n, at = function(x, y){ return x >= 0 && y >= 0 && x < W && y < H && L[y * W + x]; };
-  do { P.push([px, py]); var found = false; for(k = 0; k < 8; k++) { var nd = (dd + 5 + k) % 8; if(at(px + dir[nd][0], py + dir[nd][1])) { px += dir[nd][0]; py += dir[nd][1]; dd = nd; found = true; break; } } if(!found) break; } while((px !== x0 || py !== y0) && P.length < lim);
-  // jämna ut och glesa ur
-  var w = Math.max(1, Math.round((type === 'fairway' ? 4 : 1.1) / mp)), N = P.length, sm = P.map(function(_, a){ var x = 0, y = 0; for(var b = -w; b <= w; b++) { var p = P[(a + b + N * 4) % N]; x += p[0]; y += p[1]; } return [x / (2 * w + 1), y / (2 * w + 1)]; });
-  var dp = function(pt, eps){ if(pt.length < 3) return pt; var a = pt[0], b = pt[pt.length - 1], md = 0, mi = 0, l = Math.hypot(b[0] - a[0], b[1] - a[1]); for(var u = 1; u < pt.length - 1; u++) { var h = l ? Math.abs((b[0] - a[0]) * (a[1] - pt[u][1]) - (a[0] - pt[u][0]) * (b[1] - a[1])) / l : Math.hypot(pt[u][0] - a[0], pt[u][1] - a[1]); if(h > md) { md = h; mi = u; } } return md > eps ? dp(pt.slice(0, mi + 1), eps).slice(0, -1).concat(dp(pt.slice(mi), eps)) : [a, b]; };
-  var half = N >> 1, eps = .3 / mp, out; for(k = 0; k < 14; k++) { out = dp(sm.slice(0, half + 1), eps).slice(0, -1).concat(dp(sm.slice(half).concat([sm[0]]), eps).slice(0, -1)); if(out.length <= o.n) break; eps *= 1.3; }
+  cn = 0; for(i = 0; i < n; i++) if(!O[i]) { L[i] = 1; cn++; } var A = cn * mp * mp; if(A < amin * .7) return { err: 'för liten' };
+  var out = ymwTrace(L, W, H, type === 'fairway' ? (4) : 1.1, mp, o.n);
   return { p: out, area: A, q: best.e, seeds: sd.length };
+}
+// Release 822: slå ihop fairwaybitar som överlappar eller nästan rör varandra (glapp upp till ett par meter) till en form
+function ymwMerge(A, B) { // [lat,lng]-former. Ger en form, eller null om de ligger isär
+  var a = A.map(ymeM), b = B.map(ymeM), al = a.concat(b), X = al.map(function(p){ return p[0]; }), Y = al.map(function(p){ return p[1]; }), x0 = Math.min.apply(null, X) - 8, y0 = Math.min.apply(null, Y) - 8, w = Math.max.apply(null, X) + 8 - x0, h = Math.max.apply(null, Y) + 8 - y0, m = Math.max(.5, w / 900, h / 900), W = Math.ceil(w / m), H = Math.ceil(h / m), c = ymfCv(W, H), x = c.getContext('2d', { willReadFrequently: true }), gap = 2.4, i;
+  var ras = function(gs, grow){ x.clearRect(0, 0, W, H); gs.forEach(function(g){ x.beginPath(); g.forEach(function(p, j){ x[j ? 'lineTo' : 'moveTo']((p[0] - x0) / m, H - (p[1] - y0) / m); }); x.closePath(); x.fill(); if(grow) { x.lineJoin = 'round'; x.lineWidth = grow * 2 / m; x.stroke(); } }); var d = x.getImageData(0, 0, W, H).data, L = new Uint8Array(W * H); for(var j = 0; j < L.length; j++) L[j] = d[j * 4 + 3] > 127 ? 1 : 0; return L; };
+  var U = ras([a, b], 0), G = ras([a, b], gap / 2 + m), n = W * H, r = Math.round((gap / 2 + m) / m), E = new Uint8Array(n), D = new Int32Array(n), qx, qy; // stängning: väx och krymp tillbaka
+  for(i = 0; i < n; i++) if(G[i]) { var ok = 1; qx = i % W; qy = (i / W) | 0; for(var t = 0; t < 12 && ok; t++) { var xx = Math.round(qx + Math.cos(t * .5236) * r), yy = Math.round(qy + Math.sin(t * .5236) * r); if(xx < 0 || yy < 0 || xx >= W || yy >= H || !G[yy * W + xx]) ok = 0; } if(ok || U[i]) E[i] = 1; }
+  var best = 0, cur = 0, big = 0, tot = 0; for(i = 0; i < n; i++) { if(!E[i]) continue; tot++; if(D[i]) continue; cur++; var st = [i], cn = 0; D[i] = cur; while(st.length) { var o = st.pop(), ox = o % W; cn++; [ox > 0 ? o - 1 : -1, ox < W - 1 ? o + 1 : -1, o - W, o + W].forEach(function(e){ if(e >= 0 && e < n && E[e] && !D[e]) { D[e] = cur; st.push(e); } }); } if(cn > big) { big = cn; best = cur; } }
+  if(big < tot * .985) return null; for(i = 0; i < n; i++) E[i] = D[i] === best ? 1 : 0;
+  var p = ymwTrace(E, W, H, 1, m, 90); return p.length < 3 ? null : p.map(function(q){ return ymeLL([x0 + (q[0] + .5) * m, y0 + (H - q[1] - .5) * m]); });
+}
+function ymwJoin(d, f) { // smält in f i hålets andra fairwaybitar
+  for(var i = d.f.length - 1; i >= 0; i--) { var o = d.f[i]; if(o === f || o.t !== 'fairway' || o.h !== f.h || !o.g || o.g.length < 3) continue; var g = null; try { g = ymwMerge(o.g, f.g); } catch(e) { console.warn('slå ihop fairway', e); } if(g) { f.g = g; d.f.splice(i, 1); } }
 }
 // Hämtar fotot runt punkten utan det som är ritat, norrut uppåt
 function ymwPatch(ll, type) {
@@ -7957,7 +7979,7 @@ function ymwTap(p) {
     if(r.err) { ymwHint('Kanten syns inte tydligt nog här. Prova att trycka på en jämnare del, eller välj ' + (k === 'green' || k === 'bunker' ? 'storlek eller ' : '') + 'Rita form.'); return; }
     var g = r.p.map(function(q){ return ymeLL([c[0] + (q[0] + .5 - W / 2) * o.m, c[1] - (q[1] + .5 - W / 2) * o.m]); });
     ymeSnap(); Y.d.f = Y.d.f.filter(function(f){ return !(f.t === k && !f.s && (f.h === h || f.h == null) && ((k === 'green' && f.h === h) || ymfIn(p, f.g) || (f.h === h && f.g.length > 2 && ymfIn(ymeCent(f.g), g)))); }); // en ny avläsning ersätter den gamla formen
-    Y.d.f.push({ id: uid(), t: k, h: h, g: g }); ymeOpts(); ymeDraw(); ymwHint('Klart: ' + Math.round(r.area).toLocaleString('sv-SE') + ' m². Justera med Ändra, eller tryck Ångra om kanten blev fel.');
+    var nf = { id: uid(), t: k, h: h, g: g }; Y.d.f.push(nf); if(k === 'fairway') ymwJoin(Y.d, nf); ymeOpts(); ymeDraw(); ymwHint('Klart: ' + Math.round(r.area).toLocaleString('sv-SE') + ' m². Justera med Ändra, eller tryck Ångra om kanten blev fel.');
   }).catch(function(e){ console.warn('läs av foto', e); if(_yme === Y) { Y.busy = false; ymwHint('Flygfotot kunde inte hämtas. Försök igen om en stund.'); } });
 }
 // ══ SCOREKORTET (release 586) ══════════════════════════════════════════════
@@ -39307,6 +39329,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '28 december 2026 (822)',
+    items: [
+      { type: 'improve', text: 'Rita hålen: saknas en bit av fairway ritar du den med Rita form, intill den som finns. När du trycker Klar smälter bitarna ihop till en fairway.' }
+    ]
+  },
+  {
+    date: '28 december 2026 (821)',
+    items: [
+      { type: 'fix', text: 'Rita hålen: Läs av foto klarar nu fairway även när du trycker nära kanten.' }
+    ]
+  },
   {
     date: '27 december 2026 (820)',
     items: [
