@@ -7382,8 +7382,10 @@ function ymfPr(q) { var a = _ymf.cam.pr(q), z = _ymf.z; return [a[0] * z.s + z.x
 var _ymfSh = null;
 function ymfSharpSoon() { clearTimeout(_ymfSh); _ymfSh = setTimeout(ymfSharp, 220); }
 function ymfSharp() {
-  var u = _ymf, cv = document.getElementById('ymf-c'); if(!u || !cv || !u.cam || !u.job || u.z.s < 1.25) return; var c = u.cam, D = Math.min(u.D * Math.min(2, u.z.s), Math.sqrt(8e6 / (c.W * c.H))); if(D < u.Dn * 1.15) return;
-  try { var b = ymfCv(c.W * D, c.H * D), hc = Object.assign({}, c, { hi: 1 }); ymfPaint(b.getContext('2d'), D, u.job.h, u.G, hc, u.job.img, u.job.hole); cv.width = b.width; cv.height = b.height; cv.getContext('2d').drawImage(b, 0, 0); u.Dn = D; b.width = b.height = 1; } catch(e) { console.warn('flygvy skärpa', e); }
+  var u = _ymf, cv = document.getElementById('ymf-c'); if(!u || !cv || !u.cam || !u.job || u.z.s < 1.25) return; var c = u.cam, j = u.job, run = u.run, D = Math.min(u.D * Math.min(2, u.z.s), Math.sqrt(8e6 / (c.W * c.H))); if(D < u.Dn * 1.15) return;
+  var hc = Object.assign({}, c, { hi: 1 }), paint = function(img){ try { if(_ymf !== u || u.run !== run || u.job !== j || u.z.s < 1.25) return; var b = ymfCv(c.W * D, c.H * D); ymfPaint(b.getContext('2d'), D, j.h, u.G, hc, img, j.hole); cv.width = b.width; cv.height = b.height; cv.getContext('2d').drawImage(b, 0, 0); u.Dn = D; b.width = b.height = 1; } catch(e) { console.warn('flygvy skärpa', e); } };
+  if(!j.img || !u.geo) { paint(j.img); return; } if(j.hi) { paint(j.hi); return; } if(j.wait) return; j.wait = true;
+  ymfGround(u.geo, hc, j.h).then(function(im){ j.wait = false; if(im) { im._src = j.img; j.hi = im; } paint(im || j.img); }).catch(function(){ j.wait = false; paint(j.img); });
 }
 function ymfClose() { var o = document.getElementById('ymf'); if(o) o.remove(); if(_ymf) { _ymf = null; try { if(document.getElementById('gb-sheet')) ymRender(); } catch(e) {} } }
 function ymfN() { var c = ymCourse(_ymCtx.course), st = _ym[gbKey(_ymCtx.course)] || {}; return (c && c.holePars && c.holePars.length) || (st.data && st.data.n > 9 ? 18 : (st.data && st.data.n) || 18); }
@@ -7458,7 +7460,7 @@ function ymfGround(geo, cam, h) {
     })(tx, ty);
     return Promise.all(jobs).then(function(){ return ok >= all * .85 ? c : (z > 16 ? go(z - 1) : null); });
   };
-  var want = 1 / fl.s, z = 19; while(z > 16 && mppOf(z) < want * .75) z--; return go(Math.min(18, z));
+  var want = 1 / fl.s, z = 19; while(z > 16 && mppOf(z) < want * .5) z--; return go(Math.min(18, z));
 }
 function ymfTile(z, y, x) {
   var k = z + '/' + y + '/' + x; if(_ymfTiles[k]) return _ymfTiles[k]; var ks = Object.keys(_ymfTiles); if(ks.length > 260) ks.slice(0, 130).forEach(function(q){ delete _ymfTiles[q]; });
@@ -7508,7 +7510,7 @@ var YMF_FS = [
 ' vec3 C=vec3(0.,-K.y/K.x,Q.x);vec2 o=(g-C.xy)/C.z;float z=14.5,zp=z,h=0.;bool hit=false;vec2 q=g;',
 ' for(int i=0;i<60;i++){q=g-o*z;h=H(q);if(h>=z){hit=true;break;}zp=z;z-=z>1.?.29:.12;if(z<-2.)break;}',
 ' if(hit){for(int i=0;i<5;i++){float m=.5*(z+zp);q=g-o*m;if(H(q)>=m)z=m;else zp=m;}}else{q=g;z=0.;}q=g-o*z;',
-' vec4 m=texture2D(M,uv(q));vec3 alb=pow(texture2D(A,uv(q)).rgb,vec3(2.2));if(Q.y>.5&&z<1.2){vec3 b1=vec3(0.),b2=vec3(0.);for(int i=0;i<4;i++){float a=float(i)*1.5708+.6;vec2 o1=vec2(cos(a),sin(a));b1+=pow(texture2D(A,uv(q+o1*.8)).rgb,vec3(2.2));b2+=pow(texture2D(A,uv(q+o1*2.4)).rgb,vec3(2.2));}vec3 sh1=(alb-b1*.25)*1.1+(alb-b2*.25)*.75;alb=max(alb+clamp(sh1,-alb*.45,alb*.6),vec3(.002));}vec3 p=vec3(q,z);vec3 E=normalize(C-p);float tree=smoothstep(1.2,3.,z);',
+' vec4 m=texture2D(M,uv(q));vec3 alb=pow(texture2D(A,uv(q)).rgb,vec3(2.2));if(Q.y>.5&&z<1.2){vec3 b1=vec3(0.),b2=vec3(0.),b3=vec3(0.);for(int i=0;i<6;i++){float a=float(i)*1.0472+.4;vec2 o1=vec2(cos(a),sin(a));b1+=pow(texture2D(A,uv(q+o1*.55)).rgb,vec3(2.2));b2+=pow(texture2D(A,uv(q+o1*1.5)).rgb,vec3(2.2));b3+=pow(texture2D(A,uv(q+o1.yx*3.1)).rgb,vec3(2.2));}b1/=6.;b2/=6.;b3/=6.;vec3 lw=vec3(.25,.65,.10);float l0=dot(alb,lw),l1=dot(b1,lw),l2=dot(b2,lw),l3=dot(b3,lw),bs=l1*.45+l2*.55,df=(l0*.4+l1*.6)-l2,eg=smoothstep(.07,.26,abs(df)/(l2+.004)),e2=smoothstep(.10,.34,abs(l2-l3)/(l3+.004));float ln=mix(bs,l0*.4+l1*.6+df*.9,max(eg,e2*.6));vec3 cr=mix(b2*.35+b3*.65,b1,max(eg,e2)*.7);alb=max(cr*(ln/max(.004,dot(cr,lw))),vec3(.001));}vec3 p=vec3(q,z);vec3 E=normalize(C-p);float tree=smoothstep(1.2,3.,z);',
 ' float e=mix(.55,.9,tree);vec2 gr=vec2(H(q+vec2(e,0.))-H(q-vec2(e,0.)),H(q+vec2(0.,e))-H(q-vec2(0.,e)))/(2.*e);',
 ' vec2 ro=vec2(ns(q*.045+3.)-ns(q*.045+vec2(.12,0.)+3.),ns(q*.045+3.)-ns(q*.045+vec2(0.,.12)+3.))*1.1;gr+=ro*(1.-tree);',
 ' float lf=ns(vec2(q.x*2.4+z*.9,q.y*2.4+z*1.6))+.6*ns(vec2(q.x*5.7-z*2.1,q.y*5.7+z*2.7));if(tree>.01){gr+=tree*(vec2(ns(q*2.2+z*.8),ns(q*2.2+19.+z*.8))-.5)*2.4;}else gr+=(vec2(ns(q*5.),ns(q*5.+9.))-.5)*.03;',
@@ -7539,7 +7541,7 @@ var YMF_FS = [
 '  vec2 wv=vec2(fb(q*vec2(.55,1.3)+2.)-fb(q*vec2(.55,1.3)+vec2(2.25,2.)),fb(q*vec2(.55,1.3)+2.)-fb(q*vec2(.55,1.3)+vec2(2.,2.25)));vec3 n2=normalize(vec3(wv*.13+(vec2(ns(q*3.1),ns(q*3.1+5.))-.5)*.012,1.));',
 '  vec3 e2=normalize(vec3(.30*K.y,-.12*K.y,.52*K.y)-vec3(q,0.));vec3 r=reflect(-e2,n2);r.z=abs(r.z);vec3 rc=sky(q,r);float s=.8;for(int i=0;i<34;i++){vec3 b=vec3(q,0.)+r*s;if(b.z>14.5)break;float hh=H(b.xy);if(hh>b.z){vec3 ta=pow(texture2D(A,uv(b.xy)).rgb,vec3(2.2));rc=ta*(sun*.55+amb);break;}s+=.55+s*.04;}',
 '  float fr=.34+.66*pow(1.-max(dot(n2,e2),0.),3.);float cl=smoothstep(.42,.70,fb(q*vec2(.030,.018)+Q.z+wv*1.5));vec3 wc=alb*.16*(sh*.6+.5)+mix(vec3(.018,.050,.095),vec3(.20,.20,.21),cl*cl*.85)+rc*vec3(.4,.7,1.)*fr*.10;float rl=max(dot(r,L),0.);',
-'  wc+=vec3(1.,.80,.50)*sh*(pow(rl,1400.)*14.+pow(rl,220.)*1.5+pow(rl,22.)*.20);float lane=smoothstep(.50,.74,fb(q*vec2(.045,.020)+Q.z*1.7+9.)),gs=ns(q*vec2(1.3,2.6)+wv*3.);wc+=vec3(1.,.80,.48)*sh*lane*(.10+smoothstep(.74,.95,gs)*1.5);',
+'  wc+=vec3(1.,.80,.50)*sh*(pow(rl,1400.)*14.+pow(rl,220.)*1.5+pow(rl,22.)*.20);float lane=smoothstep(.50,.74,fb(q*vec2(.045,.020)+Q.z*1.7+9.)),gs=ns(q*vec2(1.3,2.6)+wv*3.);wc+=vec3(1.,.80,.48)*sh*lane*(.10+smoothstep(.55,1.,gs)*.42);',
 '  float bank=smoothstep(.45,1.,m.g);c=mix(c*.5,wc,w*mix(.6,1.,bank));}',
 // luft: lätt varmt dis längre bort, med stråk där solen når in mellan träden
 ' float hz=smoothstep(.25,1.05,t);float ry=fb(vec2(dot(q,vec2(.579,.815))*.045+Q.z,1.7));c=mix(c,vec3(.30,.27,.17),hz*(.07+.13*smoothstep(.45,.72,ry)));',
@@ -7565,6 +7567,7 @@ function ymfDomes() { // trädkronor som kullar i höjdfältet, tre former i tre
 }
 // Release 811: skogen i flygfotot blir riktiga träd. Skog = mörkt OCH spräckligt. Mörka men jämna ytor (dammar) lämnas i fred.
 function ymfForest(photo, fl, cam, F, R) {
+  if(photo._src) photo = photo._src;
   try {
     var q = Math.min(.8, 700 / cam.Yl, 700 / (2 * fl.hw)), W = Math.round(2 * fl.hw * q), H = Math.round(cam.Yl * q), c = ymfCv(W, H), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(photo, 0, 0, W, H);
     var d = x.getImageData(0, 0, W, H).data, n = W * H, L = new Float32Array(n), i, W1 = W + 1, I = new Float64Array(W1 * (H + 1)), J = new Float64Array(W1 * (H + 1)), rad = Math.max(2, Math.round(3.6 * q)), X, Y;
@@ -7595,6 +7598,7 @@ function ymfForest(photo, fl, cam, F, R) {
 // Release 812: fairway läses av ur flygfotot. Lär sig gräsets färg och jämnhet längs spellinjen och tar den sammanhängande yta som liknar den.
 // Finns en ritad fairway används den som riktmärke. Ger null när fotot är för otydligt, och då används den ritade formen.
 function ymfFairway(photo, fl, cam, G, F) {
+  if(photo._src) photo = photo._src; // inzoomad: samma avläsning som i helbilden, så att inget flyttar sig
   if(photo._fw !== undefined) return photo._fw; photo._fw = null; if(G.tot < 250) return null;
   try {
     var q = Math.min(.75, 640 / cam.Yl, 640 / (2 * fl.hw)), W = Math.round(2 * fl.hw * q), H = Math.round(cam.Yl * q), n = W * H, c = ymfCv(W, H), x = c.getContext('2d', { willReadFrequently: true }), i, k, X, Y; x.imageSmoothingQuality = 'high'; x.drawImage(photo, 0, 0, W, H); var d = x.getImageData(0, 0, W, H).data;
@@ -7632,7 +7636,7 @@ function ymfFairway(photo, fl, cam, G, F) {
 function ymfRay(alb, F, T, cam, fl, D, photo, seed) {
   var E = ymfGl(); if(!E) return null; var gl = E.gl;
   try {
-    var ms = Math.min(2, 1700 / cam.Yl, 1700 / (2 * fl.hw)), m = ymfCv(2 * fl.hw * ms, cam.Yl * ms), x = m.getContext('2d'), k = ms / fl.s; x.fillStyle = 'rgb(51,0,0)'; x.fillRect(0, 0, m.width, m.height); x.save(); x.scale(k, k); x.lineJoin = 'round';
+    var ms = Math.min(cam.hi ? 5 : 2.6, (cam.hi ? 3600 : 2000) / cam.Yl, (cam.hi ? 3600 : 2000) / (2 * fl.hw)), m = ymfCv(2 * fl.hw * ms, cam.Yl * ms), x = m.getContext('2d'), k = ms / fl.s; x.fillStyle = 'rgb(51,0,0)'; x.fillRect(0, 0, m.width, m.height); x.save(); x.scale(k, k); x.lineJoin = 'round';
     var put = function(t, own, fill, st, w){ F.forEach(function(f){ if(f.t !== t || f.g.length < 3 || (own && !f.o)) return; ymfPath(x, f.g, true); if(st) { x.strokeStyle = st; x.lineWidth = w * fl.s; x.stroke(); ymfPath(x, f.g, true); } if(fill) { x.fillStyle = fill; x.fill(); } }); };
     var soft = function(t, col, bl, grow){ var off = m.width * 1.5 + 200; x.save(); x.shadowColor = col; x.shadowBlur = bl * ms * 2; x.shadowOffsetX = off; x.translate(-off / k, 0); x.fillStyle = x.strokeStyle = '#000'; F.forEach(function(f){ if(f.t !== t || !f.o || f.g.length < 3) return; ymfPath(x, f.g, true); x.fill(); if(grow) { x.lineWidth = grow * 2 * fl.s; x.stroke(); } }); x.restore(); };
     if(F.fw) { x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.imageSmoothingQuality = 'high'; x.drawImage(F.fw, 0, 0, m.width, m.height); x.restore(); } else soft('fairway', 'rgb(51,0,92)', 1.8); soft('tee', 'rgb(55,0,92)', .8); soft('green', 'rgb(53,0,112)', 1.3, 2.2); soft('green', 'rgb(55,0,205)', .45);
@@ -39271,6 +39275,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '27 december 2026 (816)',
+    items: [
+      { type: 'improve', text: 'Renare bild när du zoomar i flygvyn. Fotot hämtas skarpare på långa hål, färgfläckarna i gräset är borta och vattnet är lugnare.' }
+    ]
+  },
   {
     date: '27 december 2026 (815)',
     items: [
