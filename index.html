@@ -1079,6 +1079,9 @@ body:has(#yme) #lab-banner{display:none}
 .ymp-p{padding-top:0;touch-action:none}.ymp-p.an{transition:top .26s cubic-bezier(.2,.8,.3,1)}.ymp-g{flex:none;display:flex;align-items:center;justify-content:center;width:100%;height:24px;padding:0;border:none;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}.ymp-g i{width:44px;height:5px;border-radius:3px;background:rgba(244,241,230,.42)}
 .ymp-tips{overflow:hidden;overscroll-behavior:contain}.ymp-p.up .ymp-tips{overflow-y:auto;touch-action:pan-y}.ymp-p.more .ymp-tips{-webkit-mask-image:linear-gradient(#000 calc(100% - 34px),transparent);mask-image:linear-gradient(#000 calc(100% - 34px),transparent)}
 @media (prefers-reduced-motion:reduce){.ymp-p.an{transition:none}}
+#ymf-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;transform-origin:0 0}#ymf-fx svg{position:absolute;inset:0;width:100%;height:100%}#ymf-fx path{fill:#FFF3CF;opacity:0;animation:ymfgl 3s ease-in-out infinite}@keyframes ymfgl{0%,62%,100%{opacity:0}80%{opacity:.95}}
+#ymf-fx i{position:absolute;width:130%;height:46%;left:-150%;background:radial-gradient(closest-side,rgba(4,8,4,.34),rgba(4,8,4,.2) 45%,transparent);animation:ymfcl 70s linear infinite}#ymf-fx .c1{top:4%}#ymf-fx .c2{top:48%;animation-duration:95s;animation-delay:-52s}@keyframes ymfcl{to{transform:translate(215%,-12%)}}
+@media (prefers-reduced-motion:reduce){#ymf-fx i{display:none}#ymf-fx path{animation:none}}
 .ymb-hint{position:absolute;z-index:2;left:4px;bottom:4px;background:rgba(255,253,244,.85);color:#5A4520;border:1px solid #CDBB8E;border-radius:12px;padding:3px 9px;font:700 11px -apple-system,'Segoe UI',sans-serif;pointer-events:none}
 .ymb-att{font:9.5px -apple-system,'Segoe UI',sans-serif;color:#8A7A5E;text-align:right;margin-top:2px}.ymb-att a{color:#8A6420}
 .ymb-bot{position:absolute;z-index:2;box-sizing:border-box;padding-right:12px;overflow-y:auto;scrollbar-width:none}
@@ -7338,9 +7341,16 @@ function ymfSwipe(o) {
 }
 function ymfZ(s, x, y) { // zoomläget: skala och förskjutning, aldrig utanför bilden
   var c = _ymf && _ymf.cam, cv = document.getElementById('ymf-c'), o = document.getElementById('ymf'); if(!cv || !_ymf) return; if(s < 1.01 || !c) { s = 1; x = y = 0; } else { x = Math.max(c.W * (1 - s), Math.min(0, x)); y = Math.max(c.H * (1 - s), Math.min(0, y)); }
-  _ymf.z = { s: s, x: x, y: y }; cv.style.transformOrigin = '0 0'; cv.style.transform = s > 1 ? 'translate(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')' : ''; o.classList.toggle('zm', s > 1); ymfMeasure();
+  _ymf.z = { s: s, x: x, y: y }; var fx = document.getElementById('ymf-fx'); if(fx) { fx.style.transform = s > 1 ? 'translate(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')' : ''; } cv.style.transformOrigin = '0 0'; cv.style.transform = s > 1 ? 'translate(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')' : ''; o.classList.toggle('zm', s > 1); ymfMeasure();
 }
 function ymfZoomAt(p, s) { var z = _ymf.z, k; s = Math.max(1, Math.min(6, s)); k = s / z.s; ymfZ(s, p[0] - (p[0] - z.x) * k, p[1] - (p[1] - z.y) * k); ymfSharpSoon(); }
+// Rörligt ljus: solglitter på vattnet och långsamma molnskuggor. Ligger som eget lager, så banan behöver inte ritas om.
+function ymfFx(h, cam, seed) {
+  var el = document.getElementById('ymf-fx'); if(!el) return; if(!h || !cam || !ymfGl()) { el.innerHTML = ''; return; } var R = ymfRnd(seed * 331 + 7), s = '', left = 46;
+  (h.f || []).forEach(function(f){ if(f.t !== 'water' || left < 1) return; var g = ymfPts(f.g); if(g.length < 3) return; var X = g.map(function(p){ return p[0]; }), Y = g.map(function(p){ return p[1]; }), a = Math.min.apply(null, X), b = Math.max.apply(null, X), c = Math.min.apply(null, Y), d = Math.max.apply(null, Y), n = Math.min(left, 18);
+    for(var i = 0, k = 0; i < 90 && k < n; i++) { var q = [a + R() * (b - a), c + R() * (d - c)]; if(!ymfIn(q, g)) continue; var p = cam.pr(q); if(p[1] < 0 || p[1] > cam.H || p[0] < 0 || p[0] > cam.W) continue; k++; left--; var z = .7 + R() * 1.1; s += '<path d="M' + (p[0] - 3.4 * z).toFixed(1) + ' ' + p[1].toFixed(1) + 'q' + (3.4 * z).toFixed(1) + ' ' + (-.9 * z).toFixed(1) + ' ' + (6.8 * z).toFixed(1) + ' 0q' + (-3.4 * z).toFixed(1) + ' ' + (.9 * z).toFixed(1) + ' ' + (-6.8 * z).toFixed(1) + ' 0" style="animation-delay:-' + (R() * 5).toFixed(2) + 's;animation-duration:' + (2.2 + R() * 3).toFixed(2) + 's"/>'; } });
+  el.innerHTML = '<i class="c1"></i><i class="c2"></i><svg viewBox="0 0 ' + cam.W + ' ' + cam.H + '">' + s + '</svg>';
+}
 function ymfPr(q) { var a = _ymf.cam.pr(q), z = _ymf.z; return [a[0] * z.s + z.x, a[1] * z.s + z.y, a[2] * z.s]; }
 // Rita om i högre upplösning när fingrarna släppt, så att det inte blir suddigt inzoomat
 var _ymfSh = null;
@@ -7393,11 +7403,11 @@ function ymfRender() {
   var W = o.clientWidth || window.innerWidth, H = o.clientHeight || window.innerHeight, cv = document.getElementById('ymf-c'), D = Math.min(2.5, window.devicePixelRatio || 1);
   cv.width = Math.round(W * D); cv.height = Math.round(H * D); var x = cv.getContext('2d'); x.fillStyle = '#12160E'; x.fillRect(0, 0, cv.width, cv.height);
   var zk = ymfKey() + W + 'x' + H, keep = _ymf.zk === zk ? _ymf.z : null; _ymf.zk = zk; _ymf.D = _ymf.Dn = D; _ymf.job = null; _ymf.cam = _ymf.G = _ymf.geo = null; ymfZ(1, 0, 0); if(_ymfGps.on && _ymfGps.id == null && !_ymfGps.err) ymfGpsStart();
-  if(!h || ymfPts(h.l).length < 2) { setTimeout(ymfMeasure, 0); ymfHud(null, null, !st.state || st.state === 'loading' ? 'Ritar upp banan…' : st.state === 'ok' ? 'Hål ' + hole + ' är inte inritat ännu.' : (st.msg || 'Ingen hålkarta för banan.')); return; }
+  if(!h || ymfPts(h.l).length < 2) { ymfFx(null); setTimeout(ymfMeasure, 0); ymfHud(null, null, !st.state || st.state === 'loading' ? 'Ritar upp banan…' : st.state === 'ok' ? 'Hål ' + hole + ' är inte inritat ännu.' : (st.msg || 'Ingen hålkarta för banan.')); return; }
   var G = ymGeo(h, ymTee()), cam = ymfCam(G.L, W, H), again = function(){ if(_ymf && _ymCtx && _ymCtx.hole === hole && _ymCtx.course === course) ymfRender(); };
   var geo = ymfGeoOf(course, hole, again), photo = ymfPhoto() && geo; _ymf.cam = cam; _ymf.G = G; _ymf.geo = geo;
   if(keep && keep.s > 1) ymfZ(keep.s, keep.x, keep.y);
-  ymfPaint(x, D, h, G, cam, null, hole); _ymf.job = { h: h, hole: hole, img: null }; if(!photo && _ymf.z.s > 1) ymfSharpSoon(); ymfHud(G, geo, photo ? 'Hämtar flygfoto…' : '');
+  ymfPaint(x, D, h, G, cam, null, hole); _ymf.job = { h: h, hole: hole, img: null }; ymfFx(h, cam, hole); if(!photo && _ymf.z.s > 1) ymfSharpSoon(); ymfHud(G, geo, photo ? 'Hämtar flygfoto…' : '');
   if(!photo) return;
   ymfGround(geo, cam, h).then(function(img){ if(!_ymf || run !== _ymf.run) return; if(img) { ymfPaint(cv.getContext('2d'), _ymf.Dn, h, G, cam, img, hole); _ymf.job.img = img; } if(_ymf.z.s > 1) { _ymf.Dn = _ymf.D; ymfSharpSoon(); } ymfHud(G, geo, img ? '' : 'Flygfotot kunde inte hämtas.', !!img); });
 }
@@ -7475,12 +7485,22 @@ var YMF_FS = [
 ' vec4 m=texture2D(M,uv(q));vec3 alb=pow(texture2D(A,uv(q)).rgb,vec3(2.2));vec3 p=vec3(q,z);vec3 E=normalize(C-p);float tree=smoothstep(1.2,3.,z);',
 ' float e=mix(.55,.9,tree);vec2 gr=vec2(H(q+vec2(e,0.))-H(q-vec2(e,0.)),H(q+vec2(0.,e))-H(q-vec2(0.,e)))/(2.*e);',
 ' vec2 ro=vec2(ns(q*.045+3.)-ns(q*.045+vec2(.12,0.)+3.),ns(q*.045+3.)-ns(q*.045+vec2(0.,.12)+3.))*1.1;gr+=ro*(1.-tree);',
-' float lf=ns(q*2.6)+.6*ns(q*6.3+z);if(tree>.01){gr+=tree*(vec2(ns(q*2.2+z*.8),ns(q*2.2+19.+z*.8))-.5)*2.4;}else gr+=(vec2(ns(q*5.),ns(q*5.+9.))-.5)*.10;',
+' float lf=ns(vec2(q.x*2.4+z*.9,q.y*2.4+z*1.6))+.6*ns(vec2(q.x*5.7-z*2.1,q.y*5.7+z*2.7));if(tree>.01){gr+=tree*(vec2(ns(q*2.2+z*.8),ns(q*2.2+19.+z*.8))-.5)*2.4;}else gr+=(vec2(ns(q*5.),ns(q*5.+9.))-.5)*.10;',
+' float cut=smoothstep(.15,.30,m.b)*(1.-tree),put=smoothstep(.55,.70,m.b),wat=smoothstep(.45,.75,m.g),sand=smoothstep(.6,1.,-z)*(1.-wat)*(1.-smoothstep(.02,.12,m.b));',
+' float far=clamp(V.w*K.w/d*.14,.25,1.);',
+// klippmönster: två riktningar som korsas på fairway, tätare raka drag på green. Gräset lutar åt olika håll och fångar solen olika.
+' vec2 a1=vec2(.788,.616),a2=vec2(-.788,.616);float w1=sin(dot(q,a1)*.52),w2=sin(dot(q,a2)*.52),w3=sin(dot(q,vec2(.94,.34))*2.1);w1=clamp(w1*5.,-1.,1.);w2=clamp(w2*5.,-1.,1.);w3=clamp(w3*3.,-1.,1.);',
+' float mow=mix((w1+w2)*.5,w3*.55,put);',
+' float bl=ns(q*vec2(7.,3.2)+3.)*.6+ns(q*vec2(15.,8.))*.4-.5,cp=fb(q*.55+Q.z)-.47,cl2=fb(q*.09+Q.z*2.)-.47;',
+' alb*=1.+cut*(mow*.085+bl*.13*far+cl2*.26);alb=mix(alb,alb*vec3(1.10,1.02,.80),cut*clamp(cl2*2.2,0.,.6));',
+' float rough=(1.-cut)*(1.-tree)*(1.-wat)*(1.-sand);alb*=1.+rough*(cp*.46+(fb(q*2.7+11.)-.47)*.42*far);gr+=rough*(vec2(ns(q*1.5),ns(q*1.5+31.))-.5)*.85;gr+=cut*mow*a1*.05;',
+' if(sand>0.){float rp=sin(dot(q,vec2(.45,.9))*6.5+ns(q*.7)*6.);gr+=sand*vec2(.45,.9)*cos(dot(q,vec2(.45,.9))*6.5+ns(q*.7)*6.)*.16;alb=mix(alb,alb*(.94+.08*rp+.16*(ns(q*11.)-.5)),sand);}',
 ' vec3 N=normalize(vec3(-gr*mix(1.,.62,tree),1.));float sh=shade(p+N*.35+vec3(0.,0.,.12));',
 ' float ao=clamp(1.-.055*(H(q+vec2(2.6,0.))+H(q-vec2(2.6,0.))+H(q+vec2(0.,2.6))+H(q-vec2(0.,2.6))-4.*z),.18,1.12);',
 ' vec3 sun=vec3(1.,.80,.50)*2.05,amb=vec3(.40,.50,.66)*.50;float nl=max(dot(N,L),0.);vec3 c;',
 ' if(tree>.01)alb=mix(alb,alb*(.45+.75*lf),tree);',
 ' c=alb*(sun*nl*sh+amb*ao);',
+' c+=(cut*.55+rough*.35)*alb*vec3(.95,1.,.35)*pow(max(dot(-E,L)*.5+.5,0.),4.)*sh*1.1;',
 ' c+=tree*alb*vec3(1.,.86,.34)*pow(max(dot(-E,L),0.)*.5+.5,3.)*sh*.55;', // ljus genom bladverket
 ' vec3 HV=normalize(L+E);float gl=m.b*(1.-tree);c+=gl*sh*vec3(1.,.84,.52)*(pow(max(dot(N,HV),0.),14.)*.10+pow(max(dot(N,HV),0.),60.)*.10);', // sidenblänk i klippt gräs
 ' float dew=step(.985,h1(floor(q*3.1)))*gl*sh*smoothstep(.93,1.,dot(N,HV));c+=dew*vec3(1.2,1.05,.8)*.35;',
@@ -7490,6 +7510,8 @@ var YMF_FS = [
 '  float fr=.34+.66*pow(1.-max(dot(n2,e2),0.),3.);float cl=smoothstep(.42,.70,fb(q*vec2(.030,.018)+Q.z+wv*1.5));vec3 wc=alb*.16*(sh*.6+.5)+mix(vec3(.018,.050,.095),vec3(.20,.20,.21),cl*cl*.85)+rc*vec3(.4,.7,1.)*fr*.10;float rl=max(dot(r,L),0.);',
 '  wc+=vec3(1.,.80,.50)*sh*(pow(rl,1400.)*14.+pow(rl,220.)*1.5+pow(rl,22.)*.20);float lane=smoothstep(.50,.74,fb(q*vec2(.045,.020)+Q.z*1.7+9.)),gs=ns(q*vec2(1.3,2.6)+wv*3.);wc+=vec3(1.,.80,.48)*sh*lane*(.10+smoothstep(.74,.95,gs)*1.5);',
 '  float bank=smoothstep(.45,1.,m.g);c=mix(c*.5,wc,w*mix(.6,1.,bank));}',
+// luft: lätt varmt dis längre bort, med stråk där solen når in mellan träden
+' float hz=smoothstep(.25,1.05,t);float ry=fb(vec2(dot(q,vec2(.579,.815))*.045+Q.z,1.7));c=mix(c,vec3(.30,.27,.17),hz*(.07+.13*smoothstep(.45,.72,ry)));',
 ' c*=Q.w;c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);c=pow(clamp(c,0.,1.),vec3(1./2.2));c+=(h1(gl_FragCoord.xy)-.5)/200.;gl_FragColor=vec4(c,1.);}'].join('\n');
 function ymfGl() {
   if(_ymfGL === false) return null; if(_ymfGL && !_ymfGL.gl.isContextLost()) return _ymfGL;
@@ -7506,9 +7528,38 @@ function ymfGl() {
 var _ymfDome = null;
 function ymfDomes() { // trädkronor som kullar i höjdfältet, tre former i tre höjder
   if(_ymfDome) return _ymfDome; _ymfDome = []; for(var k = 0; k < 9; k++) { var c = ymfCv(64, 64), x = c.getContext('2d'), r = ymfRnd(40 + k * 37), top = 51 + (7.5 + (k % 3) * 2.2) / 20 * 255; x.globalCompositeOperation = 'lighten';
-    for(var i = 0; i < 9; i++) { var a = r() * 6.283, q = i ? 9 + r() * 7 : 0, px = 32 + Math.cos(a) * q, py = 32 + Math.sin(a) * q, R = i ? 11 + r() * 6 : 30, v = Math.round(i ? top * (.70 + r() * .27) : top), g = x.createRadialGradient(px, py, 0, px, py, R); [[0, 1], [.35, .95], [.6, .82], [.8, .6], [.93, .3]].forEach(function(z){ g.addColorStop(z[0], 'rgba(' + v + ',0,0,' + z[1] + ')'); }); g.addColorStop(1, 'rgba(' + v + ',0,0,0)'); x.fillStyle = g; x.fillRect(px - R, py - R, 2 * R, 2 * R); }
+    for(var i = 0; i < 9; i++) { var a = r() * 6.283, q = i ? 9 + r() * 7 : 0, px = 32 + Math.cos(a) * q, py = 32 + Math.sin(a) * q, R = i ? 11 + r() * 6 : 30, v = Math.round(i ? top * (.70 + r() * .27) : top), g = x.createRadialGradient(px, py, 0, px, py, R); [[0, 1], [.25, .93], [.5, .72], [.72, .46], [.9, .2]].forEach(function(z){ g.addColorStop(z[0], 'rgba(' + v + ',0,0,' + z[1] + ')'); }); g.addColorStop(1, 'rgba(' + v + ',0,0,0)'); x.fillStyle = g; x.fillRect(px - R, py - R, 2 * R, 2 * R); }
     _ymfDome.push(c); }
   return _ymfDome;
+}
+// Release 811: skogen i flygfotot blir riktiga träd. Skog = mörkt OCH spräckligt. Mörka men jämna ytor (dammar) lämnas i fred.
+function ymfForest(photo, fl, cam, F, R) {
+  try {
+    var q = Math.min(.8, 700 / cam.Yl, 700 / (2 * fl.hw)), W = Math.round(2 * fl.hw * q), H = Math.round(cam.Yl * q), c = ymfCv(W, H), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(photo, 0, 0, W, H);
+    var d = x.getImageData(0, 0, W, H).data, n = W * H, L = new Float32Array(n), i, W1 = W + 1, I = new Float64Array(W1 * (H + 1)), J = new Float64Array(W1 * (H + 1)), rad = Math.max(2, Math.round(3.6 * q)), X, Y;
+    for(i = 0; i < n; i++) L[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11;
+    for(Y = 0; Y < H; Y++) { var a = 0, b = 0; for(X = 0; X < W; X++) { var v = L[Y * W + X]; a += v; b += v * v; I[(Y + 1) * W1 + X + 1] = I[Y * W1 + X + 1] + a; J[(Y + 1) * W1 + X + 1] = J[Y * W1 + X + 1] + b; } }
+    var box = function(A, X, Y, r){ var x0 = Math.max(0, X - r), x1 = Math.min(W, X + r + 1), y0 = Math.max(0, Y - r), y1 = Math.min(H, Y + r + 1); return (A[y1 * W1 + x1] - A[y0 * W1 + x1] - A[y1 * W1 + x0] + A[y0 * W1 + x0]) / Math.max(1, (x1 - x0) * (y1 - y0)); };
+    var M = new Float32Array(n), hist = new Float64Array(256), tot = 0; for(Y = 0; Y < H; Y++) for(X = 0; X < W; X++) { i = Y * W + X; M[i] = box(I, X, Y, rad); if(d[i * 4 + 3] > 200) { hist[Math.min(255, M[i] | 0)]++; tot++; } }
+    // gräns mellan skog och gräs (Otsu), bara om bilden verkligen har både mörkt och ljust
+    var sum = 0, sb = 0, wb = 0, best = -1, th = 0, m0 = 0, m1 = 0; for(i = 0; i < 256; i++) sum += i * hist[i]; for(i = 0; i < 256; i++) { wb += hist[i]; if(!wb || wb === tot) continue; sb += i * hist[i]; var ma = sb / wb, mb = (sum - sb) / (tot - wb), be = wb * (tot - wb) * (ma - mb) * (ma - mb); if(be > best) { best = be; th = i; m0 = ma; m1 = mb; } }
+    if(m1 - m0 < 16) return []; th = Math.min(th, 104);
+    // dammar som inte är ritade: sammanhängande mörk och helt jämn yta. Växlas ut några meter så att inga träd hamnar i kanten.
+    var wet = new Uint8Array(n), seen = new Uint8Array(n), rs = Math.max(1, Math.round(1.7 * q)); for(Y = 0; Y < H; Y++) for(X = 0; X < W; X++) { i = Y * W + X; if(L[i] > th * .8) continue; var ms = box(I, X, Y, rs); if(box(J, X, Y, rs) - ms * ms < 3.4) wet[i] = 1; }
+    var pond = [], grow = Math.round(5.5 * q); for(i = 0; i < n; i++) { if(!wet[i] || seen[i]) continue; var st = [i], comp = []; seen[i] = 1; while(st.length) { var o = st.pop(), ox = o % W; comp.push(o); [ox > 0 ? o - 1 : -1, ox < W - 1 ? o + 1 : -1, o - W, o + W].forEach(function(e){ if(e >= 0 && e < n && wet[e] && !seen[e]) { seen[e] = 1; st.push(e); } }); } if(comp.length > 130 * q * q) pond = pond.concat(comp); }
+    var no = new Uint8Array(n); pond.forEach(function(o){ var ox = o % W, oy = (o / W) | 0; for(var b = -grow; b <= grow; b += 2) for(var a = -grow; a <= grow; a += 2) { var X = ox + a, Y = oy + b; if(X >= 0 && Y >= 0 && X < W && Y < H) { no[Y * W + X] = 1; if(X + 1 < W) no[Y * W + X + 1] = 1; if(Y + 1 < H) { no[(Y + 1) * W + X] = 1; if(X + 1 < W) no[(Y + 1) * W + X + 1] = 1; } } } });
+    var isF = function(X, Y){ X = Math.round(X); Y = Math.round(Y); if(X < 0 || Y < 0 || X >= W || Y >= H) return false; if(no[Y * W + X]) return false; var m = M[Y * W + X]; if(m > th) return false; var sd = Math.sqrt(Math.max(0, box(J, X, Y, rad) - m * m)); return sd > 3.2 && sd > m * .075; };
+    var play = F.filter(function(f){ return (f.t === 'fairway' || f.t === 'green' || f.t === 'tee' || f.t === 'bunker' || f.t === 'water') && f.o !== 0 && !f.est && f.m.length > 2; }), T = [], gs = Math.max(5.2, Math.sqrt(2 * fl.hw * cam.Yl / 3600)), mg = [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -5], [0, 8], [4, 8], [-4, 8], [0, 12]];
+    var paths = F.filter(function(f){ return f.t === 'path' || (f.t === 'building'); });
+    for(var yy = cam.y0; yy < cam.y1; yy += gs) for(var xx = cam.cx - fl.hw; xx < cam.cx + fl.hw; xx += gs) {
+      var p = [xx + (R() - .5) * gs * .9, yy + (R() - .5) * gs * .9], px = (p[0] - cam.cx + fl.hw) * q, py = (cam.y1 - p[1]) * q, k = 2.6 * q; R();
+      if(!isF(px, py) || (isF(px + k, py) + isF(px - k, py) + isF(px, py + k) + isF(px, py - k)) < 3) continue;
+      if(play.some(function(f){ return mg.some(function(o){ return ymfIn([p[0] + o[0], p[1] + o[1]], f.m); }); })) continue;
+      if(paths.some(function(f){ return f.m.some(function(z){ return Math.hypot(z[0] - p[0], z[1] - p[1]) < 3; }); })) continue;
+      i = (Math.min(H - 1, Math.max(0, Math.round(py))) * W + Math.min(W - 1, Math.max(0, Math.round(px)))) * 4; T.push([p[0], p[1], gs * (.50 + R() * .26), [d[i], d[i + 1], d[i + 2]]]);
+    }
+    return T;
+  } catch(e) { console.warn('flygvy skog', e); return []; }
 }
 function ymfRay(alb, F, T, cam, fl, D, photo, seed) {
   var E = ymfGl(); if(!E) return null; var gl = E.gl;
@@ -7516,10 +7567,10 @@ function ymfRay(alb, F, T, cam, fl, D, photo, seed) {
     var ms = Math.min(2, 1700 / cam.Yl, 1700 / (2 * fl.hw)), m = ymfCv(2 * fl.hw * ms, cam.Yl * ms), x = m.getContext('2d'), k = ms / fl.s; x.fillStyle = 'rgb(51,0,0)'; x.fillRect(0, 0, m.width, m.height); x.save(); x.scale(k, k); x.lineJoin = 'round';
     var put = function(t, own, fill, st, w){ F.forEach(function(f){ if(f.t !== t || f.g.length < 3 || (own && !f.o)) return; ymfPath(x, f.g, true); if(st) { x.strokeStyle = st; x.lineWidth = w * fl.s; x.stroke(); ymfPath(x, f.g, true); } if(fill) { x.fillStyle = fill; x.fill(); } }); };
     put('fairway', true, 'rgb(51,0,90)'); put('tee', false, 'rgb(56,0,90)', 'rgb(53,0,40)', 1.6); put('green', true, 'rgb(55,0,200)', 'rgb(53,0,110)', 4);
-    put('water', false, 'rgb(44,255,0)', 'rgb(48,0,0)', 2.4); put('bunker', true, 'rgb(36,0,0)', 'rgb(58,0,0)', 1.8); put('building', false, 'rgb(102,0,0)'); x.restore();
+    put('water', false, 'rgb(44,255,0)', 'rgb(48,0,0)', 2.4); put('bunker', true, 'rgb(34,0,0)', 'rgb(60,0,20)', 2.6); put('building', false, 'rgb(102,0,0)'); x.restore();
     x.globalCompositeOperation = 'lighten'; var S = ymfDomes(); T.forEach(function(t, i){ var r = t[2] * ms * 1.18; x.drawImage(S[(i * 7 + Math.floor(t[2] * 13)) % 9], (t[0] - cam.cx + fl.hw) * ms - r, (cam.y1 - t[1]) * ms - r, 2 * r, 2 * r); });
     if(alb.width > E.max || alb.height > E.max) return null;
-    var DD = Math.min(D, cam.hi ? 4 : 2), W = Math.round(cam.W * DD), H = Math.round(cam.H * DD); E.c.width = W; E.c.height = H; gl.viewport(0, 0, W, H);
+    var DD = Math.min(D, cam.hi ? 4 : 2.5), W = Math.round(cam.W * DD), H = Math.round(cam.H * DD); E.c.width = W; E.c.height = H; gl.viewport(0, 0, W, H);
     [alb, m].forEach(function(c, i){ gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, E.tx[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, c); });
     gl.uniform4f(E.u('V'), cam.W, cam.H, cam.ox, cam.S); gl.uniform4f(E.u('K'), cam.p, cam.Yl, fl.hw, DD); gl.uniform4f(E.u('Q'), cam.Yl * (1 / cam.p + .5) * 1.05, photo ? 1 : 0, seed * 3.7, photo ? .92 : 1.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3); return gl.getError() ? null : E.c;
@@ -7544,7 +7595,7 @@ function ymfPaint(out, D, h, G, cam, photo, seed) {
   var day = ymfCv(W, H), dx = day.getContext('2d'); dx.drawImage(c, 0, 0); if(photo) { dx.globalCompositeOperation = 'soft-light'; dx.fillStyle = 'rgba(222,200,120,.35)'; dx.fillRect(0, 0, W, H); }
   dx.globalCompositeOperation = 'multiply'; dx.fillStyle = photo ? '#EBE3C0' : '#B5AC78'; dx.fillRect(0, 0, W, H); dx.globalCompositeOperation = 'destination-in'; dx.imageSmoothingEnabled = true;
   var soft = ymfCv(W / 32, H / 32), sx = soft.getContext('2d'); sx.drawImage(lit, 0, 0, soft.width, soft.height); dx.imageSmoothingQuality = 'high'; dx.drawImage(soft, 0, 0, W, H);
-  x.globalCompositeOperation = 'multiply'; x.fillStyle = photo ? '#85866F' : '#5B5D40'; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'source-over'; x.drawImage(day, 0, 0);
+  x.globalCompositeOperation = 'multiply'; x.fillStyle = photo ? (ray ? '#A2A48C' : '#85866F') : ray ? '#74774F' : '#5B5D40'; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'source-over'; x.drawImage(day, 0, 0);
   // 3. vägar, vatten
   F.forEach(function(f){ if(f.t !== 'path') return; x.lineCap = x.lineJoin = 'round'; ymfPath(x, f.g, false); x.strokeStyle = 'rgba(20,18,10,.35)'; x.lineWidth = 3.6 * s; x.stroke(); ymfPath(x, f.g, false); x.strokeStyle = photo ? 'rgba(196,180,146,.28)' : 'rgba(168,150,112,.5)'; x.lineWidth = 2.2 * s; x.stroke(); });
   var inner = function(f, col, w, dx0, dy0){ x.save(); ymfPath(x, f.g, true); x.clip(); x.shadowColor = col; x.shadowBlur = w; x.shadowOffsetX = dx0; x.shadowOffsetY = dy0; x.strokeStyle = col; x.lineWidth = Math.max(1, .5 * s); ymfPath(x, f.g, true); x.stroke(); x.stroke(); x.restore(); };
@@ -7557,11 +7608,14 @@ function ymfPaint(out, D, h, G, cam, photo, seed) {
   var stripes = function(a, b, w){ var q = ymfCv(w * 2 * s, 8), z = q.getContext('2d'); z.fillStyle = a; z.fillRect(0, 0, q.width, 8); z.fillStyle = b; z.fillRect(0, 0, q.width / 2, 8); return x.createPattern(q, 'repeat'); };
   var turf = function(f, base, strp, edge){ x.save(); x.shadowColor = 'rgba(12,16,4,.55)'; x.shadowBlur = 3 * s; ymfPath(x, f.g, true); x.fillStyle = base; x.fill(); x.restore(); if(strp) { x.save(); ymfPath(x, f.g, true); x.clip(); x.translate(L[0][0], 0); x.rotate(.09); x.fillStyle = strp; x.fillRect(-W * 2, -H, W * 4, H * 3); x.restore(); } if(edge) { ymfPath(x, f.g, true); x.strokeStyle = edge; x.lineWidth = Math.max(1, .55 * s); x.stroke(); } };
   by('fairway', false).forEach(function(f){ turf(f, photo ? 'rgba(96,106,58,.28)' : 'rgba(92,102,54,.42)', null, 'rgba(170,176,110,.16)'); }); by('green', false).forEach(function(f){ turf(f, 'rgba(112,122,66,.4)', null, 'rgba(180,186,120,.18)'); });
-  var fwS = stripes('rgba(222,224,130,.17)', 'rgba(70,86,30,.10)', 5.5);
-  by('fairway', true).forEach(function(f){ turf(f, ray ? (photo ? 'rgba(112,136,76,.5)' : '#6E8347') : photo ? 'rgba(150,164,76,.5)' : '#8C9A4B', fwS, 'rgba(226,230,160,.38)'); inner(f, 'rgba(70,82,24,.35)', 5 * s, 0, 0); });
-  by('tee').forEach(function(f){ turf(f, f.o ? (ray ? '#71864B' : photo ? 'rgba(136,152,82,.7)' : '#84964F') : 'rgba(100,110,62,.4)', null, f.o ? 'rgba(222,228,164,.55)' : 'rgba(170,176,110,.2)'); });
-  by('green', true).forEach(function(f){ x.save(); x.shadowColor = ray ? 'rgba(190,200,120,.22)' : 'rgba(232,228,140,.5)'; x.shadowBlur = 9 * s; ymfPath(x, f.g, true); x.fillStyle = ray ? '#90A55C' : '#B4BE66'; x.fill(); x.restore(); turf(f, ray ? '#90A55C' : '#B4BE66', stripes('rgba(240,240,160,.14)', 'rgba(110,126,50,.10)', 2.4), 'rgba(244,244,190,.65)'); inner(f, 'rgba(96,108,34,.5)', 4 * s, 0, 0); });
-  by('bunker').forEach(function(f){ x.save(); x.globalAlpha = f.o ? 1 : .5; x.shadowColor = 'rgba(16,14,4,.7)'; x.shadowBlur = 2.4 * s; ymfPath(x, f.g, true); x.fillStyle = ray ? '#C6AF88' : '#D9C29A'; x.fill(); x.restore(); if(!f.o) return; inner(f, 'rgba(82,58,28,.85)', 3 * s, 1.1 * s, 1.1 * s); ymfPath(x, f.g, true); x.strokeStyle = 'rgba(246,232,200,.5)'; x.lineWidth = Math.max(1, .4 * s); x.stroke(); });
+  var fwS = ray ? null : stripes('rgba(222,224,130,.17)', 'rgba(70,86,30,.10)', 5.5);
+  // semiruff och foregreen: mjuka övergångar i stället för en skarp ritad kant
+  var fringe = function(f, col, w){ x.save(); x.globalAlpha = photo ? 1 : .45; x.lineJoin = 'round'; x.strokeStyle = col; for(var i = 4; i > 0; i--) { ymfPath(x, f.g, true); x.lineWidth = w * s * i / 2; x.stroke(); } x.restore(); };
+  if(ray) { by('fairway', true).forEach(function(f){ if(!f.est) fringe(f, 'rgba(78,104,50,.20)', 4.2); }); by('green', true).forEach(function(f){ fringe(f, 'rgba(92,124,58,.30)', 4.4); }); by('tee', true).forEach(function(f){ fringe(f, 'rgba(84,110,54,.22)', 2.6); }); }
+  by('fairway', true).forEach(function(f){ turf(f, ray ? (photo ? 'rgba(84,118,56,.66)' : '#587A3C') : photo ? 'rgba(150,164,76,.5)' : '#8C9A4B', fwS, ray ? null : 'rgba(226,230,160,.38)'); if(!ray) inner(f, 'rgba(70,82,24,.35)', 5 * s, 0, 0); });
+  by('tee').forEach(function(f){ turf(f, f.o ? (ray ? '#628346' : photo ? 'rgba(136,152,82,.7)' : '#84964F') : 'rgba(100,110,62,.4)', null, ray ? (f.o ? 'rgba(190,204,130,.28)' : null) : f.o ? 'rgba(222,228,164,.55)' : 'rgba(170,176,110,.2)'); });
+  by('green', true).forEach(function(f){ x.save(); x.shadowColor = ray ? 'rgba(190,200,120,.22)' : 'rgba(232,228,140,.5)'; x.shadowBlur = 9 * s; ymfPath(x, f.g, true); x.fillStyle = ray ? '#7FA258' : '#B4BE66'; x.fill(); x.restore(); turf(f, ray ? '#7FA258' : '#B4BE66', ray ? null : stripes('rgba(240,240,160,.14)', 'rgba(110,126,50,.10)', 2.4), ray ? 'rgba(206,220,150,.25)' : 'rgba(244,244,190,.65)'); if(!ray) inner(f, 'rgba(96,108,34,.5)', 4 * s, 0, 0); });
+  by('bunker').forEach(function(f){ x.save(); x.globalAlpha = f.o ? 1 : .5; x.shadowColor = 'rgba(16,14,4,.7)'; x.shadowBlur = 2.4 * s; ymfPath(x, f.g, true); x.fillStyle = ray ? '#C6AF88' : '#D9C29A'; x.fill(); x.restore(); if(!f.o) return; inner(f, 'rgba(82,58,28,.85)', (ray ? 1.6 : 3) * s, (ray ? .5 : 1.1) * s, (ray ? .5 : 1.1) * s); ymfPath(x, f.g, true); x.strokeStyle = ray ? 'rgba(66,86,38,.9)' : 'rgba(246,232,200,.5)'; x.lineWidth = Math.max(1, .4 * s); x.stroke(); });
   by('building').forEach(function(f){ x.save(); x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 3 * s; x.shadowOffsetX = 4 * s; x.shadowOffsetY = 2 * s; x.beginPath(); f.g.forEach(function(p, i){ if(i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.closePath(); x.fillStyle = photo ? 'rgba(120,104,84,.5)' : '#6E5F4B'; x.fill(); x.restore(); });
   // 5. träd: i den målade vyn placeras kronor i skogen, med långa kvällsskuggor över banan
   var T = [];
@@ -7571,8 +7625,11 @@ function ymfPaint(out, D, h, G, cam, photo, seed) {
       a[0] = Math.max(a[0], cam.cx - fl.hw); a[1] = Math.min(a[1], cam.cx + fl.hw); a[2] = Math.max(a[2], cam.y0); a[3] = Math.min(a[3], cam.y1); var gs = Math.max(7, Math.sqrt(Math.max(1, (a[1] - a[0]) * (a[3] - a[2])) / 900));
       for(var yy = a[2]; yy <= a[3]; yy += gs) for(var xx = a[0]; xx <= a[1]; xx += gs) { var q = [xx + (R() - .5) * gs * 1.1, yy + (R() - .5) * gs * 1.1], rr = gs * .52 + R() * gs * .3; if(!ymfIn(q, f.m) || play.some(function(z){ return ymfIn(q, z.m); })) continue; T.push([q[0], q[1], rr]); } });
   }
+  if(photo && ray) { var TF = ymfForest(photo, fl, cam, F, R); if(TF.length > 30 || !T.length) T = TF; }
   by('tree').forEach(function(f){ if(!photo || ray) T.push([f.m[0][0], f.m[0][1], Math.max(2.5, f.r)]); });
-  if(ray && !photo) T.forEach(function(t, i){ var q = fl.X(t), r = t[2] * s * 1.12, v = R(); x.fillStyle = v < .45 ? '#38491F' : v < .85 ? '#435424' : '#505528'; x.beginPath(); x.arc(q[0], q[1], r, 0, 7); x.fill(); });
+  if(ray) T.forEach(function(t, i){ if(photo && !t[3]) return; var q = fl.X(t), r = t[2] * s * 1.12, v = R(), b = v < .45 ? [58, 78, 34] : v < .85 ? [72, 92, 40] : [92, 96, 46];
+    if(t[3]) { var g = t[3], k = 74 / Math.max(30, g[0] * .3 + g[1] * .59 + g[2] * .11); b = b.map(function(z, j){ return z * .62 + Math.min(130, g[j] * k) * .38; }); } // fotots egen färgton lyser igenom
+    x.fillStyle = 'rgb(' + b.map(Math.round).join() + ')'; x.beginPath(); x.arc(q[0], q[1], r, 0, 7); x.fill(); });
   if(!ray) { x.save(); x.fillStyle = 'rgba(12,16,6,.30)'; T.forEach(function(t){ var q = fl.X(t), r = t[2] * s; x.beginPath(); x.ellipse(q[0] + r * 1.35, q[1] + r * .45, r * 1.75, r * .72, .3, 0, 7); x.fill(); }); x.restore(); }
   by('rock').forEach(function(f){ x.beginPath(); x.ellipse(f.g[0][0], f.g[0][1], f.r * s, f.r * s * .8, .4, 0, 7); x.fillStyle = '#8B867A'; x.fill(); });
   // 6. lägg marken i perspektiv, rad för rad
@@ -7585,7 +7642,7 @@ function ymfPaint(out, D, h, G, cam, photo, seed) {
   if(!rc) T.sort(function(a, b){ return b[1] - a[1]; }).forEach(function(t, i){ var q = cam.pr(t), w = t[2] * 2.35 * q[2], hh = w * 1.17, far = dl2(t); out.globalAlpha = 1; out.drawImage(sp[(i * 5 + Math.floor(t[2] * 10)) % sp.length], q[0] - w / 2, q[1] - hh * .74, w, hh); });
   // 8. kvällsljus: varmt stråk från vänster, mörkare kanter
   var W1 = cam.W, H1 = cam.H, g = out.createLinearGradient(0, H1 * .15, W1, H1 * .75); g.addColorStop(0, 'rgba(255,206,110,.0)'); g.addColorStop(.42, 'rgba(255,206,110,.15)'); g.addColorStop(.8, 'rgba(255,206,110,.0)'); out.globalCompositeOperation = 'soft-light'; out.globalAlpha = 1; out.fillStyle = g; out.fillRect(0, 0, W1, H1); out.globalCompositeOperation = 'source-over';
-  var mid = cam.pr(at(tot * .5)); g = out.createRadialGradient(mid[0], H1 * .46, W1 * .22, mid[0], H1 * .46, H1 * .62); g.addColorStop(0, 'rgba(10,12,6,0)'); g.addColorStop(.55, 'rgba(10,12,6,' + (photo ? .2 : .34) + ')'); g.addColorStop(1, 'rgba(8,10,5,' + (photo ? .72 : .82) + ')'); out.fillStyle = g; out.fillRect(0, 0, W1, H1);
+  var mid = cam.pr(at(tot * .5)); g = out.createRadialGradient(mid[0], H1 * .46, W1 * .22, mid[0], H1 * .46, H1 * .62); g.addColorStop(0, 'rgba(10,12,6,0)'); g.addColorStop(.55, 'rgba(10,12,6,' + (photo ? .2 : .34) + ')'); g.addColorStop(1, 'rgba(8,10,5,' + (photo ? .60 : .74) + ')'); out.fillStyle = g; out.fillRect(0, 0, W1, H1);
   g = out.createLinearGradient(0, 0, W1 * .34, 0); g.addColorStop(0, 'rgba(8,10,5,.5)'); g.addColorStop(1, 'rgba(8,10,5,0)'); out.fillStyle = g; out.fillRect(0, 0, W1, H1);
 }
 function ymfHud(G, geo, msg, photoOn) {
@@ -7643,7 +7700,7 @@ function ymPhonePanel() {
 function ymPhoneTip() { if(!_ymCtx) return; var c = { course: _ymCtx.course, hole: _ymCtx.hole }; ymfDrop(); gbOpenWrite(c.course, c.hole); _ymBack = c; }
 // ══ Release 808: MÄT AVSTÅND – tryck på banan, dra punkten, GPS ════════════════════════════════
 // Från vald tee eller från din plats till punkten, och från punkten till greenens mitt. Allt fågelvägen i meter.
-var YMF_LAY = '<svg id="ymf-ms" aria-hidden="true"></svg><div id="ymf-h" role="button" aria-label="Mätpunkt, dra för att flytta"></div>';
+var YMF_LAY = '<div id="ymf-fx" aria-hidden="true"></div><svg id="ymf-ms" aria-hidden="true"></svg><div id="ymf-h" role="button" aria-label="Mätpunkt, dra för att flytta"></div>';
 var _ymfT = null, _ymfGps = { on: false, id: null, pos: null, err: '' };
 function ymfKey() { return _ymCtx ? gbKey(_ymCtx.course) + '|' + _ymCtx.hole : ''; }
 function ymfXY(e) { // skärmpunkt -> flygvyns egna mått (telefonen är vriden, så dess matris räknas baklänges)
@@ -39083,6 +39140,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '27 december 2026 (811)',
+    items: [
+      { type: 'improve', text: 'Flygvyn har fått ett rejält grafiklyft. Skogen i flygfotot reser sig som riktiga träd med långa skuggor, fairway och green har klippmönster och mjuka kanter, sanden är räfflad och det ligger ett lätt kvällsdis längst bort.' },
+      { type: 'new', text: 'Banan lever: solglitter rör sig på vattnet och molnskuggor drar långsamt förbi.' }
+    ]
+  },
   {
     date: '27 december 2026 (810)',
     items: [
