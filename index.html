@@ -5987,7 +5987,7 @@ function ymLoad(course, cb, force) {
   if(!force && c && (c.state === 'ok' || c.state === 'none' || c.state === 'loading')) return c;
   if(!force && c && c.state === 'err' && Date.now() - (c.t || 0) < 20000) return c;
   _ym[ck] = { state: 'loading', t: Date.now(), data: c && c.data && c.data.holes ? c.data : null };
-  var done = function(st, data, msg){ _ym[ck] = { state: st, data: data || null, msg: msg || '', t: Date.now() }; if(cb) try { cb(); } catch(e) {} };
+  var done = function(st, data, msg){ _ym[ck] = { state: st, data: ylkSea(course, data) || null, msg: msg || '', t: Date.now() }; if(cb) try { cb(); } catch(e) {} };
   var fresh = function(d){ return d && d.v === YM_VER && (d.holes || (d.none && d.chk === 2 && Date.now() - (d.at || 0) < 7 * 864e5)); };
   // Release 626: en sparad karta vinner alltid. Misslyckas en ny hämtning från OpenStreetMap
   // (servern är ofta upptagen) visas den sparade kartan i stället för ett fel, och en lyckad
@@ -6621,6 +6621,20 @@ function ylkP(a) { var o = []; for(var i = 0; i < a.length; i += 2) o.push([(a[i
 function ylkC(g) { var A = 0, x = 0, y = 0; g.forEach(function(p, i){ var q = g[(i + 1) % g.length], c = p[0] * q[1] - q[0] * p[1]; A += c; x += (p[0] + q[0]) * c; y += (p[1] + q[1]) * c; }); return [x / 3 / A, y / 3 / A]; }
 function ylkW(p) { return [12.811142 * 111320 * Math.cos(55.903667 * Math.PI / 180) + p[0], 55.903667 * 111320 + p[1]]; }
 function ylkLL(m) { return [+(55.903667 + m[1] / 111320).toFixed(7), +(12.811142 + m[0] / (111320 * Math.cos(55.903667 * Math.PI / 180))).toFixed(7)]; }
+// Release 829: Öresund. OpenStreetMap har bara strandlinjen och inte havet som yta, så det läggs till när kartan visas (sparas inte).
+var YLK_SEA = [-623,1450,-485,1316,-447,1182,-429,1148,-415,1113,-407,1065,-400,1010,-395,955,-390,907,-390,839,-390,701,-392,619,-396,564,-401,523,-406,489,-401,454,-398,420,-404,358,-408,276,-411,221,-411,152,-415,111,-432,49,-450,1,-466,-54,-601,-162,-1807,-269,-1807,1516];
+function ylkSea(course, d) {
+  if(!d || !d.holes || !d.geo || !ylkKey(course)) return d;
+  var S = []; for(var i = 0; i < YLK_SEA.length; i += 2) S.push(ylkLL([YLK_SEA[i], YLK_SEA[i + 1]]));
+  Object.keys(d.holes).forEach(function(r){
+    var h = d.holes[r], q = d.geo[r]; if(!q || !h.f || h.f.some(function(f){ return f.sea; })) return;
+    var KX = 111320 * Math.cos(q[0] * Math.PI / 180), co = Math.cos(q[2]), si = Math.sin(q[2]), g = S.map(function(p){ var x = (p[1] - q[1]) * KX, y = (p[0] - q[0]) * 111320; return [x * co - y * si, x * si + y * co]; });
+    g = ymClip(g, -450, 450, -250, (h.y1 || h.len || 400) + 450); if(g.length < 3) return;
+    var at = 0; while(at < h.f.length && h.f[at].t === 'wood') at++;
+    h.f.splice(at, 0, { t: 'water', o: 1, sea: 1, g: g.map(function(p){ return Math.round(p[0]) + ',' + Math.round(p[1]); }).join(' ') });
+  });
+  return d;
+}
 var _ylkAuto = false;
 function ylkOpen(course) { _ylkAuto = true; ymeOpen(course, 1, true); } // release 827: direkt från hålvyn
 function ylkBtn() {
@@ -6752,7 +6766,7 @@ function ymeSave() {
   if(st) st.textContent = 'Sparar…';
   YM_COL.doc(ymDocId(ck)).set(Object.assign({ ck: ck, course: course, draw: draw }, data)).then(function(){
     var keep = Object.assign({}, data); ymLocalSet(ck, keep);
-    _ym[ck] = { state: 'ok', data: keep, msg: '', t: Date.now() };
+    _ym[ck] = { state: 'ok', data: ylkSea(course, keep), msg: '', t: Date.now() };
     if(_yme) { _yme.dirty = false; ymeStatus(); }
     showPushToast('Hålkartorna sparade', course + ' · ' + n + ' hål · hål ' + hh0 + ': ' + builtB + ' bunkrar' + (slim ? ' · ' + slim + ' hus och annat långt från banan rensades' : ''));
     if(builtB < drawnB) alert('Obs: ' + (drawnB - builtB) + ' av bunkrarna du ritade på hål ' + hh0 + ' hamnade för långt från hålets spellinje och kom inte med. Lägg en brytpunkt eller flytta bunkern närmare.');
@@ -7640,23 +7654,43 @@ function ymfForest(photo, fl, cam, F, R) {
     var M = new Float32Array(n), hist = new Float64Array(256), tot = 0; for(Y = 0; Y < H; Y++) for(X = 0; X < W; X++) { i = Y * W + X; M[i] = box(I, X, Y, rad); if(d[i * 4 + 3] > 200) { hist[Math.min(255, M[i] | 0)]++; tot++; } }
     // gräns mellan skog och gräs (Otsu), bara om bilden verkligen har både mörkt och ljust
     var sum = 0, sb = 0, wb = 0, best = -1, th = 0, m0 = 0, m1 = 0; for(i = 0; i < 256; i++) sum += i * hist[i]; for(i = 0; i < 256; i++) { wb += hist[i]; if(!wb || wb === tot) continue; sb += i * hist[i]; var ma = sb / wb, mb = (sum - sb) / (tot - wb), be = wb * (tot - wb) * (ma - mb) * (ma - mb); if(be > best) { best = be; th = i; m0 = ma; m1 = mb; } }
-    if(m1 - m0 < 16) return []; th = Math.min(th, 104);
+    if(m1 - m0 < 10) return null; th = Math.min(th, 104);
     // dammar som inte är ritade: sammanhängande mörk och helt jämn yta. Växlas ut några meter så att inga träd hamnar i kanten.
-    var wet = new Uint8Array(n), seen = new Uint8Array(n), rs = Math.max(1, Math.round(1.7 * q)); for(Y = 0; Y < H; Y++) for(X = 0; X < W; X++) { i = Y * W + X; if(L[i] > th * .8) continue; var ms = box(I, X, Y, rs); if(box(J, X, Y, rs) - ms * ms < 3.4) wet[i] = 1; }
-    var pond = [], grow = Math.round(5.5 * q); for(i = 0; i < n; i++) { if(!wet[i] || seen[i]) continue; var st = [i], comp = []; seen[i] = 1; while(st.length) { var o = st.pop(), ox = o % W; comp.push(o); [ox > 0 ? o - 1 : -1, ox < W - 1 ? o + 1 : -1, o - W, o + W].forEach(function(e){ if(e >= 0 && e < n && wet[e] && !seen[e]) { seen[e] = 1; st.push(e); } }); } if(comp.length > 130 * q * q) pond = pond.concat(comp); }
+    var wet = new Uint8Array(n), seen = new Uint8Array(n), rs = Math.max(2, Math.round(4.2 * q)), rt = Math.max(1, Math.round(1.7 * q)); for(Y = 0; Y < H; Y++) for(X = 0; X < W; X++) { i = Y * W + X; if(L[i] > th * .9) continue; var ms = box(I, X, Y, rs); var mt = box(I, X, Y, rt); if(box(J, X, Y, rs) - ms * ms < 2.2 || box(J, X, Y, rt) - mt * mt < .6) wet[i] = 1; }
+    var pond = [], grow = Math.round(6 * q); for(i = 0; i < n; i++) { if(!wet[i] || seen[i]) continue; var st = [i], comp = []; seen[i] = 1; while(st.length) { var o = st.pop(), ox = o % W; comp.push(o); [ox > 0 ? o - 1 : -1, ox < W - 1 ? o + 1 : -1, o - W, o + W].forEach(function(e){ if(e >= 0 && e < n && wet[e] && !seen[e]) { seen[e] = 1; st.push(e); } }); } if(comp.length > 60 * q * q) pond = pond.concat(comp); }
     var no = new Uint8Array(n); pond.forEach(function(o){ var ox = o % W, oy = (o / W) | 0; for(var b = -grow; b <= grow; b += 2) for(var a = -grow; a <= grow; a += 2) { var X = ox + a, Y = oy + b; if(X >= 0 && Y >= 0 && X < W && Y < H) { no[Y * W + X] = 1; if(X + 1 < W) no[Y * W + X + 1] = 1; if(Y + 1 < H) { no[(Y + 1) * W + X] = 1; if(X + 1 < W) no[(Y + 1) * W + X + 1] = 1; } } } });
-    var isF = function(X, Y){ X = Math.round(X); Y = Math.round(Y); if(X < 0 || Y < 0 || X >= W || Y >= H) return false; if(no[Y * W + X]) return false; var m = M[Y * W + X]; if(m > th) return false; var sd = Math.sqrt(Math.max(0, box(J, X, Y, rad) - m * m)); return sd > 3.2 && sd > m * .075; };
-    var play = F.filter(function(f){ return (f.t === 'fairway' || f.t === 'green' || f.t === 'tee' || f.t === 'bunker' || f.t === 'water') && f.o !== 0 && !f.est && f.m.length > 2; }), T = [], gs = Math.max(5.2, Math.sqrt(2 * fl.hw * cam.Yl / 3600)), mg = [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -5], [0, 8], [4, 8], [-4, 8], [0, 12]];
+    // Release 829: en krona i fotot blir ett träd. Bara det som är klart mörkare än gräset runtomkring räknas, inte skuggor och mörk ruff.
+    var r1 = Math.max(1, Math.round(1.1 * q)), cz = Math.max(2, Math.round(9 * q)), gw = Math.ceil(W / cz), gh = Math.ceil(H / cz), pct = function(v, t){ v.sort(function(a, b){ return a - b; }); return v.length ? v[Math.min(v.length - 1, Math.floor(v.length * t))] : 0; }, gl = 0, cum = 0;
+    for(i = 0; i < 256; i++) { cum += hist[i]; if(cum >= tot * .6) { gl = i; break; } }
+    // gräsets ljushet på platsen: rutor om 9 m, jämnade över cirka 40 m
+    var P0 = [], BG = []; for(Y = 0; Y < gh; Y++) for(X = 0; X < gw; X++) { var pv = []; for(var gy = Y * cz; gy < Math.min(H, Y * cz + cz); gy++) for(var gx = X * cz; gx < Math.min(W, X * cz + cz); gx++) { i = gy * W + gx; if(d[i * 4 + 3] > 200) pv.push(M[i]); } P0.push(Math.min(pct(pv, .6) || gl, gl * 1.25)); }
+    for(Y = 0; Y < gh; Y++) for(X = 0; X < gw; X++) { var bv = []; for(var by = Math.max(0, Y - 4); by < Math.min(gh, Y + 5); by++) for(var bx = Math.max(0, X - 4); bx < Math.min(gw, X + 5); bx++) bv.push(P0[by * gw + bx]); BG.push(Math.max(gl * .85, pct(bv, .65))); }
+    var bgAt = function(X, Y){ var u = Math.max(0, Math.min(gw - 1.001, X / cz - .5)), v = Math.max(0, Math.min(gh - 1.001, Y / cz - .5)), a = u | 0, b = v | 0, a2 = Math.min(gw - 1, a + 1), b2 = Math.min(gh - 1, b + 1); u -= a; v -= b; return (BG[b * gw + a] * (1 - u) + BG[b * gw + a2] * u) * (1 - v) + (BG[b2 * gw + a] * (1 - u) + BG[b2 * gw + a2] * u) * v; };
+    var dk = new Uint8Array(n), SD = new Float32Array(n);
+    for(Y = 0; Y < H; Y++) for(X = 0; X < W; X++) { i = Y * W + X; if(no[i] || d[i * 4 + 3] < 200) continue; var m = box(I, X, Y, r1), g0 = bgAt(X, Y); if(m > g0 * .9) continue; SD[i] = Math.sqrt(Math.max(0, box(J, X, Y, rad) - M[i] * M[i])) / Math.max(1, M[i]); if(d[i * 4 + 1] < d[i * 4 + 2] + 2) continue; if(m < g0 * .73 || (m < g0 * .88 && SD[i] > .17 && d[i * 4 + 1] >= d[i * 4])) dk[i] = 1; }
+    // stora, jämna mörka fält är vatten eller ruff, inte skog. Småfläckar är skuggor.
+    var sn = new Uint8Array(n); for(i = 0; i < n; i++) { if(!dk[i] || sn[i]) continue; var s1 = [i], cp = [], sS = 0; sn[i] = 1; while(s1.length) { var o1 = s1.pop(), o2 = o1 % W; cp.push(o1); sS += SD[o1]; [o2 > 0 ? o1 - 1 : -1, o2 < W - 1 ? o1 + 1 : -1, o1 - W, o1 + W].forEach(function(e){ if(e >= 0 && e < n && dk[e] && !sn[e]) { sn[e] = 1; s1.push(e); } }); } var ar = cp.length / q / q; if(ar < 9 || (ar > 350 && sS / cp.length < .035)) cp.forEach(function(e){ dk[e] = 0; }); }
+    var play = F.filter(function(f){ return (f.t === 'fairway' || f.t === 'green' || f.t === 'tee' || f.t === 'bunker' || f.t === 'water') && f.o !== 0 && !f.est && f.m.length > 2; }), T = [];
     var paths = F.filter(function(f){ return f.t === 'path' || (f.t === 'building'); });
-    for(var yy = cam.y0; yy < cam.y1; yy += gs) for(var xx = cam.cx - fl.hw; xx < cam.cx + fl.hw; xx += gs) {
-      var p = [xx + (R() - .5) * gs * .9, yy + (R() - .5) * gs * .9], px = (p[0] - cam.cx + fl.hw) * q, py = (cam.y1 - p[1]) * q, k = 2.6 * q; R();
-      if(!isF(px, py) || (isF(px + k, py) + isF(px - k, py) + isF(px, py + k) + isF(px, py - k)) < 3) continue;
+    // avstånd till kronans kant, i pixlar
+    var D = new Float32Array(n), g1 = function(o, e, w){ if(D[e] + w < D[o]) D[o] = D[e] + w; };
+    for(i = 0; i < n; i++) D[i] = dk[i] ? 1e4 : 0;
+    for(Y = 0; Y < H; Y++) for(X = 0; X < W; X++) { i = Y * W + X; if(!D[i]) continue; if(X) g1(i, i - 1, 1); if(Y) { g1(i, i - W, 1); if(X) g1(i, i - W - 1, 1.41); if(X < W - 1) g1(i, i - W + 1, 1.41); } }
+    for(Y = H - 1; Y >= 0; Y--) for(X = W - 1; X >= 0; X--) { i = Y * W + X; if(!D[i]) continue; if(X < W - 1) g1(i, i + 1, 1); if(Y < H - 1) { g1(i, i + W, 1); if(X < W - 1) g1(i, i + W + 1, 1.41); if(X) g1(i, i + W - 1, 1.41); } }
+    // störst krona först, sedan nästa som inte krockar med den
+    var rMax = Math.max(4.6, Math.min(7, Math.sqrt(2 * fl.hw * cam.Yl / 5200))), C = [], cell = {}, cs = rMax * 2, key = function(p, a, b){ return (Math.floor(p[0] / cs) + a) + ',' + (Math.floor(p[1] / cs) + b); };
+    for(i = 0; i < n; i++) if(D[i] >= 1.9 * q) C.push([Math.min(D[i], rMax * q) + R() * .9 * q, i]); C.sort(function(a, b){ return b[0] - a[0]; });
+    for(var z = 0; z < C.length && T.length < 1500; z++) {
+      i = C[z][1]; X = i % W; Y = (i / W) | 0; var p = [X / q + cam.cx - fl.hw, cam.y1 - Y / q], rr = Math.min(rMax, D[i] / q), hit = false;
+      for(var ca = -1; ca < 2 && !hit; ca++) for(var cb = -1; cb < 2 && !hit; cb++) hit = (cell[key(p, ca, cb)] || []).some(function(t){ return Math.hypot(t[0] - p[0], t[1] - p[1]) < (t[4] + rr) * (rr < 2.7 && t[4] > 2.7 ? 1.35 : .9); });
+      if(hit) continue; var kk = key(p, 0, 0); (cell[kk] = cell[kk] || []).push([p[0], p[1], 0, 0, rr]);
+      var mg = [[0, 0], [rr, 0], [-rr, 0], [0, rr], [0, -rr], [0, 2 * rr]];
       if(play.some(function(f){ return mg.some(function(o){ return ymfIn([p[0] + o[0], p[1] + o[1]], f.m); }); })) continue;
-      if(paths.some(function(f){ return f.m.some(function(z){ return Math.hypot(z[0] - p[0], z[1] - p[1]) < 3; }); })) continue;
-      i = (Math.min(H - 1, Math.max(0, Math.round(py))) * W + Math.min(W - 1, Math.max(0, Math.round(px)))) * 4; T.push([p[0], p[1], gs * (.50 + R() * .26), [d[i], d[i + 1], d[i + 2]]]);
+      if(paths.some(function(f){ return f.m.some(function(w){ return Math.hypot(w[0] - p[0], w[1] - p[1]) < 3; }); })) continue;
+      T.push([p[0], p[1], rr * (.86 + R() * .22), [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]]);
     }
     return T;
-  } catch(e) { console.warn('flygvy skog', e); return []; }
+  } catch(e) { console.warn('flygvy skog', e); return null; }
 }
 // Release 812: fairway läses av ur flygfotot. Lär sig gräsets färg och jämnhet längs spellinjen och tar den sammanhängande yta som liknar den.
 // Finns en ritad fairway används den som riktmärke. Ger null när fotot är för otydligt, och då används den ritade formen.
@@ -7761,8 +7795,8 @@ function ymfPaint(out, D, h, G, cam, photo, seed) {
       a[0] = Math.max(a[0], cam.cx - fl.hw); a[1] = Math.min(a[1], cam.cx + fl.hw); a[2] = Math.max(a[2], cam.y0); a[3] = Math.min(a[3], cam.y1); var gs = Math.max(7, Math.sqrt(Math.max(1, (a[1] - a[0]) * (a[3] - a[2])) / 900));
       for(var yy = a[2]; yy <= a[3]; yy += gs) for(var xx = a[0]; xx <= a[1]; xx += gs) { var q = [xx + (R() - .5) * gs * 1.1, yy + (R() - .5) * gs * 1.1], rr = gs * .52 + R() * gs * .3; if(!ymfIn(q, f.m) || play.some(function(z){ return ymfIn(q, z.m); })) continue; T.push([q[0], q[1], rr]); } });
   }
-  if(photo && ray) { var TF = ymfForest(photo, fl, cam, F, R); if(TF.length > 30 || !T.length) T = TF; }
-  by('tree').forEach(function(f){ if(!photo || ray) T.push([f.m[0][0], f.m[0][1], Math.max(2.5, f.r)]); });
+  if(photo && ray) { var TF = ymfForest(photo, fl, cam, F, R); if(TF) T = TF; }
+  by('tree').forEach(function(f){ if((!photo || ray) && !T.some(function(t){ return Math.hypot(t[0] - f.m[0][0], t[1] - f.m[0][1]) < 5; })) T.push([f.m[0][0], f.m[0][1], Math.max(2.5, f.r)]); });
   if(ray) T.forEach(function(t, i){ if(photo && !t[3]) return; var q = fl.X(t), r = t[2] * s * 1.12, v = R(), b = v < .45 ? [58, 78, 34] : v < .85 ? [72, 92, 40] : [92, 96, 46];
     if(t[3]) { var g = t[3], k = 74 / Math.max(30, g[0] * .3 + g[1] * .59 + g[2] * .11); b = b.map(function(z, j){ return z * .62 + Math.min(130, g[j] * k) * .38; }); } // fotots egen färgton lyser igenom
     x.fillStyle = 'rgb(' + b.map(Math.round).join() + ')'; x.beginPath(); x.arc(q[0], q[1], r, 0, 7); x.fill(); });
@@ -39390,6 +39424,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '28 december 2026 (829)',
+    items: [
+      { type: 'fix', text: 'Landskrona: Öresund syns nu som hav på hålen längs kusten, till exempel bakom greenen på Erikstorp 14 och till höger på 15. Förut visades havet som mark med träd.' },
+      { type: 'improve', text: 'Hålvyn ritar färre träd på alla banor. Ett träd i flygfotot blir ett träd i bilden i stället för en klunga, och skuggor, mörk ruff och vägar räknas inte längre som skog.' }
+    ]
+  },
   {
     date: '28 december 2026 (828)',
     items: [
