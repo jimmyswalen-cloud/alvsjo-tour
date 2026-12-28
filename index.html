@@ -979,6 +979,7 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 #yme .yme-hole{display:flex;align-items:center;gap:8px;padding:2px 10px 8px}#yme #yme-hl{flex:1;text-align:center;display:flex;flex-direction:column}#yme #yme-hl b{font-size:16px}#yme #yme-hl small{font-size:11.5px;color:#CFE3D3}
 #yme #yme-map{flex:1;min-height:0;background:#222}
 #yme .yme-bot{padding:6px 6px calc(env(safe-area-inset-bottom) + 6px);background:#0E1A12}
+.ymf-m.big,.ymphone .ymf-m.big{top:42%;width:74%;box-sizing:border-box;white-space:normal;text-align:center;line-height:1.4;padding:10px 14px}
 #ylk-b{position:absolute;left:10px;bottom:28px;z-index:800;background:#FFE14D;color:#14231A;border:0;border-radius:20px;padding:10px 15px;font:700 13px -apple-system,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.4)}#ylk{background:#0E1A12;padding:10px 12px calc(12px + env(safe-area-inset-bottom))}#ylk .ylk-t{color:#fff;padding:0 4px 10px}#ylk .ylk-t b{display:block;font-size:15px;margin-bottom:3px}#ylk .ylk-t span{font-size:13px;color:#CFE3D3;line-height:1.35}#yme #ylk .yme-opts button{padding:9px 13px;font-size:13px;border-radius:20px}
 #yme .yme-hint{font-size:12px;color:#CFE3D3;padding:0 6px 6px;min-height:16px}
 #yme .yme-opts{display:flex;gap:6px;flex-wrap:wrap;padding:0 4px 6px}#yme .yme-opts:empty{display:none}
@@ -6635,9 +6636,11 @@ function ylkFit(P) {
 function ylkSrc(i) { var q = YLK_PTS[i]; return ylkC(ylkP(YLK[q[0]][q[1] - 1].g)); }
 function ylkPairs() { return (_yme.lk.p || []).map(function(q){ return { s: ylkSrc(q[0]), t: ylkM(q[1]) }; }); }
 function ylkErr() { var P = ylkPairs(), T = ylkFit(P); return P.reduce(function(m, q){ var z = T(q.s); return Math.max(m, Math.hypot(z[0] - q.t[0], z[1] - q.t[1])); }, 0); }
+var _ylkAuto = false;
+function ylkOpen(course) { _ylkAuto = true; ymeOpen(course, 1, true); } // release 827: direkt från hålvyn
 function ylkBtn() {
   var w = document.getElementById('yme-map'); if(!w || !_yme || !ylkKey(_yme.course) || document.getElementById('ylk-b')) return;
-  var b = document.createElement('button'); b.type = 'button'; b.id = 'ylk-b'; b.innerHTML = '<i class="ti ti-map-2"></i> Lägg in hålen från bankartan'; b.onclick = ylkStart; w.parentNode.appendChild(b);
+  var b = document.createElement('button'); b.type = 'button'; b.id = 'ylk-b'; b.innerHTML = '<i class="ti ti-map-2"></i> Lägg in hålen från bankartan'; b.onclick = ylkStart; w.parentNode.appendChild(b); if(_ylkAuto) { _ylkAuto = false; setTimeout(function(){ if(_yme && _yme.ready && !_yme.lk) ylkStart(); }, 350); }
 }
 function ylkStart() {
   if(!_yme || !_yme.ready) return; var old = null; try { old = JSON.parse(localStorage.getItem('ylkFit') || 'null'); } catch(e) {}
@@ -7825,7 +7828,7 @@ function ymfHud(G, geo, msg, photoOn) {
     '<div class="ymf-b">' + comp + '<div class="ymf-t">' + tees + '</div></div>' +
     (G && G.len >= 140 ? '<div class="ymf-lg">' + [[100, '#D9473E'], [150, '#F0CF4F'], [200, '#fff']].filter(function(m){ return m[0] <= G.len - 40; }).map(function(m){ return '<span><i style="background:' + m[1] + '"></i>' + m[0] + '</span>'; }).join('') + '<small>m till greenens mitt</small></div>' : '') +
     (geo ? '<button type="button" class="ymf-gps" id="ymf-gps" onclick="ymfGpsToggle()" aria-label="GPS, mät från där jag står"><i class="ti ti-current-location"></i> GPS</button><div class="ymf-gt" id="ymf-gt" style="display:none"></div>' : '') +
-    (msg ? '<div class="ymf-m">' + esc(msg) + '</div>' : G && !ymfHinted() ? '<div class="ymf-m tip">Tryck på banan för avstånd, nyp för att zooma</div>' : '') +
+    (msg ? '<div class="ymf-m' + (G ? '' : ' big') + '">' + esc(msg) + '</div>' : G && !ymfHinted() ? '<div class="ymf-m tip">Tryck på banan för avstånd, nyp för att zooma</div>' : '') +
     '<div class="ymf-nav"><button type="button" onclick="ymfStep(-1)"><i class="ti ti-chevron-left"></i> Hål ' + side(-1) + '</button>' + (geo ? '<button type="button" onclick="ymfToggle()"><i class="ti ti-' + (ymfPhoto() ? 'brush' : 'photo') + '"></i> ' + (ymfPhoto() ? 'Målad' : 'Flygfoto') + '</button>' : '') + '<button type="button" onclick="ymfStep(1)">Hål ' + side(1) + ' <i class="ti ti-chevron-right"></i></button></div>' +
     '<div class="ymf-a">' + (photoOn ? 'Bild © Esri, Maxar, Earthstar Geographics · ' : '') + 'Kartdata © OpenStreetMap</div>';
   el.insertAdjacentHTML('beforeend', '<button type="button" class="ymf-all" onclick="ymfZ(1,0,0)"><i class="ti ti-zoom-out"></i> Hela hålet</button>'); ymfMeasure();
@@ -7859,7 +7862,7 @@ function ymPhoneRender() {
 function ymPhonePanel() {
   var p = document.getElementById('ymp-p'); if(!p || !_ymCtx) return;
   var course = _ymCtx.course, hole = _ymCtx.hole, st = _ym[gbKey(course)] || { state: 'loading' }, hd = st.data && st.data.holes ? st.data.holes[hole] : null, cE = esc(String(course)).replace(/'/g, '&#39;'), G = hd ? ymGeo(hd, ymTee()) : null, tips = gbTips(course, hole), fix = '';
-  if(!hd && st.state !== 'loading') fix = '<div class="ymp-fix">' + (st.state === 'err' ? '<button type="button" class="btn btn-sm" onclick="delete _ym[gbKey(\'' + cE + '\')];ymLoad(\'' + cE + '\',ymRender);ymRender()">Försök igen</button>' : st.state !== 'ok' ? '<button type="button" class="btn btn-sm" onclick="gbClose();ymGuide(\'' + cE + '\',' + hole + ')">Hämta banguide</button>' : '') + ymeBtnHTML(course, hole) + '</div>';
+  if(!hd && st.state !== 'loading') fix = '<div class="ymp-fix">' + (isAdmin() && ylkKey(course) ? '<button type="button" class="btn btn-sm btn-primary" onclick="event.stopPropagation();ylkOpen(\'' + cE + '\')"><i class="ti ti-map-2"></i> Lägg in hålen från bankartan</button>' : '') + (st.state === 'err' ? '<button type="button" class="btn btn-sm" onclick="delete _ym[gbKey(\'' + cE + '\')];ymLoad(\'' + cE + '\',ymRender);ymRender()">Försök igen</button>' : st.state !== 'ok' ? '<button type="button" class="btn btn-sm" onclick="gbClose();ymGuide(\'' + cE + '\',' + hole + ')">Hämta banguide</button>' : '') + ymeBtnHTML(course, hole) + '</div>';
   var ot = p.querySelector('.ymp-tips'), keep = ot && _ymp && _ymp.k === ymfKey() ? ot.scrollTop : 0;
   p.innerHTML = '<button type="button" class="ymp-g" onclick="ympSet(!(_ymp && _ymp.open))" aria-label="Dra upp eller ner tipsen"><i></i></button><div class="ymp-bt"><button type="button" class="pri" onclick="ymPhoneTip()"><i class="ti ti-pencil"></i> Skriv tips</button><button type="button" onclick="ymfOpen()"><i class="ti ti-arrows-maximize"></i> Förstora</button><button type="button" onclick="ymPhoneSet(false)"><i class="ti ti-notebook"></i> Boken</button></div>' + fix +
     '<div class="ymp-tips">' + (hd && !ymfHinted() ? '<div class="ymp-hj"><i class="ti ti-hand-finger"></i> Tryck på banan för avstånd. Nyp för att zooma.</div>' : '') + (tips.length ? tips.map(gbTipHTML).join('') : '<div class="gb-tx ymp-e">' + gbEmptyTxt(course, hole) + '</div>') +
@@ -39424,6 +39427,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '28 december 2026 (827)',
+    items: [
+      { type: 'improve', text: 'Landskrona: knappen Lägg in hålen från bankartan finns nu direkt i hålvyn för admin så länge banan saknar karta.' },
+      { type: 'fix', text: 'Hålvyn: meddelandet om att banan inte är inritad låg över hålnumret och klipptes i kanterna. Nu står det mitt på skärmen.' }
+    ]
+  },
   {
     date: '28 december 2026 (826)',
     items: [
