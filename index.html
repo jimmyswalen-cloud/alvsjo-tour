@@ -6145,6 +6145,9 @@ function ymFetchOsm(cdb) {
   var run = function(qq){ q = qq; return attempt(0); };
   return run(q).then(function(j){
     var d = ymBuild(j.elements || [], cdb);
+    // release 849: saknas hål söks golfytorna längre ut från banans punkt
+    var np = (cdb.holePars || []).length, nh = d.holes ? Object.keys(d.holes).length : 0;
+    if(d.holes && nh < np) return ymOsmGet(ymGolfQ(la, ln, YM_FAR)).then(function(j5){ var seen = {}, E = (j.elements || []).concat(j5.elements || []).filter(function(e){ var k = e.type + e.id; if(e.id == null) return true; if(seen[k]) return false; seen[k] = 1; return true; }), d5 = ymBuild(E, cdb); return d5.holes && Object.keys(d5.holes).length > nh ? d5 : d; }).catch(function(){ return d; });
     if(d.holes) return d;
     // Release 637: inga hål nära koordinaten – leta upp golfbanan på namn inom 12 km (koordinaten kan
     // peka på orten eller klubbhuset) och rita upp hålen runt den banan i stället
@@ -6213,6 +6216,9 @@ function ymBuild(els, cdb) {
   });
   var byRef = {};
   best.forEach(function(h){ var m = mid(h.g), d = Math.hypot(m[0], m[1]); if(!byRef[h.ref] || d < byRef[h.ref].d) byRef[h.ref] = { h: h, d: d }; });
+  // release 849: flera banor intill varandra, eller hål som saknas i gruppen: välj den kedja där green ligger nära nästa tee
+  var nP = pars.length, dup = best.length > Object.keys(byRef).length, lack = nP && Object.keys(byRef).length < nP;
+  if(nP && (dup || lack)) { var ch = ymChain(holes.map(function(h){ return { ref: h.ref, par: h.par, a: h.g[0], b: h.g[h.g.length - 1], x: best.indexOf(h) < 0 ? 3 : 0, h: h }; }), pars, nP); if(Object.keys(ch).length >= Object.keys(byRef).length) { byRef = {}; Object.keys(ch).forEach(function(r){ byRef[r] = { h: ch[r].h }; }); } }
   var dseg = function(p, a, b){ var dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)); return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]); };
   var dLine = function(p, L){ var m = 1e9; for(var i = 1; i < L.length; i++) m = Math.min(m, dseg(p, L[i - 1], L[i])); return m; };
   var out = {}, geoOut = {}; // release 806: geo = hålets läge i världen (tee + riktning), för flygfotot
@@ -6538,12 +6544,13 @@ function ymeOpts() {
   }
   if(k === 'auto') { var al = _yme.tmp.length, rdy = !al && !!ymeLine(_yme.hole); h += '<button type="button" class="ok" onclick="ymhStart()"' + (al >= 2 || rdy ? '' : ' disabled') + '><i class="ti ti-wand"></i> Läs av hål ' + _yme.hole + '</button>' + (al ? '<button type="button" onclick="_yme.tmp=[];ymeOpts();ymeDraw()"><i class="ti ti-x"></i> Börja om</button>' : '') + '<span style="font-size:12px;color:#CFE3D3;padding:6px 2px">' + (al ? (al === 1 ? 'Tee satt. Tryck på greenen.' : 'Sista punkten räknas som green.') : rdy ? 'Tee och green finns redan, tryck Läs av.' : 'Börja med teet.') + '</span>'; }
   if(k === 'del') h += '<button type="button" onclick="ymeClearHole()"><i class="ti ti-trash"></i> Rensa hela hål ' + _yme.hole + '</button>';
+  var ms = _yme.ready ? ymeMissing() : []; if(ms.length && ms.indexOf(_yme.hole) >= 0) h = '<button type="button" class="ok" onclick="ymeGetMissing()"' + (_yme.getting ? ' disabled' : '') + '><i class="ti ti-download"></i> ' + (_yme.getting ? 'Hämtar…' : 'Hämta saknade hål') + '</button><button type="button" onclick="ymeNear()"><i class="ti ti-map-pin"></i> Visa var hålet börjar</button>' + h;
   el.innerHTML = h;
 }
 function ymeHole(dir) {
   if(_yme.busy) return;
   var n = ymeNHoles(); _yme.hole = ((_yme.hole - 1 + dir + n) % n) + 1; _yme.tmp = [];
-  ymeOpts(); ymeDraw(); ymeFit();
+  ymeOpts(); ymeDraw(); ymeFit(); if(!ymeLine(_yme.hole)) ymeNear(); else { var tl = YME_TOOLS.find(function(x){ return x.k === _yme.tool; }); ymwHint(tl ? tl.h : ''); } // release 849
 }
 // ── geometri (lat/lng ↔ meter runt banans punkt) ──
 function ymeKX() { return 111320 * Math.cos(+_yme.cdb.lat * Math.PI / 180); }
@@ -6766,7 +6773,7 @@ function ylkApply() {
   _yme.hole = 1; _yme.sel = null; var b0 = document.getElementById('ylk-b'); if(b0) b0.remove(); ymeOpts(); ymeDraw(); ymeFit(); showPushToast('Bankartan inlagd', '18 hål. Bläddra och kontrollera, tryck sedan Spara');
 }
 function ymeAfterLoad(msg) {
-  if(!_yme) return; _yme.ready = true; ylkBtn(); var w0 = document.getElementById('yme-wait'); if(w0) w0.remove(); ymeDraw(); ymeFit();
+  if(!_yme) return; _yme.ready = true; ylkBtn(); var w0 = document.getElementById('yme-wait'); if(w0) w0.remove(); ymeDraw(); ymeFit(); ymeOpts(); if(!ymeLine(_yme.hole)) ymeNear();
   if(msg) try { showPushToast('Rita hålen', msg); } catch(e) {}
 }
 function ymeImportOsm() {
@@ -6781,15 +6788,20 @@ function ymeImportOsm() {
       .then(function(j){ if(j.remark && /error|timed out|runtime/i.test(j.remark)) throw new Error(j.remark); return j; })
       .catch(function(){ return tryH(i + 1); });
   };
-  tryH(0).then(function(j){
+  var np = ((c && c.holePars) || []).length, far = false;
+  tryH(0).then(function(j){ // release 849: saknas hål söks golfytorna längre ut
+    var rf = {}; (j.elements || []).forEach(function(e){ if(e.tags && e.tags.golf === 'hole') rf[parseInt(e.tags.ref, 10)] = 1; }); var nr = Object.keys(rf).length; if(!nr || !_yme) return j;
+    return ymOsmGet('[out:json][timeout:60];way["golf"~"^(hole|tee|green|bunker|fairway|water_hazard|lateral_water_hazard|path|cartpath)$"](around:' + YM_FAR + ',' + (+c.lat) + ',' + (+c.lng) + ');out tags geom;').then(function(j5){ var seen = {}; far = true; return { elements: (j.elements || []).concat(j5.elements || []).filter(function(e){ var k = e.type + e.id; if(e.id == null) return true; if(seen[k]) return false; seen[k] = 1; return true; }) }; }).catch(function(){ return j; });
+  }).then(function(j){
     if(!_yme) return;
+    var CH = ymChain((j.elements || []).filter(function(e){ return e.tags && e.tags.golf === 'hole' && parseInt(e.tags.ref, 10) > 0 && e.geometry && e.geometry.length > 1; }).map(function(e){ var m = function(p){ return ymeM([p.lat, p.lon]); }; return { ref: parseInt(e.tags.ref, 10), par: parseInt(e.tags.par, 10) || null, a: m(e.geometry[0]), b: m(e.geometry[e.geometry.length - 1]), e: e }; }), c.holePars || [], np || 36);
     var d = { v: 1, holes: {}, f: [] }, lines = {};
     (j.elements || []).forEach(function(e){
       var t = e.tags || {};
       if(e.type === 'node' && t.natural === 'tree' && e.lat != null) { d.f.push({ id: uid(), t: 'tree', h: null, g: [[+e.lat.toFixed(7), +e.lon.toFixed(7)]], r: 4 }); return; }
       if(!e.geometry || e.geometry.length < 2) return;
       var g = e.geometry.map(function(p){ return [+p.lat.toFixed(7), +p.lon.toFixed(7)]; });
-      if(t.golf === 'hole') { var r = parseInt(t.ref, 10); if(r > 0 && r <= 36 && !lines[r]) { lines[r] = g; d.holes[r] = { par: parseInt(t.par, 10) || null, a: g[0], b: g[g.length - 1], bends: g.slice(1, -1) }; } return; }
+      if(t.golf === 'hole') { var r = parseInt(t.ref, 10); if(r > 0 && r <= 36 && !lines[r] && CH[r] && CH[r].e === e) { lines[r] = g; d.holes[r] = { par: parseInt(t.par, 10) || null, a: g[0], b: g[g.length - 1], bends: g.slice(1, -1) }; } return; }
       var k = (t.golf === 'water_hazard' || t.golf === 'lateral_water_hazard' || t.natural === 'water') ? 'water' : ((t.natural === 'wood' || t.landuse === 'forest') ? 'wood' : (t.building ? 'building' : t.golf));
       if(t.golf === 'path' || t.golf === 'cartpath') { d.f.push({ id: uid(), t: 'path', h: null, surf: /asphalt|paved|concrete/i.test(t.surface || '') ? 'a' : 'g', g: g }); return; }
       if(g.length < 3) return;
@@ -6805,7 +6817,7 @@ function ymeImportOsm() {
       Object.keys(lines).forEach(function(r){ var L0 = lines[r]; for(var i = 1; i < L0.length; i++) { var dd = dseg(c0, L0[i - 1], L0[i]); if(dd < bd) { bd = dd; best = +r; } } });
       f.h = best;
     });
-    _yme.d = d; if(Object.keys(lines).length) ymeSlim(d, 200, ['building', 'tree']);
+    _yme.d = d; if(Object.keys(lines).length) ymeSlim(d, 200, ['building', 'tree'].concat(far ? ['green', 'tee', 'bunker', 'fairway', 'path'] : []));
     var n = Object.keys(lines).length, nb = d.f.filter(function(f){ return f.t === 'bunker'; }).length;
     ymeAfterLoad(n || d.f.length ? 'Hämtade ' + n + ' hål och ' + nb + ' bunkrar från OpenStreetMap – komplettera det som saknas. Banan blir egenritad när du sparar.' : 'Banan finns inte i OpenStreetMap – rita från början');
   }).catch(function(){
@@ -8257,7 +8269,7 @@ function ymhStart() {
 // { u, name, club, ck, course, kind, date, at, holes: { 7: { s: [{ a: lat, b: lng, c: klubba, m: meter }], n: tanke, pub: true } } }
 // Delade hål läggs som en egen kopia (share: bana|klubbhus) med bara det som delats, så att det privata aldrig hämtas av andra.
 // Allt sparas först i telefonen. Går det inte att spara i molnet finns det kvar här och skickas igen nästa gång.
-var SL_COL = db.collection('slagplan'), SL_MAX = 12, SL_CLUBS = ['Driver', 'Trä 3', 'Trä 5', 'Hybrid', 'Järn 3', 'Järn 4', 'Järn 5', 'Järn 6', 'Järn 7', 'Järn 8', 'Järn 9', 'PW', 'GW', 'SW', 'LW', 'Putter'];
+var SL_COL = db.collection('slagplan'), SL_MAX = 12, SL_CLUBS = ['Driver', 'Mini Driver', 'Trä 3', 'Trä 5', 'Hybrid', 'Utility', 'Järn 3', 'Järn 4', 'Järn 5', 'Järn 6', 'Järn 7', 'Järn 8', 'Järn 9', 'PW', 'GW', 'SW', 'LW', 'Putter'];
 var _sl = null, _slc = {}, _slAll = null, _slCloudErr = false, _slTimer = {};
 function slMe() { return currentUser ? currentUser.username : ''; }
 function slToday() { return hcpTodayISO(); }
@@ -8432,6 +8444,52 @@ function ymfGeoFit(A, B, g) {
   if(M.length < 3 || M.length < b.length * .5 || rms > 2.5 || Math.hypot(T[0], T[1]) > 60) return null;
   var w = function(p){ var q = ap(p), co = Math.cos(g[2]), si = Math.sin(g[2]); return [q[0] * co + q[1] * si, -q[0] * si + q[1] * co]; }, o = w([0, 0]), u = w([0, 100]);
   return [+(g[0] + o[1] / 111320).toFixed(7), +(g[1] + o[0] / (111320 * Math.cos(g[0] * Math.PI / 180))).toFixed(7), +Math.atan2(u[0] - o[0], u[1] - o[1]).toFixed(5)];
+}
+
+// ══ Release 849: HITTA HÅL SOM LIGGER LÅNGT BORT ═════════════════════════════════════
+// Banor som går långt ut från klubbhuset (St Andrews) föll delvis utanför sökringen på 1 800 m. Saknas hål söks nu längre ut.
+// Ligger flera banor intill varandra väljs den kedja där varje green ligger nära nästa tee och paren stämmer.
+var YM_FAR = 3600;
+function ymOsmGet(q) {
+  var H = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  var one = function(i){ if(i >= H.length) return Promise.reject(new Error('ingen server')); var ct = typeof AbortController !== 'undefined' ? new AbortController() : null, tm = setTimeout(function(){ try { ct && ct.abort(); } catch(e) {} }, 60000);
+    return fetch(H[i], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ct ? ct.signal : undefined }).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(j){ clearTimeout(tm); if(j.remark && /error|timed out|runtime|memory/i.test(j.remark)) throw new Error(j.remark); return j; }).catch(function(){ clearTimeout(tm); return one(i + 1); }); };
+  return one(0);
+}
+function ymGolfQ(la, ln, R) { return '[out:json][timeout:60];(way["golf"](around:' + R + ',' + la + ',' + ln + ');way["leisure"="golf_course"](around:' + R + ',' + la + ',' + ln + ');relation["leisure"="golf_course"](around:' + R + ',' + la + ',' + ln + '););out tags geom;'; }
+// C: [{ ref, par, a: [x, y], b: [x, y], x: extra kostnad }] i meter -> { ref: kandidat }
+function ymChain(C, pars, n) {
+  var S = [{ c: 0, last: null, pick: {} }];
+  for(var r = 1; r <= n; r++) { var N = {}, put = function(k, s){ if(!N[k] || s.c < N[k].c) N[k] = s; }, L = C.filter(function(h){ return h.ref === r; });
+    S.forEach(function(s, si){ put('s' + (s.last ? C.indexOf(s.last) : '-'), { c: s.c + 9, last: s.last, pick: s.pick });
+      L.forEach(function(h){ var d = s.last ? Math.hypot(h.a[0] - s.last.b[0], h.a[1] - s.last.b[1]) : 0, k = s.last ? Math.min(d, 800) / (r - s.last.ref === 1 ? 100 : 400) : Math.min(Math.hypot(h.a[0], h.a[1]), 2000) / 1000, p = Object.assign({}, s.pick); p[r] = h; put('h' + C.indexOf(h), { c: s.c + k + (pars[r - 1] && h.par && h.par !== pars[r - 1] ? 4 : 0) + (h.x || 0), last: h, pick: p }); }); });
+    S = Object.keys(N).map(function(k){ return N[k]; }); }
+  return S.reduce(function(a, b){ return b.c < a.c ? b : a; }).pick;
+}
+function ymeMissing() { var L = []; for(var i = 1; i <= ymeNHoles(); i++) if(!ymeLine(i)) L.push(i); return L; }
+// Ritverktyget: hämta bara de hål som saknas. Det som redan är ritat rörs inte.
+function ymeGetMissing() {
+  var Y = _yme; if(!Y || !Y.ready || Y.busy) return; var miss = ymeMissing(); if(!miss.length) return; Y.busy = true; Y.getting = true; ymeOpts(); ymwHint('Letar efter ' + (miss.length === 1 ? 'hål ' + miss[0] : miss.length + ' hål') + ' i OpenStreetMap…');
+  ymOsmGet(ymGolfQ(+Y.cdb.lat, +Y.cdb.lng, YM_FAR)).then(function(j){
+    if(_yme !== Y) return; Y.busy = Y.getting = false; var E = (j.elements || []).filter(function(e){ return e.type === 'way' && e.tags && e.tags.golf && e.geometry && e.geometry.length > 1; }).map(function(e){ return { t: e.tags, g: e.geometry.map(function(p){ return [+p.lat.toFixed(7), +p.lon.toFixed(7)]; }) }; }), C = [];
+    for(var i = 1; i <= ymeNHoles(); i++) { var l = ymeLine(i); if(l) C.push({ ref: i, a: ymeM(l[0]), b: ymeM(l[l.length - 1]), x: -30 }); }
+    E.forEach(function(e){ var r = parseInt(e.t.ref, 10); if(e.t.golf === 'hole' && miss.indexOf(r) >= 0) C.push({ ref: r, par: parseInt(e.t.par, 10) || null, a: ymeM(e.g[0]), b: ymeM(e.g[e.g.length - 1]), g: e.g }); });
+    var P = ymChain(C, (Y.cdb && Y.cdb.holePars) || [], ymeNHoles()), got = miss.filter(function(r){ return P[r] && P[r].g; }); if(!got.length) { ymeOpts(); ymwHint('Hittade inga av hålen i OpenStreetMap. Rita dem för hand: börja vid föregående green.'); return; }
+    ymeSnap(); var d = Y.d, lines = {}; got.forEach(function(r){ var g = P[r].g; d.holes[r] = { par: P[r].par, a: g[0], b: g[g.length - 1], bends: g.slice(1, -1) }; lines[r] = g.map(ymeM); });
+    var nb = 0; E.forEach(function(e){ var k = /water_hazard/.test(e.t.golf) ? 'water' : e.t.golf === 'cartpath' ? 'path' : e.t.golf; if(['green', 'tee', 'bunker', 'fairway', 'water', 'path'].indexOf(k) < 0 || (k !== 'path' && e.g.length < 4)) return; var g = e.g; if(k !== 'path' && ymeDist(g[0], g[g.length - 1]) < 1) g = g.slice(0, -1); var c = ymeCent(g), best = null, bd = 1e9;
+      got.forEach(function(r){ var dd = k === 'fairway' || k === 'water' || k === 'path' ? Math.min.apply(null, g.map(function(p){ return ymhSeg(ymeM(p), lines[r]).d; })) : ymhSeg(ymeM(c), lines[r]).d; if(k === 'green' && ymfIn(d.holes[r].b, g)) dd = 0; if(dd < bd) { bd = dd; best = r; } });
+      if(bd > (k === 'path' ? 40 : 60) || d.f.some(function(f){ return f.t === k && f.g && f.g.length && ymeDist(ymeCent(f.g), c) < 4; })) return;
+      var mid = k === 'fairway' ? bd : ymhSeg(ymeM(c), lines[best]).d, own = bd > 0 && C.some(function(o){ var l = o.x === -30 && ymeLine(o.ref); return l && ymhSeg(ymeM(c), l.map(ymeM)).d < mid; }); // ligger närmare ett hål som redan är ritat
+      var f = { id: uid(), t: k, h: own ? null : best, g: g }; if(k === 'path') { f.h = null; f.surf = /asphalt|paved|concrete/i.test(e.t.surface || '') ? 'a' : 'g'; }
+      if(k === 'water' || (k === 'green' && ymeDist(c, d.holes[best].b) > 12)) f.h = null; // dubbelgreen: behåll hålets egen slutpunkt
+      if(k === 'tee' && (ymeDist(c, d.holes[best].a) > 90)) f.h = null; if(k === 'tee' && ymTeeKey(e.t.tee || e.t.colour)) f.col = ymTeeKey(e.t.tee || e.t.colour); if(k === 'bunker') nb++; d.f.push(f); });
+    ymeTool(Y.tool); ymeDraw(); ymeFit(); var left = ymeMissing(); ymwHint('Hämtade hål ' + got.join(', ') + ' och ' + nb + ' bunkrar. ' + (left.length ? 'Saknas fortfarande: ' + left.join(', ') + '. ' : '') + 'Bläddra igenom och kontrollera, tryck sedan Spara. Ångra tar bort det hämtade.');
+  }).catch(function(e){ console.warn('saknade hål', e); if(_yme === Y) { Y.busy = Y.getting = false; ymeOpts(); ymwHint('OpenStreetMap svarar inte just nu. Försök igen om en stund.'); } });
+}
+// Hålet är inte ritat: visa föregående håls green, där nästa tee brukar ligga
+function ymeNear() {
+  var Y = _yme, h = Y.hole, n = ymeNHoles(), p = h > 1 ? ymeLine(h - 1) : null, q = h < n ? ymeLine(h + 1) : null, at = p ? p[p.length - 1] : q ? q[0] : null; if(!at || !Y.map) return; try { Y.map.setView(at, 17); } catch(e) {}
+  ymwHint(p ? 'Mitt på kartan är green ' + (h - 1) + '. Teet på hål ' + h + ' brukar ligga nära.' : 'Mitt på kartan är teet på hål ' + (h + 1) + '. Greenen på hål ' + h + ' brukar ligga nära.');
 }
 
 // ══ SCOREKORTET (release 586) ══════════════════════════════════════════════
@@ -19196,7 +19254,7 @@ function bagChangePost(username, oldBag, newBag) {
     var ballNew = newBag.ball && String(newBag.ball).trim() && String(newBag.ball).trim() !== String((oldBag && oldBag.ball) || '').trim();
     if(!news.length && !ballNew) return;
     var f = String(u.name || u.username).split(' ')[0], seed = Date.now(), text;
-    var typeWord = { 'Driver': 'ny driver', 'Fairwayträ': 'nytt fairwayträ', 'Hybrid': 'ny hybrid', 'Järn': 'nya järn', 'Wedge': 'ny wedge', 'Putter': 'ny putter', 'Annat': 'nytt i bagen' };
+    var typeWord = { 'Driver': 'ny driver', 'Mini Driver': 'ny mini driver', 'Utility': 'ny utility', 'Fairwayträ': 'nytt fairwayträ', 'Hybrid': 'ny hybrid', 'Järn': 'nya järn', 'Wedge': 'ny wedge', 'Putter': 'ny putter', 'Annat': 'nytt i bagen' };
     var types = news.map(function(c){ return c.type || 'Annat'; }).filter(function(x, i, a){ return a.indexOf(x) === i; });
     if(types.length + (ballNew ? 1 : 0) >= 3) {
       var list = types.map(function(t){ return typeWord[t] || 'nytt i bagen'; }).concat(ballNew ? ['ny boll'] : []);
@@ -27671,12 +27729,12 @@ function refreshProfileViewsFor(savedUsername) {
 
 // ── WHAT'S IN THE BAG? ───────────────────────────────────────────────────────
 // Release 848: klubbans nummer. Äldre klubbor med numret sist i modellen ("T100 5", "SM8 GW") läses av automatiskt.
-var BAG_NUMS = { 'Järn': ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'PW', 'GW', 'AW', 'SW'], 'Wedge': ['PW', 'GW', 'AW', 'SW', 'LW'], 'Fairwayträ': ['2', '3', '4', '5', '7', '9', '11'], 'Hybrid': ['1', '2', '3', '4', '5', '6', '7', '8', '9'] };
-function bagNumGuess(type, model) { var L = BAG_NUMS[type], m = /(?:^|\s)(\d|[PGASL]W)\s*$/i.exec(String(model || '')) || (type === 'Järn' && /(?:^|\s)(\d)\s*-?\s*järn\s*$/i.exec(String(model || ''))), v = m ? m[1].toUpperCase() : ''; return L && v && L.indexOf(v) >= 0 && !((type === 'Fairwayträ' || type === 'Hybrid') && v < '3') ? v : ''; }
+var BAG_NUMS = { 'Järn': ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'PW', 'GW', 'AW', 'SW'], 'Wedge': ['PW', 'GW', 'AW', 'SW', 'LW'], 'Fairwayträ': ['2', '3', '4', '5', '7', '9', '11'], 'Hybrid': ['1', '2', '3', '4', '5', '6', '7', '8', '9'], 'Utility': ['1', '2', '3', '4', '5', '6', '7'] };
+function bagNumGuess(type, model) { var L = BAG_NUMS[type], m = /(?:^|\s)(\d|[PGASL]W)\s*$/i.exec(String(model || '')) || (type === 'Järn' && /(?:^|\s)(\d)\s*-?\s*järn\s*$/i.exec(String(model || ''))), v = m ? m[1].toUpperCase() : ''; return L && v && L.indexOf(v) >= 0 && !((type === 'Fairwayträ' || type === 'Hybrid' || type === 'Utility') && v < '3') ? v : ''; }
 function bagNum(c) { return !c ? '' : c.num != null ? (BAG_NUMS[c.type] ? String(c.num) : '') : bagNumGuess(c.type, c.model); }
 function bagModel(c) { var v = bagNumGuess(c.type, c.model); return v && v === bagNum(c) ? String(c.model).replace(/\s*(\d|[PGASL]W)(\s*-?\s*järn)?\s*$/i, '') : (c.model || ''); }
 function bagClubName(c) { var v = bagNum(c); return !v ? (c.type || 'Klubba') : /W$/.test(v) ? v : (c.type === 'Fairwayträ' ? 'Trä' : c.type) + ' ' + v; }
-var BAG_CLUB_TYPES = ['Driver','Fairwayträ','Hybrid','Järn','Wedge','Putter','Annat'];
+var BAG_CLUB_TYPES = ['Driver','Mini Driver','Fairwayträ','Hybrid','Utility','Järn','Wedge','Putter','Annat'];
 
 var CLUB_BRANDS = [
   'Titleist','TaylorMade','Callaway','Cobra','Ping','Mizuno','Wilson','PXG','Srixon','Cleveland',
@@ -28182,7 +28240,7 @@ function renderBagClubForm() {
     '<div class="field"><label>Modell</label><input id="bc-model" value="'+esc(bagModel(d))+'"></div>'+
   '</div>';
   var nl = BAG_NUMS[d.type], nv = bagNum(d), loft = '<div class="field"><label>Loft</label><input id="bc-loft" value="'+esc(d.loft)+'" placeholder="t.ex. ' + (nl ? '34°' : '10.5°') + '"></div>';
-  h += nl ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>Nummer</label><select id="bc-num"><option value="">' + (d.type === 'Wedge' ? 'Bara loft' : 'Välj') + '</option>' + nl.map(function(x){ return '<option value="' + x + '"' + (x === nv ? ' selected' : '') + '>' + (d.type === 'Järn' && x.length < 2 ? 'Järn ' + x : d.type === 'Fairwayträ' ? 'Trä ' + x : d.type === 'Hybrid' ? 'Hybrid ' + x : x) + '</option>'; }).join('') + '</select></div>' + loft + '</div>' : loft;
+  h += nl ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>Nummer</label><select id="bc-num"><option value="">' + (d.type === 'Wedge' ? 'Bara loft' : 'Välj') + '</option>' + nl.map(function(x){ return '<option value="' + x + '"' + (x === nv ? ' selected' : '') + '>' + (d.type === 'Järn' && x.length < 2 ? 'Järn ' + x : d.type === 'Fairwayträ' ? 'Trä ' + x : d.type === 'Hybrid' || d.type === 'Utility' ? d.type + ' ' + x : x) + '</option>'; }).join('') + '</select></div>' + loft + '</div>' : loft;
   h += '<div style="font-size:12px;font-weight:600;color:var(--text-2);margin:12px 0 6px">Skaft</div>';
   h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">'+
     '<div class="field"><label>Modell</label><input id="bc-shaftmodel" value="'+esc(d.shaftModel)+'" list="dl-shaft-brands" autocomplete="off"></div>'+
@@ -40190,6 +40248,14 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (849)',
+    items: [
+      { type: 'new', text: 'Bagen har fått klubbtyperna Mini Driver och Utility. De finns även i Slagplan.' },
+      { type: 'new', text: 'Rita hålen: Hämta saknade hål letar upp hålen som saknas i OpenStreetMap utan att röra det du redan har ritat. Visa var hålet börjar flyttar kartan till föregående green.' },
+      { type: 'fix', text: 'Banor som går långt ut från klubbhuset, som St Andrews, kunde sakna de bortre hålen. Nu söker appen längre ut, och väljer rätt hål när flera banor ligger intill varandra.' }
+    ]
+  },
   {
     date: '2 januari 2027 (848)',
     items: [
