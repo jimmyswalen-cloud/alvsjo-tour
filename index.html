@@ -6087,13 +6087,64 @@ function ymDocId(ck) { return ck.replace(/[\/#\[\]\.\*]/g, '_').slice(0, 140) ||
 function ymLocalGet(ck) { try { var s = localStorage.getItem('ym:' + ck); return s ? JSON.parse(s) : null; } catch(e) { return null; } }
 function ymLocalSet(ck, d) { try { localStorage.setItem('ym:' + ck, JSON.stringify(d)); } catch(e) {} }
 // Hämtar banans hålkartor: minnet → Firestore → (telefonens cache) → OpenStreetMap
+// ══ Release 865: HAV, KLIPPOR OCH STRAND ═══════════════════════════════════════════════════════
+// OpenStreetMap har havet som en strandlinje (land till vänster om linjen, vatten till höger). Linjen hämtas en gång per bana,
+// sparas på hålkartan, och görs om till en havsyta för varje hål när kartan visas.
+var YM_CLIFF = [{ re: /pebble beach/i, def: 8, h: { 3: 5, 4: 7, 5: 12, 6: 14, 7: 10, 8: 14, 9: 14, 10: 12, 17: 5, 18: 4.5 } }]; // ungefärlig klippighet, för utseendet
+function ymCoastGet(course, cb) {
+  var ck = gbKey(course), c = _ym[ck], d = c && c.data; if(!d || !d.holes || !d.geo || c.state !== 'ok' || ylkKey(course)) return;
+  if(d.coastAt) { ymCoastAdd(course, d); return; }
+  if(c.coastBusy || (_ymCoastErr[ck] && Date.now() - _ymCoastErr[ck] < 6e5)) return; c.coastBusy = true;
+  var K = Object.keys(d.geo), la = 0, ln = 0, R = 0; if(!K.length) return; K.forEach(function(r){ la += +d.geo[r][0] / K.length; ln += +d.geo[r][1] / K.length; }); var KX = 111320 * Math.cos(la * Math.PI / 180);
+  K.forEach(function(r){ R = Math.max(R, Math.hypot((d.geo[r][0] - la) * 111320, (d.geo[r][1] - ln) * KX)); }); R = Math.min(5000, Math.round(R + 1100));
+  ymOsmGet('[out:json][timeout:40];way["natural"~"^(coastline|beach|cliff)$"](around:' + R + ',' + la.toFixed(6) + ',' + ln.toFixed(6) + ');out tags geom;').then(function(j){
+    var o = { coast: [], beach: [], cliff: [], coastAt: Date.now() }, n = 0, xy = function(p){ return [(p.lon - ln) * KX, (p.lat - la) * 111320]; };
+    (j.elements || []).forEach(function(e){ var t = (e.tags || {}).natural, g = (e.geometry || []).filter(Boolean); if(!/^(coastline|beach|cliff)$/.test(t) || g.length < 2) return;
+      var P = g.map(xy), cur = [], put = function(){ if(cur.length > 1 && n < 5000) { var s = ymThin(cur, 1.5); n += s.length; o[t === 'coastline' ? 'coast' : t].push(s.map(function(p){ return (la + p[1] / 111320).toFixed(5) + ',' + (ln + p[0] / KX).toFixed(5); }).join(' ')); } cur = []; };
+      if(t === 'beach') { cur = P; put(); return; }
+      P.forEach(function(p, i){ var near = [i - 1, i, i + 1].some(function(q){ return P[q] && Math.hypot(P[q][0], P[q][1]) < R + 900; }); if(near) cur.push(p); else put(); }); put(); });
+    c.coastBusy = false; Object.assign(d, o); ymLocalSet(ck, d);
+    YM_COL.doc(ymDocId(ck)).set(o, { merge: true }).catch(function(e){ console.warn('kust spara', e); });
+    if(o.coast.length && _ym[ck] && _ym[ck].data === d) { ymCoastAdd(course, d); if(cb) try { cb(); } catch(e) {} }
+  }).catch(function(e){ c.coastBusy = false; _ymCoastErr[ck] = Date.now(); console.warn('kust', e); });
+}
+var _ymCoastErr = {};
+function ymThin(P, eps) { // Douglas–Peucker
+  if(P.length < 3) return P.slice(); var keep = {}, st = [[0, P.length - 1]]; keep[0] = keep[P.length - 1] = 1;
+  while(st.length) { var s = st.pop(), a = P[s[0]], b = P[s[1]], dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, m = 0, k = -1; for(var i = s[0] + 1; i < s[1]; i++) { var t = l ? Math.max(0, Math.min(1, ((P[i][0] - a[0]) * dx + (P[i][1] - a[1]) * dy) / l)) : 0, q = Math.hypot(a[0] + t * dx - P[i][0], a[1] + t * dy - P[i][1]); if(q > m) { m = q; k = i; } } if(m > eps) { keep[k] = 1; st.push([s[0], k], [k, s[1]]); } }
+  return P.filter(function(p, i){ return keep[i]; });
+}
+// Havets form i ett rutnät: tecknet på avståndet till närmaste strandlinje, sedan konturen. Ger slutna ytor med vattnet inuti.
+function ymSeaPoly(L, x0, x1, y0, y1, st) {
+  var S = []; L.forEach(function(g){ for(var i = 1; i < g.length; i++) { var a = g[i - 1], b = g[i]; if(a[0] === b[0] && a[1] === b[1]) continue; if(Math.max(a[0], b[0]) < x0 - 900 || Math.min(a[0], b[0]) > x1 + 900 || Math.max(a[1], b[1]) < y0 - 900 || Math.min(a[1], b[1]) > y1 + 900) continue; S.push([a[0], a[1], b[0] - a[0], b[1] - a[1], Math.hypot(b[0] - a[0], b[1] - a[1])]); } }); if(!S.length) return [];
+  var sd = function(x, y){ var m = 1e18, w = 0, v = 1; for(var i = 0; i < S.length; i++) { var s = S[i], px = x - s[0], py = y - s[1], t = (px * s[2] + py * s[3]) / (s[4] * s[4]); t = t < 0 ? 0 : t > 1 ? 1 : t; var dx = px - t * s[2], dy = py - t * s[3], q = dx * dx + dy * dy, cr = (s[2] * py - s[3] * px) / s[4]; if(q < m - 1e-4 || (q < m + 1e-4 && Math.abs(cr) > w)) { m = Math.min(m, q); w = Math.abs(cr); v = cr >= 0 ? 1 : -1; } } return v * Math.sqrt(m); };
+  var nx = Math.ceil((x1 - x0) / st) + 1, ny = Math.ceil((y1 - y0) / st) + 1, V = new Float32Array(nx * ny), B = 5, i, j, any = false;
+  for(j = 0; j < ny; j += B) for(i = 0; i < nx; i += B) { var c = sd(x0 + (i + 2) * st, y0 + (j + 2) * st), far = Math.abs(c) > st * 4.5; for(var b = j; b < Math.min(ny, j + B); b++) for(var a = i; a < Math.min(nx, i + B); a++) { var z = far ? c : sd(x0 + a * st, y0 + b * st); if(!a || !b || a === nx - 1 || b === ny - 1) z = Math.max(.01, Math.abs(z)); if(z < 0) any = true; V[b * nx + a] = z; } } if(!any) return [];
+  var nxt = {}, pt = {}, edge = function(a, b){ var k = a < b ? a + '_' + b : b + '_' + a; if(!pt[k]) { var t = V[a] / (V[a] - V[b]); if(Math.abs(V[a] - V[b]) > 3 * st) t = .5; var ax = a % nx, ay = (a / nx) | 0, bx = b % nx, by = (b / nx) | 0; pt[k] = [x0 + (ax + (bx - ax) * t) * st, y0 + (ay + (by - ay) * t) * st]; } return k; };
+  for(j = 0; j < ny - 1; j++) for(i = 0; i < nx - 1; i++) { var o = j * nx + i, C = [o, o + 1, o + nx + 1, o + nx], E = []; for(var e = 0; e < 4; e++) { var p = C[e], q = C[(e + 1) % 4], s0 = V[p] < 0, s1 = V[q] < 0; if(s0 !== s1) E.push([s0 ? 0 : 1, edge(p, q)]); } for(e = 0; e < E.length; e++) if(!E[e][0]) nxt[E[e][1]] = E[(e + 1) % E.length][1]; }
+  var out = [], used = {}; Object.keys(nxt).forEach(function(k){ if(used[k]) return; var g = [], q = k, A = 0; while(q && !used[q]) { used[q] = 1; g.push(pt[q]); q = nxt[q]; } g.forEach(function(p, i){ var r = g[(i + 1) % g.length]; A += (p[0] * r[1] - r[0] * p[1]) / 2; }); if(A > 250) out.push(ymThin(g, .8)); });
+  return out;
+}
+function ymCoastAdd(course, d) {
+  if(!d || !d.coast || !d.coast.length || d._sea) return; try { Object.defineProperty(d, '_sea', { value: 1, enumerable: false }); } catch(e) {}
+  var LL = function(a){ return (a || []).map(function(s){ return s.split(' ').map(function(p){ var q = p.split(','); return [+q[0], +q[1]]; }); }); }, K = LL(d.coast), B = LL(d.beach), Cf = LL(d.cliff), T = YM_CLIFF.find(function(x){ return x.re.test(course); });
+  Object.keys(d.holes).forEach(function(r){
+    var h = d.holes[r], q = d.geo[r]; if(!q || !h || !h.f || h.f.some(function(f){ return f.sea; })) return;
+    var KX = 111320 * Math.cos(q[0] * Math.PI / 180), co = Math.cos(q[2]), si = Math.sin(q[2]), W = function(g){ return g.map(function(p){ var x = (p[1] - q[1]) * KX, y = (p[0] - q[0]) * 111320; return [x * co - y * si, x * si + y * co]; }); };
+    var y9 = (h.y1 || h.len || 400), S = ymSeaPoly(K.map(W), -640, 640, -420, y9 + 720, 8); if(!S.length) return;
+    var near = Cf.map(W).some(function(g){ return g.some(function(p){ return Math.abs(p[0]) < 220 && p[1] > -120 && p[1] < y9 + 120; }); }), dep = T ? (T.h[r] || T.def) : near ? 11 : 3, S2 = function(g){ return g.map(function(p){ return (Math.round(p[0] * 10) / 10) + ',' + (Math.round(p[1] * 10) / 10); }).join(' '); };
+    var at = 0; while(at < h.f.length && h.f[at].t === 'wood') at++;
+    var add = []; B.map(W).forEach(function(g){ if(g.length < 4) return; g = ymClip(g, -640, 640, -420, y9 + 720); if(g.length > 2) add.push({ t: 'beach', o: 1, k: Math.max(2.4, dep - .5), g: S2(g) }); });
+    S.forEach(function(g){ add.push({ t: 'water', o: 1, sea: 1, k: dep, g: S2(g) }); }); h.f = h.f.slice(0, at).concat(add, h.f.slice(at));
+  });
+}
 function ymLoad(course, cb, force) {
   var ck = gbKey(course); if(!ck) return null;
   var c = _ym[ck];
   if(!force && c && (c.state === 'ok' || c.state === 'none' || c.state === 'loading')) return c;
   if(!force && c && c.state === 'err' && Date.now() - (c.t || 0) < 20000) return c;
   _ym[ck] = { state: 'loading', t: Date.now(), data: c && c.data && c.data.holes ? c.data : null };
-  var done = function(st, data, msg){ _ym[ck] = { state: st, data: ylkSea(course, data) || null, msg: msg || '', t: Date.now() }; if(cb) try { cb(); } catch(e) {} };
+  var done = function(st, data, msg){ _ym[ck] = { state: st, data: ylkSea(course, data) || null, msg: msg || '', t: Date.now() }; try { ymCoastGet(course, cb); } catch(e) { console.warn('kust', e); } if(cb) try { cb(); } catch(e) {} };
   var fresh = function(d){ return d && d.v === YM_VER && (d.holes || (d.none && d.chk === 2 && Date.now() - (d.at || 0) < 7 * 864e5)); };
   // Release 626: en sparad karta vinner alltid. Misslyckas en ny hämtning från OpenStreetMap
   // (servern är ofta upptagen) visas den sparade kartan i stället för ett fel, och en lyckad
@@ -7714,16 +7765,16 @@ var YMF_FS = [
 'float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}',
 'float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*ns(p);p=mat2(1.62,1.21,-1.21,1.62)*p+7.1;a*=.5;}return s;}',
 'vec2 uv(vec2 q){return vec2((q.x+K.z)/(2.*K.z),q.y/K.y);}',
-'float H(vec2 q){return (texture2D(M,uv(q)).r-.2)*20.;}',
+'float H(vec2 q){float r=texture2D(M,uv(q)).r;return r<.1?-2.-(.1-r)*120.:(r-.2)*20.;}', // under .1: klippor och hav, ned till -14 m
 'vec3 sky(vec2 q,vec3 r){float e=clamp(r.z,0.,1.);vec3 c=mix(vec3(1.,.60,.32),vec3(.13,.24,.50),smoothstep(.10,.80,e));vec2 b=(q+r.xy/max(.25,r.z)*70.)*.021+Q.z;float n=fb(b+fb(b*1.7)*.7);c=mix(c,vec3(1.15,.80,.55),smoothstep(.48,.78,n)*.75);return c;}',
 'float shade(vec3 p){float s=1.;float st=.7;for(int i=0;i<34;i++){vec3 q=p+L*st;if(q.z>14.5)break;float d=q.z-H(q.xy);s=min(s,.5+d/(.07*st+.25));if(s<=0.)return 0.;st+=.45+st*.045;}return smoothstep(0.,1.,clamp(s,0.,1.));}',
 'void main(){',
 ' vec2 px=gl_FragCoord.xy/K.w;float f=px.y/V.y,t=f/(1.+K.x-K.x*f),d=1.+K.x*t;vec2 g=vec2((px.x-V.z)*d/V.w,t*K.y);',
 ' vec3 C=vec3(0.,-K.y/K.x,Q.x);vec2 o=(g-C.xy)/C.z;float z=14.5,zp=z,h=0.;bool hit=false;vec2 q=g;',
-' for(int i=0;i<60;i++){q=g-o*z;h=H(q);if(h>=z){hit=true;break;}zp=z;z-=z>1.?.29:.12;if(z<-2.)break;}',
+' for(int i=0;i<100;i++){q=g-o*z;h=H(q);if(h>=z){hit=true;break;}zp=z;z-=z>1.?.29:z>-1.4?.12:.42;if(z<-14.8)break;}',
 ' if(hit){for(int i=0;i<5;i++){float m=.5*(z+zp);q=g-o*m;if(H(q)>=m)z=m;else zp=m;}}else{q=g;z=0.;}q=g-o*z;',
 ' vec4 m=texture2D(M,uv(q));vec3 alb=pow(texture2D(A,uv(q)).rgb,vec3(2.2));if(Q.y>.5&&z<1.2){vec3 b1=vec3(0.),b2=vec3(0.),b3=vec3(0.);for(int i=0;i<6;i++){float a=float(i)*1.0472+.4;vec2 o1=vec2(cos(a),sin(a));b1+=pow(texture2D(A,uv(q+o1*.55)).rgb,vec3(2.2));b2+=pow(texture2D(A,uv(q+o1*1.5)).rgb,vec3(2.2));b3+=pow(texture2D(A,uv(q+o1.yx*3.1)).rgb,vec3(2.2));}b1/=6.;b2/=6.;b3/=6.;vec3 lw=vec3(.25,.65,.10);float l0=dot(alb,lw),l1=dot(b1,lw),l2=dot(b2,lw),l3=dot(b3,lw),bs=l1*.45+l2*.55,df=(l0*.4+l1*.6)-l2,eg=smoothstep(.07,.26,abs(df)/(l2+.004)),e2=smoothstep(.10,.34,abs(l2-l3)/(l3+.004));float ln=mix(bs,l0*.4+l1*.6+df*.9,max(eg,e2*.6));vec3 cr=mix(b2*.35+b3*.65,b1,max(eg,e2)*.7);alb=max(cr*(ln/max(.004,dot(cr,lw))),vec3(.001));}vec3 p=vec3(q,z);vec3 E=normalize(C-p);float tree=smoothstep(1.2,3.,z);',
-' float e=mix(.55,.9,tree);vec2 gr=vec2(H(q+vec2(e,0.))-H(q-vec2(e,0.)),H(q+vec2(0.,e))-H(q-vec2(0.,e)))/(2.*e);',
+' float e=mix(.55,.9,tree);vec2 gr=vec2(H(q+vec2(e,0.))-H(q-vec2(e,0.)),H(q+vec2(0.,e))-H(q-vec2(0.,e)))/(2.*e);float slp=length(gr);',
 ' vec2 ro=vec2(ns(q*.045+3.)-ns(q*.045+vec2(.12,0.)+3.),ns(q*.045+3.)-ns(q*.045+vec2(0.,.12)+3.))*1.1;gr+=ro*(1.-tree);',
 ' float lf=ns(vec2(q.x*2.4+z*.9,q.y*2.4+z*1.6))+.6*ns(vec2(q.x*5.7-z*2.1,q.y*5.7+z*2.7));if(tree>.01){gr+=tree*(vec2(ns(q*2.2+z*.8),ns(q*2.2+19.+z*.8))-.5)*2.4;}else gr+=(vec2(ns(q*5.),ns(q*5.+9.))-.5)*.03;',
 // gräset växer in i fotot: ojämn kant, och fotots egna ljusa och mörka fläckar lyser igenom
@@ -7731,7 +7782,7 @@ var YMF_FS = [
 ' float cov=smoothstep(.03,.34,m.b)*(1.-tree)*smoothstep(-.45,-.08,z)*(1.-smoothstep(.2,.6,m.g));if(cov>0.){vec3 av=vec3(0.);for(int i=0;i<8;i++){float a=float(i)*.7854;av+=pow(texture2D(A,uv(q+vec2(cos(a),sin(a))*(i-(i/2)*2==0?4.5:8.))).rgb,vec3(2.2));}av=av/8.+.004;',
 '  float la=dot(av,vec3(.25,.65,.10)),dt=clamp(dot(alb,vec3(.25,.65,.10))/la,.55,1.6);float pu=smoothstep(.55,.72,m.b);vec3 fg=mix(vec3(.056,.118,.030),vec3(.128,.215,.070),pu);float lv=Q.y>.5?clamp(pow(la/.085,.42),.62,1.35):1.;',
 '  vec3 tg=fg*mix(1.,lv,.75*(1.-pu*.6))*mix(1.,dt,Q.y*mix(.75,.3,pu));tg=mix(tg,tg*normalize(av+.02)*1.732,.22*Q.y);alb=mix(alb,tg,cov*mix(Q.y>.5?.68:.95,.95,pu));}',
-' float cut=smoothstep(.12,.33,m.b)*(1.-tree),put=smoothstep(.55,.70,m.b),wat=smoothstep(.45,.75,m.g),sand=smoothstep(.6,1.,-z)*(1.-wat)*(1.-smoothstep(.02,.12,m.b));',
+' float cut=smoothstep(.12,.33,m.b)*(1.-tree),put=smoothstep(.55,.70,m.b),wat=smoothstep(.45,.75,m.g),sand=smoothstep(.6,1.,-z)*(1.-smoothstep(1.5,2.1,-z))*(1.-wat)*(1.-smoothstep(.02,.12,m.b)),rock=(1.-wat)*(1.-tree)*smoothstep(.42,.95,slp)*smoothstep(.7,2.,-z);sand*=1.-rock;',
 ' float far=clamp(V.w*K.w/d*.14,.25,1.);',
 // klippmönster: två riktningar som korsas på fairway, tätare raka drag på green. Gräset lutar åt olika håll och fångar solen olika.
 ' vec2 a1=vec2(.788,.616),a2=vec2(-.788,.616);float w1=sin(dot(q,a1)*.52),w2=sin(dot(q,a2)*.52),w3=sin(dot(q,vec2(.94,.34))*2.1);w1=clamp(w1*5.,-1.,1.);w2=clamp(w2*5.,-1.,1.);w3=clamp(w3*3.,-1.,1.);',
@@ -7740,6 +7791,7 @@ var YMF_FS = [
 ' alb*=1.+cut*(mow*.085+bl*.05*far+cl2*.20);alb=mix(alb,alb*vec3(1.10,1.02,.80),cut*clamp(cl2*2.2,0.,.6));',
 ' float rough=(1.-cut)*(1.-tree)*(1.-wat)*(1.-sand);alb*=1.+rough*cp*.20;gr+=rough*(vec2(fb(q*.8+3.),fb(q*.8+31.))-.47)*.34;gr+=cut*mow*a1*.05;',
 ' if(sand>0.){float rp=sin(dot(q,vec2(.45,.9))*6.5+ns(q*.7)*6.);gr+=sand*vec2(.45,.9)*cos(dot(q,vec2(.45,.9))*6.5+ns(q*.7)*6.)*.16;alb=mix(alb,alb*(.94+.08*rp+.16*(ns(q*11.)-.5)),sand);}',
+' if(rock>0.){float s1=fb(vec2(q.x*.30+q.y*.22,z*.55+fb(q*.12)*2.)),s2=fb(q*.9+z*.7),s3=ns(q*3.+z);vec3 rk=mix(vec3(.060,.046,.034),vec3(.30,.235,.155),smoothstep(.25,.75,s1*.6+s2*.4));rk*=.72+.5*s3;rk=mix(rk,rk*vec3(.55,.62,.60),smoothstep(-9.,-13.,z));alb=mix(alb,rk,rock*.94);gr+=rock*(vec2(fb(q*.7+z*.5),fb(q*.7+23.+z*.5))-.47)*2.6;}', // klippvägg
 ' vec3 N=normalize(vec3(-gr*mix(1.,.62,tree),1.));float sh=shade(p+N*.35+vec3(0.,0.,.12));',
 ' float ao=clamp(1.-.055*(H(q+vec2(2.6,0.))+H(q-vec2(2.6,0.))+H(q+vec2(0.,2.6))+H(q-vec2(0.,2.6))-4.*z),.18,1.12);',
 ' vec3 sun=vec3(1.,.80,.50)*2.05,amb=vec3(.40,.50,.66)*.50;float nl=max(dot(N,L),0.);vec3 c;',
@@ -7754,6 +7806,12 @@ var YMF_FS = [
 '  vec3 e2=normalize(vec3(.30*K.y,-.12*K.y,.52*K.y)-vec3(q,0.));vec3 r=reflect(-e2,n2);r.z=abs(r.z);vec3 rc=sky(q,r);float s=.8;for(int i=0;i<34;i++){vec3 b=vec3(q,0.)+r*s;if(b.z>14.5)break;float hh=H(b.xy);if(hh>b.z){vec3 ta=pow(texture2D(A,uv(b.xy)).rgb,vec3(2.2));rc=ta*(sun*.55+amb);break;}s+=.55+s*.04;}',
 '  float fr=.34+.66*pow(1.-max(dot(n2,e2),0.),3.);float cl=smoothstep(.42,.70,fb(q*vec2(.030,.018)+Q.z+wv*1.5));vec3 wc=alb*.16*(sh*.6+.5)+mix(vec3(.018,.050,.095),vec3(.20,.20,.21),cl*cl*.85)+rc*vec3(.4,.7,1.)*fr*.10;float rl=max(dot(r,L),0.);',
 '  wc+=vec3(1.,.80,.50)*sh*(pow(rl,1400.)*14.+pow(rl,220.)*1.5+pow(rl,22.)*.20);float lane=smoothstep(.50,.74,fb(q*vec2(.045,.020)+Q.z*1.7+9.)),gs=ns(q*vec2(1.3,2.6)+wv*3.);wc+=vec3(1.,.80,.48)*sh*lane*(.10+smoothstep(.55,1.,gs)*.42);',
+'  float mr=texture2D(M,uv(q)).r;if(mr<.097){float b=texture2D(M,uv(q)).b,n1=fb(q*.045+Q.z),n2b=fb(q*.22+3.),n3=ns(q*1.1);',
+'   vec3 sc=mix(vec3(.030,.155,.165),vec3(.008,.050,.115),smoothstep(.04,.62,b+(n1-.47)*.35));float wl=fb(vec2(dot(q,vec2(.8,.6))*.10,dot(q,vec2(-.6,.8))*.35)+Q.z);sc*=.80+.55*wl;',
+'   float kel=smoothstep(.60,.76,fb(q*.075+40.))*(1.-smoothstep(.45,.9,b));sc=mix(sc,sc*vec3(.62,.60,.50),kel*.7);', // tång
+'   float ph=b*17.+n1*9.,br=pow(.5+.5*sin(ph),7.)*smoothstep(.03,.14,b)*(1.-smoothstep(.28,.62,b))*smoothstep(.40,.62,n2b*.6+n1*.45);', // bränningar som följer stranden
+'   float fo=1.-smoothstep(.015,.15,b+(n2b-.47)*.24);fo=max(fo*(.35+.65*smoothstep(.25,.7,n3*.5+n2b*.55)),br*.85);',
+'   wc=sc*(.62+.55*sh)+rc*vec3(.5,.75,1.)*fr*.11+vec3(1.,.80,.50)*sh*(pow(rl,420.)*3.+pow(rl,30.)*.10);wc=mix(wc,vec3(.60,.66,.66)*(.45+.65*sh),clamp(fo,0.,1.)*.86);}',
 '  float bank=smoothstep(.45,1.,m.g);c=mix(c*.5,wc,w*mix(.6,1.,bank));}',
 // luft: lätt varmt dis längre bort, med stråk där solen når in mellan träden
 ' float hz=smoothstep(.25,1.05,t);float ry=fb(vec2(dot(q,vec2(.579,.815))*.045+Q.z,1.7));c=mix(c,vec3(.30,.27,.17),hz*(.07+.13*smoothstep(.45,.72,ry)));',
@@ -7805,7 +7863,7 @@ function ymfForest(photo, fl, cam, F, R) {
     for(Y = 0; Y < H; Y++) for(X = 0; X < W; X++) { i = Y * W + X; if(no[i] || d[i * 4 + 3] < 200) continue; var m = box(I, X, Y, r1), g0 = bgAt(X, Y); if(m > g0 * .9) continue; SD[i] = Math.sqrt(Math.max(0, box(J, X, Y, rad) - M[i] * M[i])) / Math.max(1, M[i]); if(d[i * 4 + 1] < d[i * 4 + 2] + 2) continue; if(m < g0 * .73 || (m < g0 * .88 && SD[i] > .17 && d[i * 4 + 1] >= d[i * 4])) dk[i] = 1; }
     // stora, jämna mörka fält är vatten eller ruff, inte skog. Småfläckar är skuggor.
     var sn = new Uint8Array(n); for(i = 0; i < n; i++) { if(!dk[i] || sn[i]) continue; var s1 = [i], cp = [], sS = 0; sn[i] = 1; while(s1.length) { var o1 = s1.pop(), o2 = o1 % W; cp.push(o1); sS += SD[o1]; [o2 > 0 ? o1 - 1 : -1, o2 < W - 1 ? o1 + 1 : -1, o1 - W, o1 + W].forEach(function(e){ if(e >= 0 && e < n && dk[e] && !sn[e]) { sn[e] = 1; s1.push(e); } }); } var ar = cp.length / q / q; if(ar < 9 || (ar > 350 && sS / cp.length < .035)) cp.forEach(function(e){ dk[e] = 0; }); }
-    var play = F.filter(function(f){ return (f.t === 'fairway' || f.t === 'green' || f.t === 'tee' || f.t === 'bunker' || f.t === 'water') && f.o !== 0 && !f.est && f.m.length > 2; }), T = [];
+    var play = F.filter(function(f){ return (f.t === 'fairway' || f.t === 'green' || f.t === 'tee' || f.t === 'bunker' || f.t === 'water' || f.t === 'beach') && f.o !== 0 && !f.est && f.m.length > 2; }), T = [];
     var paths = F.filter(function(f){ return f.t === 'path' || (f.t === 'building'); });
     // avstånd till kronans kant, i pixlar
     var D = new Float32Array(n), g1 = function(o, e, w){ if(D[e] + w < D[o]) D[o] = D[e] + w; };
@@ -7869,8 +7927,12 @@ function ymfRay(alb, F, T, cam, fl, D, photo, seed) {
   var E = ymfGl(); if(!E) return null; var gl = E.gl;
   try {
     var ms = Math.min(cam.hi ? 5 : 2.6, (cam.hi ? 3600 : 2000) / cam.Yl, (cam.hi ? 3600 : 2000) / (2 * fl.hw)), m = ymfCv(2 * fl.hw * ms, cam.Yl * ms), x = m.getContext('2d'), k = ms / fl.s; x.fillStyle = 'rgb(51,0,0)'; x.fillRect(0, 0, m.width, m.height); x.save(); x.scale(k, k); x.lineJoin = 'round';
-    var put = function(t, own, fill, st, w){ F.forEach(function(f){ if(f.t !== t || f.g.length < 3 || (own && !f.o)) return; ymfPath(x, f.g, true); if(st) { x.strokeStyle = st; x.lineWidth = w * fl.s; x.stroke(); ymfPath(x, f.g, true); } if(fill) { x.fillStyle = fill; x.fill(); } }); };
+    var put = function(t, own, fill, st, w){ F.forEach(function(f){ if(f.t !== t || f.sea || f.g.length < 3 || (own && !f.o)) return; ymfPath(x, f.g, true); if(st) { x.strokeStyle = st; x.lineWidth = w * fl.s; x.stroke(); ymfPath(x, f.g, true); } if(fill) { x.fillStyle = fill; x.fill(); } }); };
     var soft = function(t, col, bl, grow){ var off = m.width * 1.5 + 200; x.save(); x.shadowColor = col; x.shadowBlur = bl * ms * 2; x.shadowOffsetX = off; x.translate(-off / k, 0); x.fillStyle = x.strokeStyle = '#000'; F.forEach(function(f){ if(f.t !== t || !f.o || f.g.length < 3) return; ymfPath(x, f.g, true); x.fill(); if(grow) { x.lineWidth = grow * 2 * fl.s; x.stroke(); } }); x.restore(); };
+    var low = function(d){ return Math.max(0, Math.round(25.5 - (d - 2) * 2.125)); }, wall = function(f, bl, grow){ var off = m.width * 1.5 + 2600 * ms; x.save(); x.shadowColor = 'rgb(' + low(+f.k || 3) + ',0,0)'; x.shadowBlur = bl * ms * 2; x.shadowOffsetX = off; x.translate(-off / k, 0); x.fillStyle = x.strokeStyle = '#000'; ymfPath(x, f.g, true); x.fill(); x.lineWidth = grow * 2 * fl.s; x.stroke(); x.restore(); };
+    F.forEach(function(f){ if(f.t === 'beach' && f.g.length > 2) { var dq = +f.k || 3; wall(f, 1.5 + dq * .13, .6 + dq * .26); ymfPath(x, f.g, true); x.fillStyle = 'rgb(' + low(+f.k || 3) + ',0,0)'; x.fill(); } });
+    F.forEach(function(f){ if(!f.sea || f.g.length < 3) return; var dq = +f.k || 3; wall(f, 1.5 + dq * .13, .6 + dq * .26); });
+    F.forEach(function(f){ if(!f.sea || f.g.length < 3) return; var r0 = low(+f.k || 3); ymfPath(x, f.g, true); x.fillStyle = 'rgb(' + r0 + ',255,255)'; x.fill(); x.save(); ymfPath(x, f.g, true); x.clip(); for(var sw = 36; sw >= 0; sw--) { x.strokeStyle = 'rgb(' + r0 + ',255,' + Math.round(sw / 36 * 250) + ')'; x.lineWidth = Math.max(.5, sw * 2.2) * fl.s; ymfPath(x, f.g, true); x.stroke(); } x.restore(); });
     if(F.fw) { x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.imageSmoothingQuality = 'high'; x.drawImage(F.fw, 0, 0, m.width, m.height); x.restore(); } else soft('fairway', 'rgb(51,0,92)', 1.8); soft('tee', 'rgb(55,0,92)', .8); soft('green', 'rgb(53,0,112)', 1.3, 2.2); soft('green', 'rgb(55,0,205)', .45);
     put('water', false, 'rgb(44,255,0)', 'rgb(48,0,0)', 2.4); put('bunker', true, 'rgb(34,0,0)', 'rgb(60,0,20)', 2.6); put('building', false, 'rgb(102,0,0)'); x.restore();
     x.globalCompositeOperation = 'lighten'; var S = ymfDomes(); T.forEach(function(t, i){ var r = t[2] * ms * 1.18; x.drawImage(S[(i * 7 + Math.floor(t[2] * 13)) % 9], (t[0] - cam.cx + fl.hw) * ms - r, (cam.y1 - t[1]) * ms - r, 2 * r, 2 * r); });
@@ -7883,7 +7945,7 @@ function ymfRay(alb, F, T, cam, fl, D, photo, seed) {
 }
 function ymfPaint(out, D, h, G, cam, photo, seed) {
   var fl = ymfFlat(cam), s = fl.s, c = ymfCv(fl.w, fl.h), x = c.getContext('2d'), W = c.width, H = c.height, L = G.L.map(fl.X), R = ymfRnd(seed * 7919 + 13), i;
-  var F = (h.f || []).map(function(f){ var g = ymfPts(f.g); return { t: f.t, o: f.o, r: +f.r || 4, k: f.k, m: g, g: g.map(fl.X) }; }).filter(function(f){ return f.g.length; });
+  var F = (h.f || []).map(function(f){ var g = ymfPts(f.g); return { t: f.t, o: f.o, r: +f.r || 4, k: f.k, sea: f.sea, m: g, g: g.map(fl.X) }; }).filter(function(f){ return f.g.length; });
   var closed = function(f){ if(f.g.length > 3) { var a = f.g[0], b = f.g[f.g.length - 1]; if(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1.5 * s) f.g.pop(); } return f; }; F.forEach(function(f){ if(f.t !== 'path') closed(f); });
   var by = function(t, own){ return F.filter(function(f){ return f.t === t && (own == null || !!f.o === own) && (f.g.length > 2 || t === 'tree' || t === 'rock' || t === 'path'); }); };
   // Saknas fairway på par 4/5 ritas en ungefärlig längs spellinjen, precis som i blocket
@@ -7904,7 +7966,8 @@ function ymfPaint(out, D, h, G, cam, photo, seed) {
   // 3. vägar, vatten
   F.forEach(function(f){ if(f.t !== 'path') return; x.lineCap = x.lineJoin = 'round'; ymfPath(x, f.g, false); x.strokeStyle = 'rgba(20,18,10,.35)'; x.lineWidth = 3.6 * s; x.stroke(); ymfPath(x, f.g, false); x.strokeStyle = photo ? 'rgba(196,180,146,.28)' : 'rgba(168,150,112,.5)'; x.lineWidth = 2.2 * s; x.stroke(); });
   var inner = function(f, col, w, dx0, dy0){ x.save(); ymfPath(x, f.g, true); x.clip(); x.shadowColor = col; x.shadowBlur = w; x.shadowOffsetX = dx0; x.shadowOffsetY = dy0; x.strokeStyle = col; x.lineWidth = Math.max(1, .5 * s); ymfPath(x, f.g, true); x.stroke(); x.stroke(); x.restore(); };
-  by('water').forEach(function(f){ var ys = f.g.map(function(p){ return p[1]; }), a = Math.min.apply(null, ys), b = Math.max.apply(null, ys), gr = x.createLinearGradient(0, a, 0, b); gr.addColorStop(0, '#5C6C86'); gr.addColorStop(.45, '#34435C'); gr.addColorStop(1, '#1B2536');
+  by('beach').forEach(function(f){ x.save(); x.shadowColor = '#CDB98F'; x.shadowBlur = 4 * s; ymfPath(x, f.g, true); x.fillStyle = photo ? 'rgba(214,196,158,.72)' : '#CDB98F'; x.fill(); x.restore(); });
+  by('water').forEach(function(f){ if(f.sea) { ymfPath(x, f.g, true); x.fillStyle = '#1D4F70'; x.fill(); return; } var ys = f.g.map(function(p){ return p[1]; }), a = Math.min.apply(null, ys), b = Math.max.apply(null, ys), gr = x.createLinearGradient(0, a, 0, b); gr.addColorStop(0, '#5C6C86'); gr.addColorStop(.45, '#34435C'); gr.addColorStop(1, '#1B2536');
     x.save(); x.shadowColor = 'rgba(10,12,4,.75)'; x.shadowBlur = 5 * s; ymfPath(x, f.g, true); x.fillStyle = gr; x.fill(); x.restore(); x.save(); ymfPath(x, f.g, true); x.clip();
     var xs = f.g.map(function(p){ return p[0]; }), xa = Math.min.apply(null, xs), xb = Math.max.apply(null, xs), n = Math.min(26, 4 + (xb - xa) * (b - a) / (s * s) / 500); for(var i = 0; i < n; i++) { var cx = xa + R() * (xb - xa), cy = a + R() * (b - a), rr = (5 + R() * 16) * s, g2 = x.createRadialGradient(cx, cy, 0, cx, cy, rr); g2.addColorStop(0, 'rgba(206,190,176,' + (.05 + R() * .13).toFixed(2) + ')'); g2.addColorStop(1, 'rgba(206,190,176,0)'); x.fillStyle = g2; x.fillRect(cx - rr, cy - rr, 2 * rr, 2 * rr); } x.restore();
     inner(f, 'rgba(8,10,14,.85)', 4 * s, 0, 0); ymfPath(x, f.g, true); x.strokeStyle = 'rgba(150,138,86,.55)'; x.lineWidth = .8 * s; x.stroke(); });
@@ -7925,7 +7988,7 @@ function ymfPaint(out, D, h, G, cam, photo, seed) {
   // 5. träd: i den målade vyn placeras kronor i skogen, med långa kvällsskuggor över banan
   var T = [];
   if(!photo || ray) {
-    var play = F.filter(function(f){ return (f.t === 'fairway' || f.t === 'green' || f.t === 'tee' || f.t === 'bunker' || f.t === 'water') && f.m.length > 2; });
+    var play = F.filter(function(f){ return (f.t === 'fairway' || f.t === 'green' || f.t === 'tee' || f.t === 'bunker' || f.t === 'water' || f.t === 'beach') && f.m.length > 2; });
     by('wood').forEach(function(f){ if(f.m.length < 3) return; var a = [1e9, -1e9, 1e9, -1e9]; f.m.forEach(function(p){ a = [Math.min(a[0], p[0]), Math.max(a[1], p[0]), Math.min(a[2], p[1]), Math.max(a[3], p[1])]; });
       a[0] = Math.max(a[0], cam.cx - fl.hw); a[1] = Math.min(a[1], cam.cx + fl.hw); a[2] = Math.max(a[2], cam.y0); a[3] = Math.min(a[3], cam.y1); var gs = Math.max(7, Math.sqrt(Math.max(1, (a[1] - a[0]) * (a[3] - a[2])) / 900));
       for(var yy = a[2]; yy <= a[3]; yy += gs) for(var xx = a[0]; xx <= a[1]; xx += gs) { var q = [xx + (R() - .5) * gs * 1.1, yy + (R() - .5) * gs * 1.1], rr = gs * .52 + R() * gs * .3; if(!ymfIn(q, f.m) || play.some(function(z){ return ymfIn(q, z.m); })) continue; T.push([q[0], q[1], rr]); } });
@@ -40394,6 +40457,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (865)',
+    items: [
+      { type: 'new', text: 'Banguiden ritar havet på riktigt: blått vatten med bränningar, klippväggar ned mot havet och sandstrand. Formen hämtas från kustlinjen i OpenStreetMap första gången banan öppnas. Pebble Beach har fått höga klippor på hål 5–10.' },
+      { type: 'fix', text: 'Träd målas inte längre ute i havet.' }
+    ]
+  },
   {
     date: '2 januari 2027 (864)',
     items: [
