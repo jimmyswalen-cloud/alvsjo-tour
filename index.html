@@ -6952,6 +6952,7 @@ function cfIssues(pars, idx, coursePar) {
   var miss = []; for(var i = 1; i <= n; i++) if(!seen[i]) miss.push(i);
   if(miss.length && miss.length < n) out.push('Index ' + miss.join(', ') + ' saknas.');
   if(miss.length === n) out.push('Banan saknar index helt.');
+  if(cfAll4(pars)) out.push('Alla hål står som par 4 – par är troligen inte ifyllt.');
   if(pars.some(function(p){ return !(+p >= 3 && +p <= 6); })) out.push('Något hål saknar par.');
   if(cfSeqIdx(idx, n)) out.push('Index går 1, 2, 3 … i följd på hål 1–' + n + ' – scorekortet är troligen bara provisoriskt inmatat.'); // release 671
   return out;
@@ -7139,11 +7140,15 @@ function liveCourseCheckDone(save) {
 
 // ── 3) Admin: se och redigera banans Trackman-version (eller den riktiga) från banprofilen ──
 var _cfEd = null;
+// Release 861: kända scorekort som förifylls när banan bara har par 4 på alla hål (par och index lika hos golfisverige.com och caddee.se, hämtat 2027-01-02)
+var CF_KNOWN = [{ re: /nynäshamn.*sjö\s*[-–\/]?\s*berg/i, pars: [5,4,4,4,3,4,4,3,5,5,4,4,3,4,3,4,4,5], idx: [12,2,14,18,8,4,6,10,16,13,7,3,17,11,15,5,1,9], src: 'golfisverige.com och caddee.se' }];
 function cfEditorOpen(courseId, which, from) {
   if(!isAdmin() && from !== 'home') return; // release 671: spelare får rätta ett provisoriskt scorekort från startsidan
   var c = (courseDb || []).find(function(x){ return x.id === courseId; }); if(!c || !c.holePars || !c.holePars.length) { alert('Banan saknar scorekort.'); return; }
   var src = which === 'tm' && c.tm ? c.tm : c, n = c.holePars.length;
   _cfEd = { from: from || '', id: courseId, which: which, pars: (src.holePars || c.holePars).slice(), idx: Array.from({ length: n }, function(_, i){ return +((src.holeHcpIndex || [])[i]) || 0; }) };
+  var kn = cfAll4(_cfEd.pars) && CF_KNOWN.find(function(k){ return k.re.test(c.name) && k.pars.length === n; });
+  if(kn) { _cfEd.pars = kn.pars.slice(); _cfEd.idx = kn.idx.slice(); _cfEd.src = kn.src; }
   _afterModalClose = null; cfEditorRender();
 }
 function cfEdSet(i, k, v) { if(!_cfEd) return; if(k === 'p') _cfEd.pars[i] = v; else { var o = _cfEd.idx.indexOf(v); if(o >= 0 && o !== i) _cfEd.idx[o] = _cfEd.idx[i]; _cfEd.idx[i] = v; } cfEditorRender(); }
@@ -7153,7 +7158,7 @@ function cfEditorRender() {
   var h = '<h3 style="margin:0 0 2px"><i class="ti ti-' + (tm ? 'device-desktop' : 'flag') + '"></i> ' + (tm ? 'Trackman-version' : 'Scorekort') + '</h3>' +
     '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px">' + esc(c.name) + (tm ? ' – används i simulator-tourer. Den riktiga banan ändras inte.' : ' – den riktiga banan.') + '</p>' +
     (issues.length ? '<div style="font-size:12px;color:#8A3A00;background:#FFF1E0;border:1px solid #F0B37A;padding:8px 10px;border-radius:8px;margin-bottom:8px">' + issues.map(function(x){ return '<div><i class="ti ti-alert-triangle"></i> ' + esc(x) + '</div>'; }).join('') + '</div>' : '') +
-    '<div style="max-height:55vh;overflow:auto">' + cfGridHTML(_cfEd.pars, _cfEd.idx, 'cfEdSet') + '</div>' +
+    '<div style="max-height:55vh;overflow:auto">' + (_cfEd.src ? '<div style="font-size:12px;color:#24425E;background:#EEF4FA;border:1px solid #BBD0E6;padding:6px 8px;border-radius:8px;margin-bottom:8px"><i class="ti ti-info-circle"></i> Förifyllt från ' + esc(_cfEd.src) + '. Jämför med banans scorekort och tryck på Spara.</div>' : '') + cfGridHTML(_cfEd.pars, _cfEd.idx, 'cfEdSet') + '</div>' +
     '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap">' +
       (tm && c.tm && isAdmin() ? '<button class="btn btn-sm" style="color:#dc2626" onclick="cfEditorRemoveTm()"><i class="ti ti-trash"></i> Ta bort Trackman-version</button>' : '<span></span>') +
       '<span class="row" style="gap:8px"><button class="btn" onclick="_cfEd=null;closeModal()">Avbryt</button><button class="btn btn-primary" onclick="cfEditorSave()"><i class="ti ti-check"></i> Spara</button></span></div>';
@@ -7170,6 +7175,7 @@ function cfEditorSave() {
   var id = _cfEd.id, from = _cfEd.from; _cfEd = null; closeModal();
   try { showPushToast('Sparat', c.name); } catch(e) {}
   if(from === 'home') { setTimeout(function(){ try { renderHomeNextRoundWidget(); } catch(e) {} }, 60); return; }
+  if(from === 'stats') { setTimeout(function(){ try { renderCourseStatsView(); } catch(e) {} }, 60); return; }
   setTimeout(function(){ try { openCourseProfile(id); } catch(e) {} }, 60);
 }
 function cfEditorRemoveTm() {
@@ -11772,7 +11778,29 @@ function statsViewTabsHTML() {
 }
 
 // Release 859: samma par och index som ronden spelades på. Simulatortourer använder Trackman-kortet när banan har ett, sällskapsronder sitt eget scorekort.
+function cfAll4(p) { return !!(p && p.length >= 9 && p.every(function(x){ return +x === 4; })); }
+// Release 860: par 4 på alla hål betyder att par aldrig fyllts i – ronden räknas då inte mot par förrän scorekortet är rättat
 function statCourse(t, e) {
+  var c = statCourseRaw(t, e);
+  if(c && cfAll4(c.holePars) && t && t._casual) { var d = courseDbEntryFor(e.course); if(d && (d.holePars || []).length === c.holePars.length && !cfAll4(d.holePars)) return d; }
+  return c && cfAll4(c.holePars) ? Object.assign({}, c, { holePars: null, holeHcpIndex: null, par: null, _all4: true }) : c;
+}
+// Banor med par 4 på alla hål som har godkända ronder i valt läge
+function statsPar4Courses(mode) {
+  var m = {};
+  statsTours(mode).forEach(function(t){ var tp = tourRegulars(t); (t.events || []).forEach(function(e){
+    var c = statCourse(t, e); if(!c || !c._all4) return;
+    tp.forEach(function(p, pi){ if(!p || !getApprovedHolesForPlayerInEvent(e, pi)) return; var k = String(c.name).toLowerCase(); (m[k] || (m[k] = { id: c.id, name: c.name, tm: !!(t.simulator && !t._casual && (courseDbEntryFor(e.course) || {}).tm), n: 0 })).n++; });
+  }); });
+  return Object.keys(m).map(function(k){ return m[k]; });
+}
+function statsPar4HTML(mode) {
+  var L = []; try { L = statsPar4Courses(mode); } catch(e) { console.error('par4', e); } if(!L.length) return '';
+  return '<div style="background:#FFF1E0;border:1px solid #F0B37A;border-radius:12px;padding:12px 14px;margin-bottom:12px;color:#8A3A00;font-size:13px"><b><i class="ti ti-alert-triangle"></i> Par saknas på ' + (L.length === 1 ? 'en bana' : L.length + ' banor') + '</b>' +
+    '<div style="margin:3px 0 4px;line-height:1.4">Scorekortet har par 4 på alla hål. Ronderna räknas inte mot par förrän det är rättat.</div>' +
+    L.map(function(x){ return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0 0"><span style="flex:1;min-width:0"><b>' + esc(x.name) + '</b> · ' + x.n + (x.n === 1 ? ' rond' : ' ronder') + '</span>' + (isAdmin() && x.id ? '<button type="button" class="btn btn-sm" style="flex-shrink:0" onclick="cfEditorOpen(\'' + esc(x.id) + '\',\'' + (x.tm ? 'tm' : 'real') + '\',\'stats\')"><i class="ti ti-pencil"></i> Rätta par</button>' : '') + '</div>'; }).join('') + '</div>';
+}
+function statCourseRaw(t, e) {
   var c = courseDbEntryFor(e && e.course), h = null, ix = null;
   if(t && t._casual && e._pars && e._pars.length) { h = e._pars; ix = e._idx; }
   else if(t && t.simulator && c && c.tm && c.tm.holePars && c.tm.holePars.length) { h = c.tm.holePars; ix = c.tm.holeHcpIndex; }
@@ -12265,6 +12293,9 @@ function anHeatColor(v, ref){
 
 // ── Statistikvyn: Spelanalys (alla spelare) ─────────────────────────────────
 var AN_MIN_HOLES = 18; // minst 18 hål (eller motsv.) för att rankas i topplistorna
+var _anParSort = 'all'; // release 860: all | par3 | par4 | par5
+function anParSort(k) { _anParSort = _anParSort === k ? 'all' : k; renderCourseStatsView(); }
+function anParHead(k, l) { var on = _anParSort === k; return '<button type="button" onclick="anParSort(\'' + k + '\')" aria-pressed="' + on + '" style="font:inherit;cursor:pointer;min-height:34px;padding:0;margin:0;border-radius:8px;white-space:nowrap;text-align:' + (k === 'all' ? 'left;padding-left:2px' : 'center') + ';border:1px solid ' + (on && k !== 'all' ? '#BA7517;background:#FBF0DC;color:#7A4A08;font-weight:700' : 'transparent;background:none;color:var(--text-2);font-weight:' + (on ? 700 : 500)) + '">' + l + (on ? ' ↓' : '') + '</button>'; }
 function renderAnalysisHTML(sim) {
   var rounds = collectAnalysisRounds(sim);
   var noPutts = statsModeIsSim(sim);
@@ -12304,15 +12335,15 @@ function renderAnalysisHTML(sim) {
   h += '<div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">'+anCardHead('ti-flag-3','Snitt per hål­typ','#BA7517',
       (b3?'Par 3-kung: <strong style="color:var(--text)">'+esc(b3.name)+'</strong>':'')+(b5?' · Långhålskung: <strong style="color:var(--text)">'+esc(b5.name)+'</strong>':''), null)+
     '<div style="padding:4px 16px 8px">'+
-      '<div style="display:grid;grid-template-columns:minmax(0,1fr) 56px 56px 56px;gap:6px;font-size:11px;color:var(--text-3);padding:6px 0;border-bottom:1px solid var(--border)"><span>Spelare</span><span style="text-align:center">Par 3</span><span style="text-align:center">Par 4</span><span style="text-align:center">Par 5</span></div>'+
-      (parPs.length ? parPs.sort(function(a,b){ var sa=(a.m.par3Avg||0)+(a.m.par4Avg||0)+(a.m.par5Avg||0), sb=(b.m.par3Avg||0)+(b.m.par4Avg||0)+(b.m.par5Avg||0); return sa-sb; }).map(function(p){
+      '<div style="display:grid;grid-template-columns:minmax(0,1fr) 56px 56px 56px;gap:6px;font-size:11px;color:var(--text-3);padding:6px 0;border-bottom:1px solid var(--border)">'+anParHead('all','Spelare')+anParHead('par3','Par 3')+anParHead('par4','Par 4')+anParHead('par5','Par 5')+'</div>'+
+      (parPs.length ? parPs.sort(function(a,b){ var q=function(m){ return (m.par3.sum+m.par4.sum+m.par5.sum)/((m.par3.n+m.par4.n+m.par5.n)||1); }; if(_anParSort!=='all'){ var va=a.m[_anParSort+'Avg'], vb=b.m[_anParSort+'Avg']; if(va==null||vb==null){ if(va!=null) return -1; if(vb!=null) return 1; } else if(va!==vb) return va-vb; } return q(a.m)-q(b.m); /* release 860: snitt över alla hål */ }).map(function(p){
         var cell = function(v, best, ref){ return '<span style="text-align:center;font-size:12px;font-weight:700;padding:5px 0;border-radius:6px;background:'+anHeatColor(v, ref)+';'+(best?'outline:2px solid #D4A017;':'')+'">'+anPm(v,2)+'</span>'; };
         return '<div onclick="goToGlobalPlayerFromCourseStats(\''+esc(p.username)+'\')" style="display:grid;grid-template-columns:minmax(0,1fr) 56px 56px 56px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer">'+
           '<span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(abbreviateMiddleName(p.name))+'</span>'+
           cell(p.m.par3Avg, b3 && b3.name===p.name, ref3)+cell(p.m.par4Avg, b4 && b4.name===p.name, ref4)+cell(p.m.par5Avg, b5 && b5.name===p.name, ref5)+
         '</div>';
       }).join('') : '<div style="padding:10px 0;font-size:13px;color:var(--text-3)">Inte tillräckligt med data ännu.</div>')+
-    '</div>'+anFoot('Snitt slag över (+) eller under (−) par per hål, brutto. Grön = bättre än gruppens snitt, röd = sämre. Guldram = bäst i gruppen.')+'</div>';
+    '</div>'+anFoot('Snitt slag över (+) eller under (−) par per hål, brutto. Grön = bättre än gruppens snitt, röd = sämre. Guldram = bäst i gruppen. Tryck på Par 3, Par 4 eller Par 5 för att sortera, och på Spelare för snittet över alla hål.')+'</div>';
 
   // 6. Bounce-back
   var bbRows = ps.filter(function(p){ return p.m.bbOpp >= 5; }).map(function(p){ return row(p, p.m.bbPct, anPct(p.m.bbPct), p.m.bbOk+' av '+p.m.bbOpp+' tillfällen'); });
@@ -12585,7 +12616,7 @@ function renderCourseStatsView() {
     var simSel = courseStatsModeKey();
     var body = _statsView === 'score' ? renderScoreStatsHTML(simSel) : _statsView === 'analys' ? renderAnalysisHTML(simSel) : renderH2HHTML(simSel);
     if(_statsView === 'score' && statsModeIsCasual(simSel)) { try { body += casualContestStatsHTML(); } catch(e) {} }
-    el.innerHTML = (_statsBoardMode && !_statsCoursesOnly ? statsBoardChipHTML() : statsViewTabsHTML() + courseStatsModeChooserHTML()) + body;
+    el.innerHTML = (_statsBoardMode && !_statsCoursesOnly ? statsBoardChipHTML() : statsViewTabsHTML() + courseStatsModeChooserHTML()) + (_statsView === 'h2h' ? '' : statsPar4HTML(simSel)) + body;
     return;
   }
 
@@ -27434,7 +27465,7 @@ function resultBothValues(e, pi, r) {
     entry.brutto = entry.holes.reduce(function(a, h){ return a + Number(h); }, 0);
   }
   if(!(entry.score > 0)) return { netto: null, poang: null };
-  var both = computeRoundBothResults(e, entry, eventCourse(e));
+  var both = computeRoundBothResults(e, entry, (function(c){ return c && cfAll4(c.holePars) ? null : c; })(eventCourse(e)));
   return { netto: (both.netto != null && both.netto > 0) ? both.netto : null, poang: both.poangEst ? null : both.poang };
 }
 
@@ -34005,7 +34036,7 @@ function computeCourseHoleStats(courseName) {
   var course = (courseDb||[]).find(function(c){ return c.name.toLowerCase()===(courseName||'').trim().toLowerCase(); });
   var counts = emptyHoleCounts();
   var totalHolesPlayed = 0;
-  if(course && course.holePars && course.holePars.length) {
+  if(course && course.holePars && course.holePars.length && !cfAll4(course.holePars)) {
     clubTours().forEach(function(t){ if(isSimTour(t)) return; // simulatorgolf räknas aldrig in i statistik
       var players = tourRegulars(t);
       (t.events||[]).forEach(function(e){
@@ -34145,7 +34176,7 @@ function computePlayerHoleStats(username, sim) {
       var course = statCourse(t, e);
       var entry = getApprovedHolesForPlayerInEvent(e, pi);
       if(!entry || !course || !course.holePars || !course.holePars.length) { // release 832: säg till om en spelad rond inte kan räknas
-        if(entry || getApprovedScoreForPlayerInEvent(e, pi)) missed.push({ name: e.name || e.course || 'Rond', why: entry ? 'banan saknar par i bandatabasen' : 'inget scorekort hål för hål' }); return;
+        if(entry || getApprovedScoreForPlayerInEvent(e, pi)) missed.push({ name: e.name || e.course || 'Rond', why: entry ? (course && course._all4 ? 'banan har par 4 på alla hål, par behöver rättas' : 'banan saknar par i bandatabasen') : 'inget scorekort hål för hål' }); return;
       }
       var before = totalHolesPlayed;
       entry.holes.forEach(function(gross, idx){
@@ -34163,7 +34194,7 @@ function computePlayerHoleCategoryLeaders(categoryKey) {
   clubTours().forEach(function(t){ if(isSimTour(t)) return; // simulatorgolf räknas aldrig in i statistik
     var players = tourRegulars(t);
     (t.events||[]).forEach(function(e){
-      var course = eventCourse(e);
+      var course = statCourse(t, e);
       if(!course || !course.holePars) return;
       players.forEach(function(p, pi){
         if(!p) return;
@@ -40321,6 +40352,21 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (861)',
+    items: [
+      { type: 'improve', text: 'Nynäshamn Sjö-Berg: när du trycker Rätta par är rätt par och index redan ifyllda. Jämför med banans scorekort och spara.' }
+    ]
+  },
+  {
+    date: '2 januari 2027 (860)',
+    items: [
+      { type: 'fix', text: 'Ronder på banor där alla hål står som par 4 räknas inte längre mot par, eftersom par då aldrig har fyllts i. De gav fel GIR, scrambling, birdies och snitt per håltyp.' },
+      { type: 'new', text: 'Scorestatistik och Spelanalys visar vilka banor som saknar par. Admin kan trycka Rätta par, och statistiken räknas om direkt.' },
+      { type: 'new', text: 'Snitt per håltyp: tryck på Par 3, Par 4 eller Par 5 för att sortera listan med bäst överst.' },
+      { type: 'improve', text: 'Appen varnar när ett scorekort har par 4 på alla hål, även innan rundan startar. Snitt per håltyp sorteras efter snittet över alla hål.' }
+    ]
+  },
   {
     date: '2 januari 2027 (859)',
     items: [
