@@ -6986,14 +6986,14 @@ function cfMissingCardRender() {
   var f = _cfm, tot = f.pars.reduce(function(a, b){ return a + (+b || 0); }, 0), missing = f.idx.filter(function(v){ return !v; }).length;
   var issues = cfIssues(f.pars, f.idx, null).filter(function(x){ return !/saknar index/i.test(x) || !missing; });
   var html = '<div id="cfm-body"><h3 style="margin:0 0 2px"><i class="ti ti-list-numbers"></i> Fyll i scorekortet</h3>' +
-    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px"><b>' + esc(f.name) + '</b> saknar scorekort i bandatabasen. Fyll i par och index ' + (f.sim ? 'från Trackman-skärmen' : 'från scorekortet') + ' – sedan startar live scoring.</p>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px"><b>' + esc(f.name) + '</b> saknar scorekort i bandatabasen. Fyll i par och index ' + (f.sim ? 'från Trackman-skärmen' : 'från scorekortet') + '' + (f.plain ? '.' : ' – sedan startar live scoring.') + '</p>' +
     '<div class="row" style="gap:6px;margin-bottom:8px;align-items:center"><span style="font-size:12px;color:var(--text-2)">Antal hål:</span>' + [9, 18].map(function(n){ return '<button type="button" class="btn btn-sm' + (f.n === n ? ' btn-primary' : '') + '" onclick="cfMissingHoles(' + n + ')">' + n + '</button>'; }).join('') + '<span style="margin-left:auto;font-size:12px;font-weight:700">Par ' + tot + '</span></div>' +
     (f.src ? '<div style="font-size:12px;color:#24425E;background:#EEF4FA;border:1px solid #BBD0E6;padding:6px 8px;border-radius:8px;margin-bottom:8px"><i class="ti ti-info-circle"></i> ' + esc(f.src) + '</div>' : '') +
     (missing ? '<div style="font-size:12px;color:#8A3A00;margin-bottom:6px">' + missing + ' hål saknar index.</div>' : '') +
     (issues.length && !missing ? '<div style="font-size:12px;color:#8A3A00;background:#FFF1E0;border:1px solid #F0B37A;padding:6px 8px;border-radius:8px;margin-bottom:8px">' + issues.map(esc).join('<br>') + '</div>' : '') +
     '<div style="max-height:52vh;overflow:auto">' + cfGridHTML(f.pars, f.idx, 'cfMissingSet') + '</div>' +
     '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px"><button class="btn" onclick="_cfm=null;closeModal()">Avbryt</button>' +
-    '<button class="btn btn-primary" onclick="cfMissingSave()"' + (missing ? ' disabled' : '') + '><i class="ti ti-check"></i> Spara och starta</button></div></div>';
+    '<button class="btn btn-primary" onclick="cfMissingSave()"' + (missing ? ' disabled' : '') + '><i class="ti ti-check"></i> ' + (f.plain ? 'Spara' : 'Spara och starta') + '</button></div></div>';
   var box = document.getElementById('cfm-body');
   if(box) { var sc = box.querySelector('[style*="max-height"]'), top = sc ? sc.scrollTop : 0; box.outerHTML = html; var sc2 = document.querySelector('#cfm-body [style*="max-height"]'); if(sc2) sc2.scrollTop = top; }
   else showModal(html, true, true);
@@ -11794,6 +11794,47 @@ function statsPar4Courses(mode) {
   }); });
   return Object.keys(m).map(function(k){ return m[k]; });
 }
+// Release 862: går igenom scorekortet för varje bana som spelats i klubbhuset (tour, sällskap, simulator)
+function statsCardCheck() {
+  var m = {}, kinds = [[false, 'tour'], ['casual', 'sällskap'], [true, 'simulator']];
+  kinds.forEach(function(k){ statsTours(k[0]).forEach(function(t){ if(k[0] === true && t._casual) { /* simulatorronder i sällskap räknas till simulator */ }
+    var tp = tourRegulars(t);
+    (t.events || []).forEach(function(e){ var nm = String(e.course || '').trim(); if(!nm) return; var n = 0, no = 0;
+      tp.forEach(function(p, pi){ if(!p) return; var sc = getApprovedScoreForPlayerInEvent(e, pi); if(!sc || !(sc.score > 0)) return; n++; if(!getApprovedHolesForPlayerInEvent(e, pi)) no++; });
+      if(!n) return;
+      var c = courseDbEntryFor(nm), tm = !!(t.simulator && c && c.tm && (c.tm.holePars || []).length), key = nm.toLowerCase() + (tm ? '|tm' : '');
+      var x = m[key] || (m[key] = { name: (c && c.name) || nm, id: c && c.id, tm: tm, card: c ? (tm ? c.tm : c) : null, par: c && c.par, n: 0, no: 0, kinds: {} });
+      x.n += n; x.no += no; x.kinds[k[1]] = (x.kinds[k[1]] || 0) + n;
+    }); }); });
+  return Object.keys(m).map(function(k){ var x = m[k], hp = (x.card && x.card.holePars) || [], ix = ((x.card && x.card.holeHcpIndex) || []).slice(0, hp.length).map(Number);
+    if(!hp.length) { x.lvl = 2; x.why = ['Banan saknar scorekort.']; }
+    else { var full = Array.from({ length: hp.length }, function(_, i){ return ix[i] || 0; }); x.why = cfIssues(hp.map(Number), full, x.tm ? null : x.par); x.lvl = cfAll4(hp) || hp.some(function(p){ return !(+p >= 3 && +p <= 6); }) ? 2 : x.why.length ? 1 : 0; }
+    return x; }).sort(function(a, b){ return b.lvl - a.lvl || b.n - a.n || a.name.localeCompare(b.name, 'sv'); });
+}
+function statsCardBtnHTML() {
+  if(!isAdmin()) return ''; var L = []; try { L = statsCardCheck(); } catch(e) { console.error('kortkontroll', e); return ''; } if(!L.length) return '';
+  var b = L.filter(function(x){ return x.lvl; }).length;
+  return '<button type="button" class="btn" style="width:100%;margin-bottom:12px;justify-content:space-between;text-align:left;' + (b ? 'border-color:#F0B37A;color:#8A3A00' : '') + '" onclick="openStatsCardCheck()"><span><i class="ti ti-list-check"></i> Scorekort bakom statistiken</span><b>' + (b ? b + ' att kontrollera' : 'Alla ' + L.length + ' OK') + ' <i class="ti ti-chevron-right"></i></b></button>';
+}
+function openStatsCardCheck() {
+  var L = statsCardCheck();
+  var row = function(x){ var col = ['#14653A', '#8A5A00', '#A11D1D'][x.lvl], ic = ['ti-circle-check', 'ti-alert-triangle', 'ti-circle-x'][x.lvl];
+    return '<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border)"><i class="ti ' + ic + '" style="font-size:20px;color:' + col + ';flex-shrink:0"></i><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:700">' + esc(x.name) + (x.tm ? ' <span style="font-size:11px;font-weight:600;color:#534AB7">Trackman-kort</span>' : '') + '</div>' +
+      '<div style="font-size:12px;color:var(--text-3)">' + Object.keys(x.kinds).map(function(k){ return x.kinds[k] + ' ' + k; }).join(' · ') + (x.no ? ' · ' + x.no + ' utan slag per hål' : '') + '</div>' +
+      x.why.map(function(w){ return '<div style="font-size:12px;color:' + col + ';margin-top:2px;line-height:1.35">' + esc(w) + '</div>'; }).join('') + '</div>' +
+      (x.lvl ? '<button type="button" class="btn btn-sm" style="flex-shrink:0" onclick="statsCardFix(' + L.indexOf(x) + ')"><i class="ti ti-pencil"></i> Rätta</button>' : '') + '</div>'; };
+  var sec = function(l, t, s){ var a = L.filter(function(x){ return x.lvl === l; }); return a.length ? '<div style="font-size:13px;font-weight:700;margin:14px 0 2px">' + t + ' (' + a.length + ')</div><div style="font-size:12px;color:var(--text-2);line-height:1.4">' + s + '</div>' + a.map(row).join('') : ''; };
+  window._statsCards = L;
+  showModal('<h3 style="margin:0 0 4px"><i class="ti ti-list-check"></i> Scorekort bakom statistiken</h3><p style="font-size:13px;color:var(--text-2);margin:0">Alla banor med godkända ronder i klubbhuset. Siffrorna är antal ronder.</p>' +
+    sec(2, 'Fel i par', 'Ronderna räknas inte mot par förrän kortet är rättat.') + sec(1, 'Bör kontrolleras', 'Fel index påverkar poäng per hål på korten. Fel par påverkar GIR, birdies och snitt.') + sec(0, 'Ser rätt ut', 'Par och index är ifyllda och rimliga. Appen kan inte veta om de stämmer med banans riktiga kort.') +
+    '<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn btn-primary" onclick="closeModal()">Stäng</button></div>', true, true);
+}
+function statsCardFix(i) {
+  var x = (window._statsCards || [])[i]; if(!x) return;
+  if(x.id && x.card && (x.card.holePars || []).length) { cfEditorOpen(x.id, x.tm ? 'tm' : 'real', 'stats'); return; }
+  cfMissingCardOpen({ course: x.name }, function(){ try { renderCourseStatsView(); } catch(e) {} openStatsCardCheck(); });
+  if(_cfm) { _cfm.plain = true; cfMissingCardRender(); }
+}
 function statsPar4HTML(mode) {
   var L = []; try { L = statsPar4Courses(mode); } catch(e) { console.error('par4', e); } if(!L.length) return '';
   return '<div style="background:#FFF1E0;border:1px solid #F0B37A;border-radius:12px;padding:12px 14px;margin-bottom:12px;color:#8A3A00;font-size:13px"><b><i class="ti ti-alert-triangle"></i> Par saknas på ' + (L.length === 1 ? 'en bana' : L.length + ' banor') + '</b>' +
@@ -12616,7 +12657,7 @@ function renderCourseStatsView() {
     var simSel = courseStatsModeKey();
     var body = _statsView === 'score' ? renderScoreStatsHTML(simSel) : _statsView === 'analys' ? renderAnalysisHTML(simSel) : renderH2HHTML(simSel);
     if(_statsView === 'score' && statsModeIsCasual(simSel)) { try { body += casualContestStatsHTML(); } catch(e) {} }
-    el.innerHTML = (_statsBoardMode && !_statsCoursesOnly ? statsBoardChipHTML() : statsViewTabsHTML() + courseStatsModeChooserHTML()) + (_statsView === 'h2h' ? '' : statsPar4HTML(simSel)) + body;
+    el.innerHTML = (_statsBoardMode && !_statsCoursesOnly ? statsBoardChipHTML() : statsViewTabsHTML() + courseStatsModeChooserHTML()) + (_statsView === 'h2h' ? '' : statsPar4HTML(simSel) + statsCardBtnHTML()) + body;
     return;
   }
 
@@ -40352,6 +40393,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (862)',
+    items: [
+      { type: 'new', text: 'Admin: Scorekort bakom statistiken, i Scorestatistik och Spelanalys. Listan visar alla banor ni har spelat på och vilka scorekort som saknas eller ser fel ut, till exempel par 4 på alla hål, index i följd eller fel parsumma. Tryck Rätta för att ändra direkt.' }
+    ]
+  },
   {
     date: '2 januari 2027 (861)',
     items: [
