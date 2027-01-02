@@ -10973,7 +10973,7 @@ function auditAndRepairOomPoints() {
       if(!e.closed || e.isFinal || !e.results || !e.results.length) return;
       var mult = e.isMajor ? 1.5 : 1;
       e.results.forEach(function(r, idx){
-        var correct = Math.round(((t.pointsScale && t.pointsScale[idx])||0) * mult * 10) / 10;
+        var correct = rowOut(t, r) ? 0 : Math.round(((t.pointsScale && t.pointsScale[idx])||0) * mult * 10) / 10;
         var stored = r.points || 0;
         if(stored !== correct) {
           var p = t.players[r.pi];
@@ -11373,7 +11373,7 @@ function computeScoreStats(sim) { // sim = statistikläge (se statsTours)
   var players = {}; // username -> {name, username, holes, rounds, counts}
   var totals = emptyHoleCounts(), totalHoles = 0, totalRounds = 0;
   statsTours(sim).forEach(function(t){
-    var tp = getPlayersForTour(t);
+    var tp = tourRegulars(t);
     (t.events||[]).forEach(function(e){
       var course = courseDbEntryFor(e.course);
       if(!course || !course.holePars || !course.holePars.length) return;
@@ -11404,7 +11404,7 @@ function computeScoreStats(sim) { // sim = statistikläge (se statsTours)
 function computeAllPuttStats(mode) {
   var by = {};
   statsTours(mode || false).forEach(function(t){
-    var tp = getPlayersForTour(t);
+    var tp = tourRegulars(t);
     (t.events||[]).forEach(function(e){
       tp.forEach(function(p, pi){
         if(!p) return;
@@ -11473,7 +11473,7 @@ function buildPuttLeaderboardHTML(mode) {
 function collectAnalysisRounds(sim, allClubs) {
   var rounds = [];
   statsTours(sim, allClubs).forEach(function(t){
-    var tp = getPlayersForTour(t);
+    var tp = tourRegulars(t);
     (t.events||[]).forEach(function(e){
       var course = courseDbEntryFor(e.course);
       var pars = (course && course.holePars && course.holePars.length) ? course.holePars.map(Number) : null;
@@ -11769,7 +11769,7 @@ function majorYearSuffix(e, t) { var y = majorYear(e, t); return y ? ' ' + y : '
 function computeMajorWins(sim) {
   var by = {}, majorsPlayed = 0;
   statsTours(sim).forEach(function(t){
-    var players = getPlayersForTour(t);
+    var players = tourRegulars(t);
     (t.events||[]).forEach(function(e){
       if(!e.isMajor || !e.closed || !e.results || !e.results.length) return;
       majorsPlayed++;
@@ -12186,7 +12186,7 @@ function renderCourseStatsView() {
   // Banorna får statistik från ALLA klubbhus (antal rundor, snitt, hål för hål), men banrekord
   // och spelarlistan visar bara spelare man delar klubbhus med (rd.known).
   statsTours(simMode, true).forEach(function(t){
-    var players = getPlayersForTour(t);
+    var players = tourRegulars(t);
     var tClub = itemClub(t);
     // Finaler räknas in som vanliga rundor (rått resultat, inte det justerade med
     // försprång) - de spelas ju på en riktig bana. Tidigare filtrerades de bort här,
@@ -13136,6 +13136,91 @@ function getTour() {
 
 // Players for a tour = all users with access to it, sorted by username for stable indexing.
 // Admin accounts are excluded (they manage, they don't play in the OoM by default).
+// ===== Release 833: GÄSTER I TOUREN =====
+// t.guests = { nyckel: { name, hcp, gender, by, at } }. Gästen får ett vanligt spelarindex (pi) via playerIndexMap,
+// så anmälan, bollar och scorekort fungerar som för alla andra. Gästen har inget konto och räknas aldrig i statistiken.
+// Om inte t.guestsCompete är på står gästen utom tävlan: sist i resultatet, utan OoM-poäng, avgift och vinster.
+function guestKeyOf(t, pi) { if(!t || !t.guests) return null; var m = t.playerIndexMap || {}; return Object.keys(t.guests).find(function(k){ return m[k] === Number(pi); }) || null; }
+function guestOut(t, pi) { return !!(t && !t.guestsCompete && guestKeyOf(t, pi)); }
+function rowOut(t, r) { return !!r && (!!r.guest || guestOut(t, r.pi)); }
+function guestsLast(t, rows) { if(!rows) return rows; var a = rows.filter(function(r){ return !rowOut(t, r); }), b = rows.filter(function(r){ return rowOut(t, r); }); if(b.length) a.concat(b).forEach(function(r, i){ rows[i] = r; }); return rows; }
+function tourMembers(t) { return getPlayersForTour(t).map(function(p, pi){ return p && p.guest && !t.guestsCompete ? undefined : p; }); } // OoM, avgift och prispott
+function tourRegulars(t) { return getPlayersForTour(t).map(function(p){ return p && p.guest ? undefined : p; }); } // statistik
+function guestTag(on) { return on ? ' <span style="display:inline-block;font-size:10px;font-weight:700;background:#E8EEF8;color:#2F4F86;border-radius:8px;padding:1px 6px;vertical-align:1px">Gäst</span>' : ''; }
+function guestPisOut(t, pi, scoresOnly) {
+  return (t.events || []).some(function(e){
+    var has = function(a){ return (a || []).some(function(x){ return x && x.pi === pi; }); };
+    if(has(e.results) || has(e.scoreSubmissions)) return true; if(scoresOnly) return false;
+    return has(e.registrations) || (e.registrations || []).indexOf(pi) >= 0 || (e.teeGroups || []).some(function(g){ return (g.playerPis || []).indexOf(pi) >= 0; }) ||
+      (e.sideBets || []).some(function(s){ return s.payments && s.payments[pi]; });
+  }) || (!scoresOnly && !!(t.payments && t.payments[pi]));
+}
+function guestsAllowed(t) { return !!t && !isRyderTour(t) && !isEclecticTour(t) && !t._casual; }
+function guestSectionHTML(t) {
+  if(!isAdmin() || !guestsAllowed(t) || isTourConcluded(t)) return '';
+  var n = Object.keys(t.guests || {}).length, lock = (t.events || []).some(function(e){ return e.closed; });
+  return '<div class="card" style="margin-bottom:14px;padding:14px 16px"><div style="display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600"><i class="ti ti-user-question" style="color:var(--green-dark)"></i> Gäster' + (n ? ' (' + n + ')' : '') + '</div>' +
+    '<div style="font-size:12px;color:var(--text-2);margin-top:2px">Spelar utan konto. ' + (t.guestsCompete ? 'Tävlar om poäng och vinster.' : 'Syns i resultatet men får inga poäng eller vinster.') + '</div></div>' +
+    '<button class="btn btn-sm btn-primary" style="flex-shrink:0" onclick="guestEdit()"><i class="ti ti-plus"></i> Lägg till gäst</button></div>' +
+    (n || t.guestsCompete ? '<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:12px 0 0;font-weight:400' + (lock ? ';opacity:.55' : ';cursor:pointer') + '"><input type="checkbox" style="width:20px;height:20px;margin:0;flex:none"' + (t.guestsCompete ? ' checked' : '') + (lock ? ' disabled' : '') + ' onchange="guestCompete(this.checked)"> Gäster tävlar om poäng och vinster</label>' +
+      (lock ? '<div style="font-size:11px;color:var(--text-3);margin-top:4px">Valet är låst eftersom en deltävling är stängd.</div>' : '') : '') + '</div>';
+}
+function guestCompete(on) {
+  var t = getTour(); if(!isAdmin() || !t || (t.events || []).some(function(e){ return e.closed; })) return renderPlayers();
+  if(on && !confirm('Ska gäster tävla om poäng och vinster?\n\nDe räknas då som alla andra i Order of Merit och ska betala touravgiften.')) return renderPlayers();
+  t.guestsCompete = !!on; save(); renderPlayers(); renderOOM();
+}
+function guestEdit(key) {
+  var t = getTour(); if(!isAdmin() || !guestsAllowed(t)) return; var g = key ? (t.guests || {})[key] : null; if(key && !g) return;
+  showModal('<h3>' + (g ? 'Ändra gäst' : 'Lägg till gäst') + '</h3>' +
+    '<div class="field"><label>Namn</label><input id="gu-name" type="text" maxlength="60" autocomplete="off" autocapitalize="words" value="' + esc(g ? g.name : '') + '" placeholder="För- och efternamn"></div>' +
+    '<div class="row" style="gap:12px;align-items:flex-start"><div class="field" style="flex:1"><label>HCP</label><input id="gu-hcp" type="text" inputmode="text" autocomplete="off" value="' + (g ? fmtHcp(g.hcp) : '') + '" placeholder="t.ex. 18,4"></div>' +
+    '<div class="field" style="flex:1"><label>Kön</label><select id="gu-sex"><option value="man">Man</option><option value="kvinna"' + (g && g.gender === 'kvinna' ? ' selected' : '') + '>Kvinna</option></select></div></div>' +
+    (g ? '' : '<p style="font-size:12px;color:var(--text-2);margin:0 0 12px">Anmäl sedan gästen till deltävlingen under Anmälningar och lägg hen i en boll. Någon annan i bollen för scorekortet.</p>') +
+    '<div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" onclick="closeModal()">Avbryt</button><button class="btn btn-primary" onclick="guestSave(' + (g ? '\'' + esc(key) + '\'' : '') + ')">' + (g ? 'Spara' : 'Lägg till') + '</button></div>');
+}
+function guestSave(key) {
+  var t = getTour(); if(!isAdmin() || !guestsAllowed(t)) return;
+  var nm = document.getElementById('gu-name').value.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim(), raw = document.getElementById('gu-hcp').value.trim().replace(',', '.'), hcp = parseFloat(raw);
+  if(!nm) { alert('Skriv gästens namn.'); return; }
+  if(!/^[+-]?\d+(\.\d+)?$/.test(raw) || Math.abs(hcp) > 54) { alert('Skriv ett HCP mellan +10 och 54, t.ex. 18,4.'); return; }
+  if(raw.charAt(0) === '+') hcp = -hcp; if(hcp < -10) { alert('Skriv ett HCP mellan +10 och 54, t.ex. 18,4.'); return; }
+  if(getPlayersForTour(t).some(function(p){ return p && p.username !== key && String(p.name).toLowerCase() === nm.toLowerCase(); }) && !confirm('Det finns redan en spelare som heter ' + nm + ' i touren. Fortsätta ändå?')) return;
+  var k = key || 'gast_' + uid(), old = (t.guests || {})[k] || {}; if(!t.guests) t.guests = {};
+  t.guests[k] = { name: nm, hcp: Math.round(hcp * 10) / 10, gender: document.getElementById('gu-sex').value, by: old.by || (currentUser && currentUser.username) || '', at: old.at || Date.now() };
+  getPlayersForTour(t); save(); closeModal(); renderPlayers(); renderOOM();
+}
+function guestRemove(key) {
+  var t = getTour(), g = t && (t.guests || {})[key]; if(!isAdmin() || !g) return; var pi = (t.playerIndexMap || {})[key];
+  if(guestPisOut(t, pi, true)) { alert(g.name + ' har redan ett resultat i touren och kan inte tas bort.'); return; }
+  if(!confirm('Ta bort gästen ' + g.name + '? Anmälningar och platser i bollar tas också bort.')) return;
+  (t.events || []).forEach(function(e){
+    if(e.registrations) e.registrations = e.registrations.filter(function(r){ return r && typeof r === 'object' ? r.pi !== pi : r !== pi; });
+    try { pruneUnregisteredFromTeeGroups(e); } catch(x) {}
+  });
+  if(t.payments) delete t.payments[pi];
+  delete t.guests[key]; save(); renderPlayers(); renderOOM(); // platsen i playerIndexMap behålls, så att indexet aldrig återanvänds
+}
+// Gästen har skaffat konto: kontot tar över gästens index, så att anmälningar och ronder följer med
+function guestLinkOpen(key) {
+  var t = getTour(), g = t && (t.guests || {})[key]; if(!isAdmin() || !g) return;
+  var us = clubUsers(t.clubhouse).filter(function(u){ return userActive(u) && u.role !== 'admin' && (u.tourAccess || []).indexOf(t.id) < 0; }).sort(function(a, b){ return String(a.name || a.username).localeCompare(String(b.name || b.username), 'sv'); });
+  showModal('<h3>Koppla ' + esc(g.name) + ' till ett konto</h3>' + (us.length ? '<p style="font-size:13px;color:var(--text-2);margin:0 0 12px">Välj medlemmen som var gäst. Gästens anmälningar och ronder flyttas till kontot. Stängda deltävlingar som spelades som gäst ger inga poäng i efterhand.</p>' +
+    '<div class="field"><label>Medlem</label><select id="gu-user"><option value="">Välj…</option>' + us.map(function(u){ return '<option value="' + esc(u.username) + '"' + (String(u.name || '').toLowerCase() === g.name.toLowerCase() ? ' selected' : '') + '>' + esc(u.name || u.username) + '</option>'; }).join('') + '</select></div>' +
+    '<div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" onclick="closeModal()">Avbryt</button><button class="btn btn-primary" onclick="guestLink(\'' + esc(key) + '\')">Koppla</button></div>'
+    : '<p style="font-size:13px;color:var(--text-2)">Det finns ingen medlem att koppla till. Personen måste först skapa ett konto i klubbhuset, och får inte redan vara med i touren.</p><div class="row" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Stäng</button></div>'));
+}
+function guestLink(key) {
+  var t = getTour(), g = t && (t.guests || {})[key], un = (document.getElementById('gu-user') || {}).value, u = un && findUser(un); if(!isAdmin() || !g) return;
+  if(!u) { alert('Välj en medlem.'); return; }
+  var m = t.playerIndexMap || (t.playerIndexMap = {}), old = m[u.username];
+  if(old != null && guestPisOut(t, old)) { alert((u.name || u.username) + ' har redan varit med i touren tidigare, så ronderna kan inte slås ihop.'); return; }
+  if(!confirm('Koppla gästen ' + g.name + ' till ' + (u.name || u.username) + '? Det går inte att ångra.')) return;
+  m[u.username] = m[key]; delete m[key]; delete t.guests[key];
+  if(!u.tourAccess) u.tourAccess = []; if(u.tourAccess.indexOf(t.id) < 0) u.tourAccess.push(t.id);
+  u.isPlayer = true; save(); closeModal(); renderPlayers(); renderOOM();
+}
+
 function getPlayersForTour(t) {
   if(t && t._casual) return t._players; // sällskapsrond (intern statistik-tour)
   if(!t.playerIndexMap) t.playerIndexMap = {};
@@ -13152,6 +13237,7 @@ function getPlayersForTour(t) {
       nextFree++;
     }
   });
+  Object.keys(t.guests || {}).forEach(function(k){ if(t.playerIndexMap[k] == null) t.playerIndexMap[k] = nextFree++; }); // release 833: gäster
   // Build array sized to cover the highest assigned index, sparse entries stay undefined
   // (e.g. a user later lost access — keep their slot empty rather than reusing the index).
   var maxIdx = Object.values(t.playerIndexMap).length ? Math.max.apply(null, Object.values(t.playerIndexMap)) : -1;
@@ -13160,6 +13246,7 @@ function getPlayersForTour(t) {
     var pi = t.playerIndexMap[u.username];
     arr[pi] = { name: u.name || u.username, gender: u.gender||'', hcp: (u.hcp!=null?u.hcp:0), img: playerPhoto(u.username, u.img), username: u.username, golfId: u.golfId||'' };
   });
+  Object.keys(t.guests || {}).forEach(function(k){ var g = t.guests[k]; arr[t.playerIndexMap[k]] = { name: g.name || 'Gäst', gender: g.gender || '', hcp: g.hcp != null ? g.hcp : 0, img: null, username: k, golfId: '', guest: true }; });
   return arr;
 }
 
@@ -15816,6 +15903,7 @@ function renderPlayers() {
     '</div>';
   }
 
+  addSection += guestSectionHTML(t);
   if(!t.players.length){
     el.innerHTML = addSection + (isAdmin()
       ? ''
@@ -15851,7 +15939,7 @@ function renderPlayers() {
     return '<div class="card pc'+(isOpen?' pc-open':'')+'">'+
       '<div class="pc-head" onclick="togglePlayerCard(this, \''+esc(cardKey)+'\')">'+
         (p.img?'<img src="'+p.img+'" class="avatar" alt="'+esc(p.name)+'" style="width:40px;height:40px">':'<div class="avatar-ph" style="width:40px;height:40px;font-size:14px">'+ini(p.name)+'</div>')+
-        '<div class="pc-name">'+esc(p.name)+'</div>'+
+        '<div class="pc-name">'+esc(p.name)+guestTag(p.guest)+'</div>'+
         playerCardLogoHTML(p.username)+
         '<i class="ti ti-chevron-down pc-chev"></i>'+
       '</div>'+
@@ -15863,8 +15951,9 @@ function renderPlayers() {
           '</div>'+
           (p.username && findUser(p.username) ? '<button class="btn btn-sm btn-primary" onclick="frOpenProfile(\''+esc(p.username)+'\')"><i class="ti ti-user"></i> Visa profil</button>' : '')+
           '<button class="btn btn-sm" onclick="showPlayerProfile('+i+')"><i class="ti ti-chart-bar"></i> Statistik i touren</button>'+
-          (isAdmin() ? '<button class="btn btn-sm" onclick="jumpToEditUserByUsername(&quot;'+p.username+'&quot;)" title="Redigera"><i class="ti ti-edit"></i></button>' : '')+
-          (isAdmin() && tourStatusGroup(t) === 'upcoming' ? '<button class="btn btn-sm btn-danger" onclick="removePlayerFromTour(&quot;'+p.username+'&quot;)" title="Ta bort från touren"><i class="ti ti-user-minus"></i></button>' : '')+
+          (isAdmin() && p.guest ? '<button class="btn btn-sm" onclick="guestEdit(\''+p.username+'\')"><i class="ti ti-edit"></i> Ändra</button><button class="btn btn-sm" onclick="guestLinkOpen(\''+p.username+'\')"><i class="ti ti-link"></i> Koppla till konto</button><button class="btn btn-sm btn-danger" onclick="guestRemove(\''+p.username+'\')" title="Ta bort gästen" aria-label="Ta bort gästen"><i class="ti ti-user-minus"></i></button>' : '')+
+          (isAdmin() && !p.guest ? '<button class="btn btn-sm" onclick="jumpToEditUserByUsername(&quot;'+p.username+'&quot;)" title="Redigera"><i class="ti ti-edit"></i></button>' : '')+
+          (isAdmin() && !p.guest && tourStatusGroup(t) === 'upcoming' ? '<button class="btn btn-sm btn-danger" onclick="removePlayerFromTour(&quot;'+p.username+'&quot;)" title="Ta bort från touren"><i class="ti ti-user-minus"></i></button>' : '')+
         '</div>'+
         swBadges+
       '</div>'+
@@ -17222,7 +17311,7 @@ function renderEvents() {
   // Fee/pot card
   var feeCard = '';
   if(t.fee > 0) {
-    var players = getPlayersForTour(t);
+    var players = tourMembers(t);
     var payments = t.payments || {};
     var paidCount = players.filter(function(p,pi){ return p && payments[pi]; }).length;
     var totalPlayers = players.filter(function(p){ return !!p; }).length;
@@ -17331,7 +17420,7 @@ function quickSetupFee() {
   if(amount === null) return;
   var fee = parseInt(amount);
   if(isNaN(fee) || fee < 0) { alert('Ange ett giltigt belopp.'); return; }
-  var players = getPlayersForTour(t);
+  var players = tourMembers(t);
   var activeCount = players.filter(function(p){ return !!p; }).length;
   if(!confirm('Sätt avgift till '+fee+' kr/spelare och markera samtliga '+activeCount+' nuvarande spelare som betalt (pott: '+(fee*activeCount)+' kr)?')) return;
   t.fee = fee;
@@ -17343,7 +17432,7 @@ function quickSetupFee() {
 
 // ── AVGIFT & PRISPOTT (egen vy, öppnas från en kompakt knapp i Tävlingar) ───
 function buildFeePotHTML(t) {
-  var players = getPlayersForTour(t);
+  var players = tourMembers(t);
   var payments = t.payments || {};
   var activePlayers = players.map(function(p,pi){ return {p:p, pi:pi}; }).filter(function(x){ return !!x.p; });
   var paidCount = activePlayers.filter(function(x){ return !!payments[x.pi]; }).length;
@@ -17575,7 +17664,7 @@ function renderMyScoreModalBody() {
   var t = getTour(), e = t.events[ctx.ei];
   var existing = ctx.existing;
 
-  var markerOpts = '<option value="">Välj markör...</option>'+ctx.otherPis.map(function(pi){
+  var markerOpts = '<option value="">Välj markör...</option>'+ctx.otherPis.filter(function(pi){ return !(t.players[pi] && t.players[pi].guest); }).map(function(pi){
     return '<option value="'+pi+'"'+(existing&&existing.markerPi===pi?' selected':'')+'>'+esc(t.players[pi].name)+'</option>';
   }).join('');
 
@@ -19673,7 +19762,7 @@ function hasPlayerFinishedRoundInEvent(e, pi) {
 // nytt bet. Vid scope "open" är alla anmälda (och inte färdigspelade) för
 // datumet förvalda; vid scope "specific" är bara skaparens egen boll förvald.
 function sideBetParticipantCheckboxesHTML(t, e, date, scope, myBollPis) {
-  var players = getPlayersForTour(t);
+  var players = tourRegulars(t);
   var regDates = getEventRegisteredDates(e);
   var regPisForDate = regDates.length > 1 ? getRegPisForDate(e, date) : getEventRegPis(e);
   var rows = [];
@@ -20394,10 +20483,10 @@ function eventCardHTML(i,e) {
         scoreLabel = rawLabel;
       }
       return '<tr onclick="showPlayerProfile('+r.pi+')" style="cursor:pointer">'+
-        '<td style="width:28px;text-align:center;font-size:16px">'+(medals[idx]||(idx+1)+'.')+'</td>'+
-        '<td><div>'+esc(p.name)+'</div>'+(playerBrandLogoTag(p.username, 15)?'<div style="margin-top:2px">'+playerBrandLogoTag(p.username, 15)+'</div>':'')+'</td>'+
+        '<td style="width:28px;text-align:center;font-size:16px">'+(rowOut(t, r)?'–':(medals[idx]||(idx+1)+'.'))+'</td>'+
+        '<td><div>'+esc(p.name)+guestTag(r.guest||p.guest)+'</div>'+(playerBrandLogoTag(p.username, 15)?'<div style="margin-top:2px">'+playerBrandLogoTag(p.username, 15)+'</div>':'')+'</td>'+
         '<td style="text-align:right">'+scoreLabel+(r.shcp != null && r.shcp !== '' ? '<div style="font-size:11px;color:var(--text-3);margin-top:2px">('+(Number(r.shcp) < 0 ? '+'+Math.abs(Number(r.shcp)) : esc(r.shcp))+')</div>' : '')+'</td>'+
-        (e.isFinal?'':'<td style="text-align:right;color:var(--green-dark);font-weight:600">'+(r.points||0)+' p</td>')+
+        (e.isFinal?'':'<td style="text-align:right;color:var(--green-dark);font-weight:600">'+(rowOut(t, r)?'–':(r.points||0)+' p')+'</td>')+
       '</tr>';
     }).join('');
     regsTable = '<div style="overflow-x:auto;margin-bottom:12px"><table class="hist-table"><thead><tr><th></th><th>Spelare</th><th style="text-align:right;line-height:1.25">Resultat<br><span style="font-size:10px">(SHCP)</span></th>'+(e.isFinal?'':'<th style="text-align:right">OoM-poäng</th>')+'</tr></thead><tbody>'+resultRows+'</tbody></table></div>';
@@ -20436,7 +20525,7 @@ function eventCardHTML(i,e) {
       var tdStyle2 = opts.bg ? 'background:'+opts.bg : '';
       if(opts.lastInBlock) { tdStyle += (tdStyle?';':'')+'border-bottom:none'; tdStyle2 += (tdStyle2?';':'')+'border-bottom:none'; }
       return '<tr onclick="showPlayerProfile('+x.pi+')" style="cursor:pointer'+(x.status==='declined'?';opacity:0.55':'')+'">'+
-        '<td style="'+tdStyle+'">'+dotHtml(STATUS_DOT[x.status])+esc(x.p.name)+
+        '<td style="'+tdStyle+'">'+dotHtml(STATUS_DOT[x.status])+esc(x.p.name)+guestTag(x.p.guest)+
           (opts.venue ? '<div style="font-size:11px;color:var(--text-3);margin:1px 0 0 17px"><i class="ti ti-device-desktop" style="font-size:11px"></i> '+esc(opts.venue)+'</div>' : '')+'</td>'+
         '<td style="text-align:right;white-space:nowrap;'+tdStyle2+'">'+(opts.time ? '<span style="font-weight:600">'+esc(opts.time)+'</span>' : (opts.noBall ? '<span style="font-size:10.5px;font-weight:700;color:#2F80C1;background:rgba(47,128,193,.12);border-radius:10px;padding:2px 8px">Ingen boll</span>' : '<span style="color:var(--text-3)">–</span>'))+'</td>'+
       '</tr>';
@@ -21020,7 +21109,7 @@ function ecoTotals(d, year) {
     else if(p.kind === 'out') t.out += -p.amount;
   });
   d.charges.forEach(function(c){ if(c.kind === 'tour' || c.archived) return; var s = ecoChargeStats(c), v = s.sum - s.got; if(Y && ecoChargeYear(c) > Y) t.owedLater += v; else t.owed += v; });
-  ecoFeeTours().forEach(function(tr){ if(isTourConcluded(tr)) return; var pl = getPlayersForTour(tr), pay = tr.payments || {}, later = Y && ecoTourDate(tr).slice(0, 4) > Y;
+  ecoFeeTours().forEach(function(tr){ if(isTourConcluded(tr)) return; var pl = tourMembers(tr), pay = tr.payments || {}, later = Y && ecoTourDate(tr).slice(0, 4) > Y;
     pl.forEach(function(p, pi){ if(p && !pay[pi] && !(p.username && userInactive(p.username))) { if(later) t.owedLater += Number(tr.fee) || 0; else t.owed += Number(tr.fee) || 0; } }); });
   t.inAll = t.inFees + t.inOther; t.saldo = Y ? t.bal : t.inAll - t.out;
   return t;
@@ -21851,7 +21940,7 @@ function ecoReportBuild(d, year, opt) {
   (d.charges || []).forEach(function(c){ if(c.kind === 'tour') return; var ca = c.createdAt || c.at, cy = (c.due || (ca ? new Date(ca).toISOString().slice(0, 10) : '')).slice(0, 4); if(cy !== Y) return;
     var s = ecoChargeStats(c); fr.push({ t: c.title, n: s.n, p: s.paid, got: s.got, left: s.sum - s.got });
     (c.users || []).forEach(function(u){ if(!ecoIsPaid(c, u) && !userInactive(u)) unpaid.push(ecoUserName(u) + ' – ' + c.title + ' ' + ecoKr(ecoAmountFor(c, u))); }); });
-  ecoFeeTours().forEach(function(t){ if(ecoTourDate(t).slice(0, 4) !== Y) return; var pl = getPlayersForTour(t), pay = t.payments || {}, n = 0, p = 0;
+  ecoFeeTours().forEach(function(t){ if(ecoTourDate(t).slice(0, 4) !== Y) return; var pl = tourMembers(t), pay = t.payments || {}, n = 0, p = 0;
     pl.forEach(function(q, pi){ if(!q) return; n++; if(pay[pi]) p++; else if(!(q.username && userInactive(q.username))) unpaid.push((q.name || q.username) + ' – touravgift ' + ecoTourName(t) + ' ' + ecoKr(t.fee)); });
     fr.push({ t: 'Touravgift ' + ecoTourName(t), n: n, p: p, got: p * (Number(t.fee) || 0), left: (n - p) * (Number(t.fee) || 0) }); });
   if(fr.length) { var fg = 0, fl = 0; h += '<h2>Avgifter</h2><table class="er-t"><tr><th>Avgift</th><th class="n">Betalt</th><th class="n">Inbetalt</th><th class="n">Utestående</th></tr>' +
@@ -22905,7 +22994,7 @@ function ecoPendingTo(d, end) { // pågående tourer som startat senast 'end': i
   return { sum: s, list: L };
 }
 function ecoPendingNet(d) { var s = 0; ecoAccounts(d).forEach(function(a){ if(!a.pending) return; var t = (S.tours || []).find(function(x){ return x.id === a.tourId; }); if(t) s += ecoPotPrelim(t).sum; ecoPotRaw(d, a.id).forEach(function(x){ s += x.amount; }); }); return s; }
-function ecoPotPrelim(t) { var pl = getPlayersForTour(t), pay = t.payments || {}, n = 0, p = 0; pl.forEach(function(q, pi){ if(!q) return; n++; if(pay[pi]) p++; }); return { n: n, paid: p, sum: p * (Number(t.fee) || 0) }; }
+function ecoPotPrelim(t) { var pl = tourMembers(t), pay = t.payments || {}, n = 0, p = 0; pl.forEach(function(q, pi){ if(!q) return; n++; if(pay[pi]) p++; }); return { n: n, paid: p, sum: p * (Number(t.fee) || 0) }; }
 function ecoTourEndDate(t) { var ds = (t.events || []).filter(function(e){ return e.closed; }).map(function(e){ return e.date || ''; }).filter(Boolean).sort(); return ds.length ? ds[ds.length - 1] : ecoTourDate(t); }
 function ecoBookCheck() {
   if(!currentUser || !clubEconomyOn()) return; var cid = currentClubId(), d = ecoPeek() || {}, lim = ecoIsoAdd(hcpTodayISO(), -30);
@@ -22922,7 +23011,7 @@ function ecoPostings(d) {
     (c.users || []).forEach(function(u){ if(!ecoIsPaid(c, u)) return; var p = c.paid && c.paid[u];
       P.push({ date: p && p.at ? new Date(p.at).toISOString().slice(0, 10) : (c.due || today), acct: acct, amount: ecoAmountFor(c, u), kind: 'in', cat: ecoFeeCat(c.kind), charge: c.id, groupText: c.title, user: u }); }); });
   // 2. Touravgifter -> tourens prispott (oavsett om avgiften skapats i ekonomin eller bara bockats av i touren)
-  ecoFeeTours().forEach(function(t){ if(!isTourConcluded(t)) return; var pl = getPlayersForTour(t), pay = t.payments || {}, td = ecoTourEndDate(t);
+  ecoFeeTours().forEach(function(t){ if(!isTourConcluded(t)) return; var pl = tourMembers(t), pay = t.payments || {}, td = ecoTourEndDate(t);
     var ch = (d.charges || []).find(function(c){ return c.kind === 'tour' && c.tourId === t.id; });
     pl.forEach(function(p, pi){ if(!p || !pay[pi]) return; var pd = ch && p.username && ch.paid && ch.paid[p.username];
       P.push({ date: td, acct: 'pot:' + t.id, amount: Number(t.fee) || 0, kind: 'in', cat: 'Touravgifter', tour: t.id, groupText: 'Touravgifter ' + ecoTourName(t) }); });
@@ -23018,7 +23107,7 @@ function ecoAccountDetailHTML(d) {
 function ecoPaidOut(d, tourId) { var m = {}; (d.ledger || []).forEach(function(x){ if(x.payoutTour === tourId && x.payoutPi != null) m[x.payoutPi] = (m[x.payoutPi] || 0) + (Number(x.amount) || 0); }); return m; }
 function ecoPotHTML(d, a) {
   var t = (S.tours || []).find(function(x){ return x.id === a.tourId; }); if(!t) return '';
-  var pl = getPlayersForTour(t), pay = t.payments || {}, paid = pl.filter(function(p, pi){ return p && pay[pi]; }).length, n = pl.filter(Boolean).length;
+  var pl = tourMembers(t), pay = t.payments || {}, paid = pl.filter(function(p, pi){ return p && pay[pi]; }).length, n = pl.filter(Boolean).length;
   var wd = null; try { wd = computeTourWinnings(t); } catch(x) {}
   var out = ecoPaidOut(d, t.id), concl = isTourConcluded(t);
   var h = '<div style="font-size:12px;color:var(--text-2);margin:4px 0 8px">' + ecoKr(t.fee) + '/spelare · ' + paid + ' av ' + n + ' har betalat' + (concl ? ' · touren är avslutad' : '') + '</div>';
@@ -24357,7 +24446,7 @@ function prAddTo(gid) {
 function prNewGroup() {
   var t = S.tours.find(function(x){ return x.id === _pr.tourId; }), e = t.events[_pr.ei], dv = prDateVenue(t, e);
   var host = parseInt((document.getElementById('pr-host') || {}).value, 10);
-  var g = { id: 'tg_' + uid(), date: dv.date, time: (document.getElementById('pr-time') || {}).value || '', playerPis: _pr.sel.slice(0, 4), host: isNaN(host) ? _pr.sel[0] : host, seats: 4, invites: [], createdBy: 'admin' };
+  var g = { id: 'tg_' + uid(), date: dv.date, time: (document.getElementById('pr-time') || {}).value || '', playerPis: _pr.sel.slice(0, 4), host: isNaN(host) ? (_pr.sel.find(function(x){ return !guestKeyOf(t, x); }) != null ? _pr.sel.find(function(x){ return !guestKeyOf(t, x); }) : _pr.sel[0]) : host, seats: 4, invites: [], createdBy: 'admin' };
   if(dv.venue) g.venue = dv.venue;
   var sv = (document.getElementById('pr-sim') || {}).value; if(sv) g.simNo = sv;
   _pr.sel.forEach(function(pi){ _pr.moved[pi] = true; });
@@ -24378,7 +24467,7 @@ function prLottery() {
     if(_pr.lotMode === 'hcp') pool.forEach(function(pi, k){ var round = Math.floor(k / n), idx = round % 2 === 0 ? k % n : n - 1 - (k % n); buckets[idx].push(pi); });
     else pool.forEach(function(pi, k){ buckets[k % n].push(pi); });
     buckets.forEach(function(pis){
-      var g = { id: 'tg_' + uid(), date: dv.date, time: '', playerPis: pis, host: pis[0], seats: 4, invites: [], createdBy: 'lottery' };
+      var g = { id: 'tg_' + uid(), date: dv.date, time: '', playerPis: pis, host: pis.find(function(x){ return !guestKeyOf(t, x); }) != null ? pis.find(function(x){ return !guestKeyOf(t, x); }) : pis[0], seats: 4, invites: [], createdBy: 'lottery' };
       if(dv.venue) g.venue = dv.venue;
       pis.forEach(function(pi){ _pr.moved[pi] = true; });
       _pr.groups.push(g);
@@ -24432,7 +24521,7 @@ function openRegister(i) {
         var avatar = p.img
           ? '<img src="'+p.img+'" style="width:28px;height:28px;border-radius:50%;object-fit:cover">'
           : '<div class="avatar-ph" style="width:28px;height:28px;font-size:10px">'+ini(p.name)+'</div>';
-        var nameLabel = p.name + (!isAdmin()&&p.username===currentUser.username?' <span style="font-size:11px;color:var(--green-dark)">(du)</span>':'');
+        var nameLabel = p.name + guestTag(p.guest) + (!isAdmin()&&p.username===currentUser.username?' <span style="font-size:11px;color:var(--green-dark)">(du)</span>':'');
         var btnStyle = function(active, color){ return 'border:1px solid '+(active?color:'var(--border)')+';background:'+(active?color:'transparent')+';color:'+(active?'#fff':'var(--text-2)')+';padding:4px 10px;border-radius:20px;font-size:12px;cursor:'+(canEdit?'pointer':'default')+';font-weight:'+(active?'600':'400'); };
                 var btns = canEdit
           ? '<button style="'+btnStyle(status==='registered','#1D9E75')+(anmaldClosed?';opacity:0.45;cursor:not-allowed':'')+'" '+(anmaldClosed?'disabled title="Anmälningstiden har gått ut"':'')+' onclick="setRegStatus('+i+','+pi+',0)"><i class="ti ti-check" style="font-size:11px"></i> Anmäld</button>'+
@@ -25430,11 +25519,12 @@ function getHeadStart(t, e, pi) {
     // Subsequent final: head start = how many strokes/points behind the previous
     // final's leader this player finished (0 for the leader, positive for everyone else).
     var prevFinal = finals[thisFinalIdx-1];
+    if(guestOut(t, pi)) return 0;
     if(!prevFinal.results || !prevFinal.results.length) return 0;
     var r = prevFinal.results.find(function(x){return x.pi===pi;});
     if(!r || r.adjusted == null) return 0;
     var prevIsStab = prevFinal.type === 'stableford';
-    var adjustedVals = prevFinal.results.map(function(x){return x.adjusted;});
+    var adjustedVals = prevFinal.results.filter(function(x){ return !rowOut(t, x) || x.pi === pi; }).map(function(x){return x.adjusted;});
     var bestAdjusted = prevIsStab ? Math.max.apply(null, adjustedVals) : Math.min.apply(null, adjustedVals);
     return prevIsStab ? (bestAdjusted - r.adjusted) : (r.adjusted - bestAdjusted); // always >= 0, 0 for the leader
   }
@@ -25739,6 +25829,7 @@ function saveResults(i) {
       return isStab?(b.score-a.score||ah-bh):(a.score-b.score||ah-bh);
     });
   }
+  guestsLast(t, results);
   var newImg = _wImg || e.winnerImg;
   var storyEl = document.getElementById('w-story');
   if(storyEl) e.story = storyEl.value.trim();
@@ -25775,11 +25866,12 @@ function toggleNettoOnly(eventIdx) {
 
 function resolveTies(ei, from, done) {
   var t = getTour(), e = t.events[ei];
-  for(var i = from; i < e.results.length-1; i++) {
+  var nIn = e.results.filter(function(r){ return !rowOut(t, r); }).length; // gäster utom tävlan ligger sist och särskiljs inte
+  for(var i = from; i < nIn-1; i++) {
     var a = e.results[i], b = e.results[i+1];
     if(a.score === b.score) {
       var tieEnd = i+1;
-      while(tieEnd < e.results.length && e.results[tieEnd].score === a.score) tieEnd++;
+      while(tieEnd < nIn && e.results[tieEnd].score === a.score) tieEnd++;
       var tiedPis = e.results.slice(i, tieEnd).map(function(r){ return r.pi; });
       if(tiedPis.length === 2) {
         var na = t.players[tiedPis[0]].name, nb = t.players[tiedPis[1]].name, ii = i;
@@ -26132,7 +26224,7 @@ function buildResultsFromApprovedSubmissions(t, e) {
       return isStab?(b.score-a.score||ah-bh):(a.score-b.score||ah-bh);
     });
   }
-  return results;
+  return guestsLast(t, results);
 }
 
 // Release 410: håller e.results i takt med godkända scorekort. Tidigare byggdes
@@ -26183,6 +26275,7 @@ function syncResultsFromApprovedSubmissions(t, e) {
       return isStab ? (b.score-a.score||ah-bh) : (a.score-b.score||ah-bh);
     });
   }
+  if(changed) guestsLast(t, e.results);
   return changed;
 }
 
@@ -26231,7 +26324,7 @@ function afterSubmissionCorrection(t, e) {
     e.closed = true;
     if(changed && !e.isFinal) {
       var mult = e.isMajor ? 1.5 : 1;
-      e.results.forEach(function(r,idx){ r.points = Math.round((t.pointsScale[idx]||0)*mult*10)/10; });
+      e.results.forEach(function(r,idx){ r.points=rowOut(t,r)?0:Math.round((t.pointsScale[idx]||0)*mult*10)/10; });
     }
   }
   return changed;
@@ -26334,9 +26427,10 @@ function closeEventCore(i){
     if(!autoResults.length){ alert('Inga godkända resultat att stänga tävlingen med ännu. Godkänn minst en spelares scorekort (markör eller admin), eller mata in resultat manuellt under "Resultat" innan du stänger.'); return; }
     e.results = autoResults;
   }
+  guestsLast(t, e.results); e.results.forEach(function(r){ if(guestOut(t, r.pi)) r.guest = true; else if(guestKeyOf(t, r.pi)) delete r.guest; });
   if(!e.isFinal) {
     var mult = e.isMajor ? 1.5 : 1;
-    e.results.forEach(function(r,idx){r.points=Math.round((t.pointsScale[idx]||0)*mult*10)/10;});
+    e.results.forEach(function(r,idx){r.points=rowOut(t,r)?0:Math.round((t.pointsScale[idx]||0)*mult*10)/10;});
   }
   e.closed=true; save();
   try { subscribeTourLiveStandings(t); } catch(err) {}
@@ -26351,7 +26445,7 @@ function closeEventCore(i){
 // bara här, i closeEvent, aldrig som en bakåtgående migrering av redan
 // stängda deltävlingar).
 function postEventWinnerToFeed(t, e) {
-  if(!e.results || !e.results.length) return;
+  if(!e.results || !e.results.length || rowOut(t, e.results[0])) return;
   var winner = t.players[e.results[0].pi];
   if(!winner) return;
   ACTIVITY_FEED_COL.add({
@@ -26397,7 +26491,7 @@ function storyData(t) {
   }
   if(!isTourConcluded(t)) return null;
   var fin = t.events.find(function(e){ return e.isFinal && e.closed && e.results && e.results.length; }), rows = [];
-  if(fin) rows = fin.results.slice(0, 3).map(function(r){ var pl = t.players[r.pi] || {}; var x = person(pl.username, pl.name); x.sub = (r.score != null ? (r.score > 0 ? '+' : '') + r.score : ''); return x; });
+  if(fin) rows = fin.results.filter(function(r){ return !rowOut(t, r); }).slice(0, 3).map(function(r){ var pl = t.players[r.pi] || {}; var x = person(pl.username, pl.name); x.sub = (r.score != null ? (r.score > 0 ? '+' : '') + r.score : ''); return x; });
   else rows = computeOomStandings(t).filter(function(o){ return o.events > 0; }).slice(0, 3).map(function(o){ var pl = t.players[o.pi] || {}; var x = person(pl.username, pl.name); x.sub = (Math.round(o.pts * 10) / 10) + ' p'; return x; });
   if(!rows.length) return null;
   return { club: clubName, tour: tourName, label: 'SÄSONGSMÄSTARE', champ: rows[0].name, champSub: tourName + (rows[0].sub ? ' · ' + rows[0].sub : ''), accent: '#E8C46A',
@@ -26573,16 +26667,16 @@ function openResultsView(i){
     '<p style="font-size:13px;color:var(--text);margin:0;white-space:pre-wrap;line-height:1.45">'+esc(e.story)+'</p>'+
   '</div>';
   h+=buildPodiumHTML(e,t);
-  var rest=e.results.slice(3).map(function(r,idx){
+  var nIn=e.results.filter(function(r){ return !rowOut(t, r); }).length, rest=e.results.slice(Math.min(3,nIn)).map(function(r,idx){ var out=rowOut(t,r);
     var p=t.players[r.pi];
     var sl=isStab?r.score+' p':r.score+' slag netto';
     if(e.isFinal) sl = 'just. '+r.adjusted+' <span style="color:var(--text-3)">('+sl+')</span>';
     return '<div class="result-row" onclick="goToProfileFromModal('+r.pi+')" style="cursor:pointer">'+
-      '<div class="pos-badge pos-other">'+(idx+4)+'</div>'+
+      '<div class="pos-badge pos-other">'+(out?'–':idx+4)+'</div>'+
       (p&&p.img?'<img src="'+p.img+'" class="avatar" style="width:30px;height:30px" alt="">':'<div class="avatar-ph" style="width:30px;height:30px;font-size:11px">'+(p?ini(p.name):'?')+'</div>')+
-      '<div style="flex:1"><div style="font-size:14px;font-weight:600">'+(p?p.name:'?')+'</div>'+
+      '<div style="flex:1"><div style="font-size:14px;font-weight:600">'+(p?p.name:'?')+guestTag(r.guest||(p&&p.guest))+'</div>'+
       '<div style="font-size:12px;color:var(--text-3)">'+sl+'</div></div>'+
-      (e.isFinal?'':'<span class="badge badge-gold">'+(r.points||0)+' pts</span>')+
+      (e.isFinal||out?'':'<span class="badge badge-gold">'+(r.points||0)+' pts</span>')+
       '</div>';
   }).join('');
   if(rest) h+='<div style="margin-top:8px">'+rest+'</div>';
@@ -26593,7 +26687,7 @@ function openResultsView(i){
 }
 
 function buildPodiumHTML(e,t){
-  var top=e.results.slice(0,3),isStab=e.type==='stableford';
+  var top=e.results.filter(function(r){ return !rowOut(t, r); }).slice(0,3),isStab=e.type==='stableford';
   var slots=[
     {resultIdx:1, height:'85px',  color:'#D3D1C7', tc:'#2C2C2A', label:'🥈'},
     {resultIdx:0, height:'108px', color:'#FAC775', tc:'#633806', label:'🥇'},
@@ -26620,15 +26714,15 @@ function exportResultCard(i){
   var winner=t.players[e.results[0].pi];
   var winnerImg=e.winnerImg||(winner&&winner.img?winner.img:null);
   var isStab=e.type==='stableford';
-  var rows=e.results.map(function(r,idx){
+  var rows=e.results.map(function(r,idx){ var out=rowOut(t,r); if(out) idx=99;
     var p=t.players[r.pi],medal=idx===0?'🥇':idx===1?'🥈':idx===2?'🥉':'';
     var bg=idx===0?'#fffbeb':idx===1?'#f9fafb':idx===2?'#fff7f5':'#ffffff';
     var sl=isStab?r.score+' p':r.score+' netto';
     var av=p&&p.img?'<img src="'+p.img+'" style="width:38px;height:38px;border-radius:50%;object-fit:cover;border:2px solid #e5e7eb;flex-shrink:0" crossorigin="anonymous">':
       '<div style="width:38px;height:38px;border-radius:50%;background:#dcfce7;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#166534;flex-shrink:0">'+(p?ini(p.name):'?')+'</div>';
-    var ptsLabel = e.isFinal ? ('just. '+r.adjusted) : ((r.points||0)+' pts');
+    var ptsLabel = out ? 'Gäst' : e.isFinal ? ('just. '+r.adjusted) : ((r.points||0)+' pts');
     return '<div style="display:flex;align-items:center;gap:10px;padding:10px 16px;background:'+bg+';border-bottom:1px solid #f0f0f0">'+
-      '<div style="font-size:20px;min-width:26px;text-align:center">'+(medal||idx+1)+'</div>'+av+
+      '<div style="font-size:20px;min-width:26px;text-align:center">'+(out?'–':medal||idx+1)+'</div>'+av+
       '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:700;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+(p?p.name:'?')+'</div>'+
       '<div style="font-size:11px;color:#9ca3af">'+sl+'</div></div>'+
       '<div style="font-size:14px;font-weight:800;color:#065f46">'+ptsLabel+'</div></div>';
@@ -27797,7 +27891,7 @@ function mostCommonEntry(items) {
 }
 
 function computeTourBagStats(t) {
-  var players = getPlayersForTour(t);
+  var players = tourRegulars(t);
   var allClubs = [];
   var balls = [];
   var brandVotes = [];
@@ -32662,10 +32756,12 @@ function computeLiveStandingsRows(docs, t, ev) {
   // än sitt handicap genom 7 hål ligga före någon som är sämre än sitt handicap
   // men hunnit spela klart alla 18 - precis som på en riktig touringledartavla.
   // Ospelat (thru===0) hamnar alltid sist, oavsett paceValue.
+  rows.forEach(function(r){ r.isGuest = !!guestKeyOf(t, r.pi); r.guest = guestOut(t, r.pi); });
   rows.sort(function(a,b){
     if(a.thru===0 && b.thru===0) return 0;
     if(a.thru===0) return 1;
     if(b.thru===0) return -1;
+    if(a.guest !== b.guest) return a.guest ? 1 : -1; // gäster utom tävlan sist
     if(b.paceValue !== a.paceValue) return b.paceValue - a.paceValue;
     if(a.thru !== b.thru) return b.thru - a.thru; // lika pace: den som hunnit längst rankas som säkrare överst
     // Fullständigt lika (även i antal spelade hål): lägst SHCP vinner - samma
@@ -32834,13 +32930,13 @@ function buildLiveStandingsRowsHTML(rows) {
     if(waiting || noBoll) {
       var meW = isMePlayer(getTour(), r.pi);
       return sectionHdr + '<div class="row'+(meW?' me-row':'')+'" style="justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)'+(noBoll?';opacity:.6':'')+'">'+
-        '<div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;cursor:pointer" onclick="openPlayerLiveScorecard('+idx+')"><span style="width:14px"></span><span style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'+(noBoll?';color:var(--text-3)':'')+'">'+esc(abbreviateFirstName(r.name))+(meW?mePillHTML():'')+'</span></div>'+
+        '<div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;cursor:pointer" onclick="openPlayerLiveScorecard('+idx+')"><span style="width:14px"></span><span style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'+(noBoll?';color:var(--text-3)':'')+'">'+esc(abbreviateFirstName(r.name))+guestTag(r.isGuest)+(meW?mePillHTML():'')+'</span></div>'+
         '<div style="font-size:11px;flex-shrink:0;color:var(--text-2);white-space:nowrap;text-align:right">'+liveTeeLabelHTML(r)+'</div>'+
       '</div>';
     }
     var me = isMePlayer(getTour(), r.pi);
     return '<div class="row'+(me?' me-row':'')+'" style="justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)'+(r.notStarted?';opacity:.55':'')+'">'+
-      '<div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;cursor:pointer" onclick="openPlayerLiveScorecard('+idx+')"><span style="width:14px;color:var(--text-3);font-size:11px">'+(r.notStarted?'':(idx+1))+'</span><span style="font-weight:600;font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(abbreviateFirstName(r.name))+hsBadge+(me?mePillHTML():'')+'</span></div>'+
+      '<div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;cursor:pointer" onclick="openPlayerLiveScorecard('+idx+')"><span style="width:14px;color:var(--text-3);font-size:11px">'+(r.notStarted||r.guest?'':(idx+1))+'</span><span style="font-weight:600;font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(abbreviateFirstName(r.name))+guestTag(r.isGuest)+hsBadge+(me?mePillHTML():'')+'</span></div>'+
       '<div style="display:flex;gap:7px;font-size:11px;flex-shrink:0;align-items:center">'+
         '<span class="sc-col" style="width:26px;text-align:center;font-weight:700;color:'+diffFmt.color+'" title="Score – '+(r.isStab?'poäng mot hcp':'netto mot par')+(r.headStart!=null?' (inkl. slagförsprång)':'')+'. Avgör placeringen.">'+diffFmt.text+'</span>'+
         '<span style="width:22px;text-align:center;color:var(--text-2)" title="Brutto">'+(r.thru?r.brutto:'–')+'</span>'+
@@ -33087,7 +33183,7 @@ function computeLiveOomPreview(docsByEvent, candidateEvents, t) {
   candidateEvents.forEach(function(e){
     if(e.closed || e.isFinal) return;
     var docs = docsByEvent[e.id] || [];
-    var rows = computeLiveStandingsRows(docs, t, e).filter(function(r){ return r.thru > 0 && !r.notStarted; });
+    var rows = computeLiveStandingsRows(docs, t, e).filter(function(r){ return r.thru > 0 && !r.notStarted && !r.guest; });
     if(!rows.length) return;
     var mult = e.isMajor ? 1.5 : 1;
     var eventRows = rows.map(function(r, idx){
@@ -33341,7 +33437,7 @@ function computeCourseHoleStats(courseName) {
   var totalHolesPlayed = 0;
   if(course && course.holePars && course.holePars.length) {
     clubTours().forEach(function(t){ if(isSimTour(t)) return; // simulatorgolf räknas aldrig in i statistik
-      var players = getPlayersForTour(t);
+      var players = tourRegulars(t);
       (t.events||[]).forEach(function(e){
         if((e.course||'').trim().toLowerCase()!==courseName.trim().toLowerCase()) return;
         players.forEach(function(p, pi){
@@ -33493,7 +33589,7 @@ function computePlayerHoleStats(username, sim) {
 function computePlayerHoleCategoryLeaders(categoryKey) {
   var counts = {}; // username -> {name, count}
   clubTours().forEach(function(t){ if(isSimTour(t)) return; // simulatorgolf räknas aldrig in i statistik
-    var players = getPlayersForTour(t);
+    var players = tourRegulars(t);
     (t.events||[]).forEach(function(e){
       var course = eventCourse(e);
       if(!course || !course.holePars) return;
@@ -34401,14 +34497,14 @@ function renderOomTable() {
   var closedEvents = regularEvents.filter(function(e){ return e.closed && e.results && e.results.length; });
   if(!closedEvents.length) { el.innerHTML = buildEmptyOomTableHTML(t, regularEvents) + oomRotateHintHTML(); return; }
   var bestN = t.bestRounds || 0, rounds = {}, totals = {}, counted = {};
-  getPlayersForTour(t).forEach(function(p, pi){ if(p) rounds[pi] = []; });
-  closedEvents.forEach(function(e){ e.results.forEach(function(r){ (rounds[r.pi] = rounds[r.pi] || []).push({ pts: r.points || 0, eventId: e.id }); }); });
+  tourMembers(t).forEach(function(p, pi){ if(p) rounds[pi] = []; });
+  closedEvents.forEach(function(e){ e.results.forEach(function(r){ if(rowOut(t, r)) return; (rounds[r.pi] = rounds[r.pi] || []).push({ pts: r.points || 0, eventId: e.id }); }); });
   Object.keys(rounds).forEach(function(pi){
     var rs = rounds[pi].slice().sort(function(a, b){ return b.pts - a.pts; }), c = bestN > 0 ? rs.slice(0, bestN) : rs;
     totals[pi] = c.reduce(function(s, r){ return s + r.pts; }, 0);
     counted[pi] = c.reduce(function(o, r){ o[r.eventId] = true; return o; }, {});
   });
-  var pis = Object.keys(totals).map(Number).filter(function(pi){ return t.players[pi]; }).sort(function(a, b){ return totals[b] - totals[a] || String(t.players[a].name).localeCompare(String(t.players[b].name), 'sv'); });
+  var pis = Object.keys(totals).map(Number).filter(function(pi){ return t.players[pi] && !guestOut(t, pi); }).sort(function(a, b){ return totals[b] - totals[a] || String(t.players[a].name).localeCompare(String(t.players[b].name), 'sv'); });
   if(!pis.length) { el.innerHTML = '<p class="empty">Inga resultat ännu.</p>'; return; }
   var n = closedEvents.length, scroll = n > 8, evIdx = {};
   regularEvents.forEach(function(e, i){ evIdx[e.id] = i + 1; });
@@ -34477,7 +34573,7 @@ function buildEmptyOomTableHTML(t, regularEvents) {
   var evs = (regularEvents||[]).slice().sort(function(a,b){
     return String(a.date||'').localeCompare(String(b.date||''));
   });
-  var players = getPlayersForTour(t)
+  var players = tourMembers(t)
     .map(function(p, pi){ return p ? { pi: pi, p: (t.players && t.players[pi]) || p } : null; })
     .filter(Boolean)
     .sort(function(a,b){ return String(a.p.name||'').localeCompare(String(b.p.name||''), 'sv'); });
@@ -34515,12 +34611,13 @@ function computeOomStandings(t) {
   var playerRounds = {};
   closedRegular.forEach(function(e){
     e.results.forEach(function(r){
+      if(rowOut(t, r)) return;
       if(!playerRounds[r.pi]) playerRounds[r.pi] = [];
       playerRounds[r.pi].push({ pts: r.points||0, eventId: e.id });
     });
   });
   // Seed every registered tour player so they appear even with 0 rounds
-  getPlayersForTour(t).forEach(function(p, pi){
+  tourMembers(t).forEach(function(p, pi){
     if(p && !playerRounds[pi]) playerRounds[pi] = [];
   });
   var totals = Object.keys(playerRounds).map(function(pi){
@@ -34563,11 +34660,12 @@ function computeOomStandingsWithLivePreview(t, liveByPi) {
   var playerRounds = {};
   closedRegular.forEach(function(e){
     e.results.forEach(function(r){
+      if(rowOut(t, r)) return;
       if(!playerRounds[r.pi]) playerRounds[r.pi] = [];
       playerRounds[r.pi].push({ pts: r.points||0, eventId: e.id, live: false });
     });
   });
-  getPlayersForTour(t).forEach(function(p, pi){ if(p && !playerRounds[pi]) playerRounds[pi] = []; });
+  tourMembers(t).forEach(function(p, pi){ if(p && !playerRounds[pi]) playerRounds[pi] = []; });
   Object.keys(liveByPi).forEach(function(piStr){
     var pi = parseInt(piStr, 10);
     if(!playerRounds[pi]) playerRounds[pi] = [];
@@ -34660,7 +34758,7 @@ function clubCutSettingsHTML(t) {
   return h + clubCutFieldsHTML('cc', cut, clubCutPreviewHTML(Object.assign({}, t, { clubCut: cut || CLUB_CUT_DEFAULT }), ecoPotPrelim(t).n || 10)) + '<button class="btn btn-sm btn-primary" onclick="saveClubCut()">Spara klubbens andel</button>';
 }
 function computeTourWinnings(t) {
-  var players = getPlayersForTour(t);
+  var players = tourMembers(t);
   var payments = t.payments || {};
   var paidCount = players.filter(function(p,pi){ return p && payments[pi]; }).length;
   var pot = paidCount * (t.fee||0);
@@ -34671,7 +34769,7 @@ function computeTourWinnings(t) {
   if(mode === 'per_event') {
     var perEventAmount = sp.perEvent;
     (t.events||[]).forEach(function(e){
-      if(e.closed && !e.isFinal && e.results && e.results.length) {
+      if(e.closed && !e.isFinal && e.results && e.results.length && !rowOut(t, e.results[0])) {
         var winnerPi = e.results[0].pi;
         winnings[winnerPi] = (winnings[winnerPi]||0) + perEventAmount;
       }
@@ -34736,7 +34834,7 @@ function buildFinalResultRows(t, finalEv) {
       headStart: headStart, sortValue: 0, submitted: true,
       holesGross: holesGross, holePars: holePars, holeHcpIndex: holeHcpIndex, shcp: shcp
     };
-  });
+  }).map(function(r, i){ var x = finalEv.results[i]; r.isGuest = !!x.guest || !!guestKeyOf(t, x.pi); r.guest = rowOut(t, x); return r; });
 }
 
 function buildTop3HTML(t, compact) {
@@ -35795,7 +35893,7 @@ function computeCourseHistory(courseName) {
   // Antal rundor och snitt från alla klubbhus; bästa runda bara bland kända spelare;
   // tourhistoriken (tour-/tävlingsnamn och vinnare) bara från egna klubbhus.
   (S.tours||[]).forEach(function(t){ if(isSimTour(t)) return; // simulatorgolf räknas aldrig in i statistik
-    var players = getPlayersForTour(t);
+    var players = tourRegulars(t);
     var tClub = itemClub(t);
     (t.events||[]).forEach(function(e){
       if((e.course||'').toLowerCase() !== key) return;
@@ -38390,7 +38488,7 @@ function computeGolfHeatmaps() {
       }
       var isStab = e.type==='stableford';
       e.results.forEach(function(r){
-        if(r.score>0) courseRounds[key].rounds.push({ score:r.score, isStab:isStab });
+        if(r.score>0 && !r.guest && !guestKeyOf(t, r.pi)) courseRounds[key].rounds.push({ score:r.score, isStab:isStab });
       });
     });
   });
@@ -38439,7 +38537,7 @@ function computeGolfHeatmaps() {
 function computePuttingLeaders() {
   var byUser = {}; // username -> { name, totalPutts, totalHoles }
   clubTours().forEach(function(t){ if(isSimTour(t)) return; // simulatorgolf räknas aldrig in i statistik
-    var players = getPlayersForTour(t);
+    var players = tourRegulars(t);
     (t.events||[]).forEach(function(e){
       players.forEach(function(p, pi){
         if(!p) return;
@@ -39333,10 +39431,10 @@ function courseHcpFor(index, c, teeName, g) {
 function tourDefaultShcp(t, e, pi) {
   var p = t && t.players ? t.players[pi] : null; if(!p) return 0;
   if(!t || t.hcpMode !== 'sim') return p.hcp != null ? Math.round(p.hcp) : 0;
-  var sh = p.username ? simHcpOf(p.username, e && e.date) : null;
+  var sh = p.username && !p.guest ? simHcpOf(p.username, e && e.date) : null;
   var idx = sh && sh.v != null ? sh.v : (p.hcp != null ? p.hcp : null); if(idx == null) return 0;
   var c = null; try { c = eventCourse(e); } catch(x) {}
-  return courseHcpFor(idx, c, null, userTeeGender(p.username));
+  return courseHcpFor(idx, c, null, p.guest ? (p.gender === 'kvinna' ? 'w' : 'm') : userTeeGender(p.username));
 }
 // ── Simronderna ──
 function simRoundDiff(holes, pars, idxs, shcp, c, g, tee) {
@@ -39650,6 +39748,14 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (833)',
+    items: [
+      { type: 'new', text: 'Gäster i touren! Admin trycker Lägg till gäst under Spelare och skriver namn, HCP och kön – inget konto behövs. Gästen kan anmälas till deltävlingar och läggas i bollar, och någon annan i bollen för scorekortet.' },
+      { type: 'new', text: 'Gäster syns i resultatet med märket Gäst men får inga OoM-poäng eller vinster, betalar ingen touravgift och räknas inte i statistiken. Medlemmarnas poäng påverkas inte. Admin kan välja att gäster ska tävla fullt ut, innan första deltävlingen stängs.' },
+      { type: 'new', text: 'Har gästen skaffat konto? Tryck Koppla till konto på gästens kort, så följer anmälningar och ronder med.' }
+    ]
+  },
   {
     date: '2 januari 2027 (832)',
     items: [
@@ -48549,7 +48655,7 @@ function trophyCollect(wall) {
   } else if(wall === 'hio') {
     tours.forEach(function(t){
       if(isSimTour(t) || isRyderTour(t)) return;
-      var players = getPlayersForTour(t) || [];
+      var players = tourRegulars(t);
       (t.events || []).forEach(function(e){
         players.forEach(function(p, pi){
           if(!p) return;
