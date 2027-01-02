@@ -12764,6 +12764,7 @@ function saveRenameTour() {
   if(!isAdmin()) return;
   var t = getTour();
   syncEditTourDraftFields();
+  if(_editTourDraft && tourNameBlocked(_editTourDraft.name, itemClub(t), t.id)) return;
   if(_editTourDraft && _editTourDraft.name.trim()) t.name = _editTourDraft.name.trim();
   if(_editTourDraft) t.season = _editTourDraft.season.trim();
   var newImg = _editTourDraft ? _editTourDraft.img : t.img;
@@ -12898,6 +12899,7 @@ function saveEditTour() {
   if(!isAdmin()) return;
   var t = getTour();
   syncEditTourDraftFields();
+  if(_editTourDraft && tourNameBlocked(_editTourDraft.name, itemClub(t), t.id)) return;
   if(_editTourDraft && _editTourDraft.name.trim()) t.name = _editTourDraft.name.trim();
   if(_editTourDraft) t.season = _editTourDraft.season.trim();
   var newImg = _editTourDraft ? _editTourDraft.img : t.img;
@@ -14732,9 +14734,28 @@ function resetPeriodAuto(which) {
   wizStep2();
 }
 
+// ── SKYDD MOT DUBBLETTNAMN (release 831) ───────────────────────────────────
+// Två tourer i samma klubbhus får inte heta likadant. Stora/små bokstäver, mellanslag, apostrofer och bindestreck räknas inte som skillnad.
+function tourNameKey(n) { var s = String(n || ''); try { s = s.normalize('NFC'); } catch(e) {} s = s.toLowerCase().replace(/\s+/g, ''); return s.replace(/[^0-9a-z\u00c0-\uffff]|[\u2010-\u201f\u2032\u2033\u00d7\u00f7]/g, '') || s; }
+function tourNameClash(name, club, ownId) {
+  var k = tourNameKey(name); if(!k) return null;
+  var own = ownId && (S.tours || []).find(function(t){ return t && t.id === ownId; }); if(own && tourNameKey(own.name) === k) return null; // oförändrat namn får alltid sparas
+  return (S.tours || []).find(function(t){ return t && t.id !== ownId && itemClub(t) === club && tourNameKey(t.name) === k; }) || null;
+}
+function tourNameClashText(c) { return 'Det finns redan en tour som heter "' + c.name + '"' + (c.season ? ' (' + c.season + ')' : '') + ' i klubbhuset. Välj ett annat namn, till exempel med årtal.'; }
+function tourNameBlocked(name, club, ownId) { var c = tourNameClash(name, club, ownId); if(!c) return false; alert(tourNameClashText(c)); return true; }
+// Varning direkt under fältet medan man skriver
+document.addEventListener('input', function(ev){
+  var el = ev.target, id = el && el.id; if(id !== 'w-name' && id !== 'rcw-name' && id !== 'edit-tour-name') return;
+  var t = id === 'edit-tour-name' ? getTour() : null, c = tourNameClash(el.value, t ? itemClub(t) : currentClubId(), t ? t.id : null), w = document.getElementById('tour-name-dup');
+  if(!c) { if(w) w.remove(); el.removeAttribute('aria-invalid'); return; }
+  if(!w) { w = document.createElement('p'); w.id = 'tour-name-dup'; w.setAttribute('role', 'alert'); w.style.cssText = 'font-size:13px;line-height:1.4;color:#B42318;margin:6px 0 0'; el.insertAdjacentElement('afterend', w); }
+  w.textContent = tourNameClashText(c); el.setAttribute('aria-invalid', 'true');
+});
 function wizToStep2() {
   wiz.name = document.getElementById('w-name').value.trim();
   if(!wiz.name) { alert('Namn krävs.'); return; }
+  if(tourNameBlocked(wiz.name, currentClubId())) return;
   wiz.season = document.getElementById('w-season').value.trim();
   var simEl = document.getElementById('w-sim');
   wiz.simulator = !!(simEl && simEl.checked);
@@ -15590,6 +15611,7 @@ function wizRemoveFinalRow(i){ wizStep3SaveCurrent(); wiz.finalTable.splice(i,1)
 
 function wizFinish() {
   wizStep3SaveCurrent();
+  if(tourNameBlocked(wiz.name, currentClubId())) { wizStep1(); return; } // någon kan ha skapat en tour med samma namn under tiden
   var payoutMode = wiz.payoutMode || 'pot';
   if(payoutMode === 'pot') {
     var payoutSum = (wiz.payouts||[]).reduce(function(s,p){return s+p;},0);
@@ -15977,6 +15999,7 @@ function createRyderCupTour() {
   var w = _rcw; if(!w || !isAdmin()) return;
   var nm = document.getElementById('rcw-name'); if(nm) w.name = nm.value;
   if(!w.name.trim()) { alert('Ge tävlingen ett namn.'); return; }
+  if(tourNameBlocked(w.name, currentClubId())) return;
   var players = { A: [], B: [] };
   Object.keys(w.assign).forEach(function(u){ players[w.assign[u]].push(u); });
   if(players.A.length < 2 || players.B.length < 2) { alert('Varje lag behöver minst 2 spelare (normalt 8–12).'); return; }
@@ -39501,6 +39524,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (831)',
+    items: [
+      { type: 'new', text: 'Skydd mot dubblettnamn: två tourer i samma klubbhus kan inte längre heta likadant. Du får en varning direkt när du skriver namnet, både när du skapar en tour eller Ryder Cup och när du byter namn.' }
+    ]
+  },
   {
     date: '2 januari 2027 (830)',
     items: [
