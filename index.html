@@ -4075,7 +4075,7 @@ function casualRoundToTour(r) {
   });
   if(!results.length) return null;
   return { id: 'casual_'+r.id, _casual: true, clubhouse: r.clubhouse || null, simulator: !!r.sim, name: 'Sällskapsrond', playerIndexMap: map, _players: players,
-    events: [{ id: r.id, name: 'Sällskapsrond', course: r.courseName, date: r.date, type: 'slag', closed: true, results: results, scoreSubmissions: [] }] };
+    events: [{ id: r.id, name: 'Sällskapsrond', course: r.courseName, _pars: r.holePars, _idx: r.holeHcpIndex || null, date: r.date, type: 'slag', closed: true, results: results, scoreSubmissions: [] }] };
 }
 // allClubs=true: banstatistik som hämtar rundor från ALLA klubbhus (dolda ronder bara för
 // de som var med). Vem som får synas med namn avgörs sedan av viewerKnowsPlayer().
@@ -10364,7 +10364,7 @@ function lockerBindSwipe(el, pages, W) {
     var mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
     if(horiz === null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) horiz = Math.abs(mx) > Math.abs(my);
     if(!horiz) return;
-    dx = mx; if((_lockerPage === 0 && dx > 0) || (_lockerPage >= pages - 1 && dx < 0)) dx = dx / 3;
+    dx = mx; if((_lockerPage === 0 && dx > 0) || (_lockerPage >= pages - 1 && dx < 0)) dx = 0; // release 859: inget att bläddra till
     track.style.transform = 'translateX(' + (-_lockerPage * W + dx) + 'px)';
   };
   el.ontouchend = function(){
@@ -10787,8 +10787,7 @@ function mailBindSwipe(el, pages, W) {
   el.ontouchstart = function(e){ if(!e.touches || e.touches.length !== 1) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; horiz = null; track.style.transition = 'none'; };
   el.ontouchmove = function(e){ if(x0 === null) return; var mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
     if(horiz === null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) horiz = Math.abs(mx) > Math.abs(my);
-    if(!horiz) return; dx = mx; if((_mailPage === 0 && dx > 0) || (_mailPage >= pages - 1 && dx < 0)) dx = dx / 3;
-    track.style.transform = 'translateX(' + (-_mailPage * W + dx) + 'px)'; };
+    if(!horiz) return; dx = mx; }; // release 859: namnen sitter fast på luckorna, svepet byter bara sida
   el.ontouchend = function(){ if(x0 === null) return; x0 = null; track.style.transition = '';
     if(horiz && Math.abs(dx) > W * 0.18) { var np = _mailPage + (dx < 0 ? 1 : -1); if(np >= 0 && np < pages) { _mailPage = np; renderMailRoom(); return; } }
     track.style.transform = 'translateX(' + (-_mailPage * W) + 'px)'; };
@@ -11772,6 +11771,14 @@ function statsViewTabsHTML() {
   '</div>';
 }
 
+// Release 859: samma par och index som ronden spelades på. Simulatortourer använder Trackman-kortet när banan har ett, sällskapsronder sitt eget scorekort.
+function statCourse(t, e) {
+  var c = courseDbEntryFor(e && e.course), h = null, ix = null;
+  if(t && t._casual && e._pars && e._pars.length) { h = e._pars; ix = e._idx; }
+  else if(t && t.simulator && c && c.tm && c.tm.holePars && c.tm.holePars.length) { h = c.tm.holePars; ix = c.tm.holeHcpIndex; }
+  if(!h) return c;
+  return Object.assign({}, c || { name: e.course }, { holePars: h.slice(), holeHcpIndex: ix && ix.length ? ix.slice() : ((c && c.holeHcpIndex) || []), holes: h.length, par: h.reduce(function(a, b){ return a + (+b || 0); }, 0) });
+}
 // Scorestatistik: antal HIO/albatross/eagle/birdie/par/bogey/dubbelbogey+ över
 // alla spelare (hål-för-hål från godkända scorekort), och vem som har flest av
 // varje. sim=true -> bara simulatortourer, annars bara riktig golf.
@@ -11781,7 +11788,7 @@ function computeScoreStats(sim) { // sim = statistikläge (se statsTours)
   statsTours(sim).forEach(function(t){
     var tp = tourRegulars(t);
     (t.events||[]).forEach(function(e){
-      var course = courseDbEntryFor(e.course);
+      var course = statCourse(t, e);
       if(!course || !course.holePars || !course.holePars.length) return;
       tp.forEach(function(p, pi){
         if(!p) return;
@@ -11881,7 +11888,7 @@ function collectAnalysisRounds(sim, allClubs) {
   statsTours(sim, allClubs).forEach(function(t){
     var tp = tourRegulars(t);
     (t.events||[]).forEach(function(e){
-      var course = courseDbEntryFor(e.course);
+      var course = statCourse(t, e);
       var pars = (course && course.holePars && course.holePars.length) ? course.holePars.map(Number) : null;
       var parTotal = pars ? pars.reduce(function(a,b){ return a+b; },0) : ((course && course.par) || null);
       tp.forEach(function(p, pi){
@@ -11963,7 +11970,7 @@ function computeAnalysisMetrics(rounds) {
   m.formAll = fv.length ? fv.reduce(function(a,b){return a+b;},0)/fv.length : null;
   var last = fv.slice(-5);
   m.formLast5 = last.length ? last.reduce(function(a,b){return a+b;},0)/last.length : null;
-  m.formTrend = (fv.length >= 3 && m.formAll != null) ? m.formLast5 - m.formAll : null; // negativ = bättre form
+  m.formTrend = (fv.length >= 6 && m.formAll != null) ? m.formLast5 - m.formAll : null; // negativ = bättre form
   return m;
 }
 
@@ -12239,7 +12246,7 @@ function anSparkline(values, w, h, color){
     '<circle cx="'+last[0].toFixed(1)+'" cy="'+last[1].toFixed(1)+'" r="3" fill="'+color+'"/></svg>';
 }
 function anTrendChip(trend){
-  if(trend == null) return '<span style="font-size:11px;color:var(--text-3)">för få rundor</span>';
+  if(trend == null) return '<span style="font-size:11px;color:var(--text-3)">trend från 6 rundor</span>';
   var better = trend < -0.25, worse = trend > 0.25;
   var c = better ? '#0F6E56' : worse ? '#A32D2D' : 'var(--text-2)';
   var bg = better ? '#E1F5EE' : worse ? '#FCEBEB' : 'var(--surface2)';
@@ -12607,7 +12614,7 @@ function renderCourseStatsView() {
         if(!entry || entry.score == null) return;
         if(!(entry.score > 0)) return;
         if(!courseMap[key]) courseMap[key] = { name:key, rounds:[], players:{} };
-        var both = computeRoundBothResults(e, entry, courseDbEntryFor(key));
+        var both = computeRoundBothResults(e, entry, statCourse(t, e));
         var known = viewerKnowsPlayer(p.username, tClub);
         var rd = { netto:both.netto, brutto:both.brutto, poang:both.poang, poangEst:both.poangEst, shcp:both.shcp, isStab:isStab, date:e.date||'', name:p.name, username:p.username, known: known };
         courseMap[key].rounds.push(rd);
@@ -18803,10 +18810,10 @@ function carrySideBetForward(ei, betId) {
     alert('Hittade inget kommande obesvarat side bet av samma typ ("'+sb.betType+'") att skicka vidare potten till. Använd "Återbetala till spelare" istället.');
     return;
   }
-  var pot = sb.fee>0 ? ((sb.participants||[]).length * sb.fee) : 0;
+  var pot = (sb.participants||[]).length * (sb.fee||0) + (sb.carriedOverPot||0); // release 859: även pott som redan skickats vidare hit
   if(!confirm('Skicka '+pot+' kr vidare till "'+target.bet.name+'" i '+target.event.name+'?')) return;
   target.bet.carriedOverPot = (target.bet.carriedOverPot||0) + pot;
-  sb.pushOutcome = 'carried';
+  sb.pushOutcome = 'carried'; sb.carriedAmount = pot;
   sb.carriedToEventName = target.event.name;
   sb.carriedToBetName = target.bet.name;
   sb.carriedToEventId = target.event.id;
@@ -18848,12 +18855,12 @@ function undoSideBetPushOutcome(ei, betId) {
     var targetEv = t.events.find(function(x){ return x.id===sb.carriedToEventId; });
     var targetBet = targetEv ? (targetEv.sideBets||[]).find(function(x){ return x.id===sb.carriedToBetId; }) : null;
     if(targetBet) {
-      var pot = sb.fee>0 ? ((sb.participants||[]).length * sb.fee) : 0;
+      var pot = sb.carriedAmount != null ? sb.carriedAmount : (sb.fee>0 ? ((sb.participants||[]).length * sb.fee) : 0);
       targetBet.carriedOverPot = Math.max(0, (targetBet.carriedOverPot||0) - pot);
     }
   }
   sb.pushOutcome = null;
-  sb.carriedToEventName = null; sb.carriedToBetName = null; sb.carriedToEventId = null; sb.carriedToBetId = null;
+  sb.carriedAmount = null; sb.carriedToEventName = null; sb.carriedToBetName = null; sb.carriedToEventId = null; sb.carriedToBetId = null;
   save();
   openSideBets(ei);
 }
@@ -27427,7 +27434,7 @@ function resultBothValues(e, pi, r) {
     entry.brutto = entry.holes.reduce(function(a, h){ return a + Number(h); }, 0);
   }
   if(!(entry.score > 0)) return { netto: null, poang: null };
-  var both = computeRoundBothResults(e, entry, courseDbEntryFor(e.course));
+  var both = computeRoundBothResults(e, entry, eventCourse(e));
   return { netto: (both.netto != null && both.netto > 0) ? both.netto : null, poang: both.poangEst ? null : both.poang };
 }
 
@@ -27533,7 +27540,7 @@ function buildCareerStatsHTML(username, sim) {
       '<div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:6px">'+
         '<i class="ti ti-history" style="color:var(--gold)"></i>'+
         '<div><div style="font-size:14px;font-weight:600;color:var(--text)">Karriärstatistik</div>'+
-        '<div style="font-size:12px;color:var(--text-3);margin-top:1px">Sammanlagt över alla tourer och säsonger</div></div>'+
+        '<div style="font-size:12px;color:var(--text-3);margin-top:1px">Alla tourer och säsonger i klubbhuset</div></div>'+
       '</div>'+
       '<div style="display:flex;flex-wrap:wrap;border-bottom:1px solid var(--border)">'+statHtml+'</div>'+
       '<div style="padding:14px 16px;display:grid;grid-template-columns:1fr 1fr;gap:20px">'+
@@ -27570,7 +27577,7 @@ function playerCourseCounts(username) {
   var m = {};
   var add = function(name){ name = String(name || '').trim(); if(!name) return; var k = name.toLowerCase(); (m[k] || (m[k] = { name: name, n: 0 })).n++; };
   (typeof _casualAll !== 'undefined' && _casualAll || []).forEach(function(r){
-    if(!r || r.sim || !r.courseId || !casualIsParticipant(r, username)) return;
+    if(!r || r.status !== 'finished' || r.sim || !r.courseId || !casualIsParticipant(r, username)) return;
     var c = (courseDb || []).find(function(x){ return x.id === r.courseId; });
     add((c && c.name) || r.courseName);
   });
@@ -28551,7 +28558,7 @@ function computePlayerCourseStats(username) {
     });
   });
   (typeof _casualAll !== 'undefined' && _casualAll || []).forEach(function(r){
-    if(!r || r.sim || r.roundType === 'sim' || !r.courseId || !casualIsParticipant(r, username)) return;
+    if(!r || r.status !== 'finished' || r.sim || r.roundType === 'sim' || !r.courseId || !casualIsParticipant(r, username)) return;
     var c = (courseDb || []).find(function(x){ return x.id === r.courseId; });
     addPlayed((c && c.name) || r.courseName, r.date);
   });
@@ -28564,7 +28571,7 @@ function computePlayerCourseStats(username) {
     var dbEntry = courseDbMatch(entry.name);
     if(dbEntry) {
       if(dbEntry.district) districts[dbEntry.district] = true;
-      if(dbEntry.land) countries[dbEntry.land] = true;
+      countries[/^(sweden|sverige)?$/i.test(String(dbEntry.land || '').trim()) ? 'sverige' : String(dbEntry.land).trim().toLowerCase()] = true; // tomt land = Sverige
     }
   });
   return {
@@ -34020,7 +34027,7 @@ function computeCourseHoleStats(courseName) {
 
 // ── SIDE BET-STATISTIK PER SPELARE (bets placerade, vunnet, balans) ────────
 function computePlayerSideBetStats(username) {
-  var stats = { betsPlaced: 0, totalStaked: 0, totalWon: 0, winsByType: {}, declined: [], chickenTitles: [], wins: [] };
+  var stats = { betsPlaced: 0, totalStaked: 0, pending: 0, totalWon: 0, winsByType: {}, declined: [], chickenTitles: [], wins: [] };
   SIDE_BET_TYPES.forEach(function(bt){ stats.winsByType[bt] = 0; });
   clubTours().forEach(function(t){
     var players = getPlayersForTour(t);
@@ -34036,9 +34043,10 @@ function computePlayerSideBetStats(username) {
         var participants = sb.participants || [];
         if(participants.indexOf(myPi) === -1) return;
         stats.betsPlaced++;
-        stats.totalStaked += (sb.fee||0);
+        // release 859: återbetalda insatser är ingen förlust, och pågående bets är inte avgjorda än
+        if(!isSideBetDecided(sb)) stats.pending += (sb.fee||0); else if(sb.winnerPi != null || sb.pushOutcome !== 'refunded') stats.totalStaked += (sb.fee||0);
         if(sb.winnerPi === myPi) {
-          stats.totalWon += (sb.fee||0) * participants.length;
+          stats.totalWon += (sb.fee||0) * participants.length + (sb.carriedOverPot||0);
           if(sb.betType && stats.winsByType.hasOwnProperty(sb.betType)) stats.winsByType[sb.betType]++;
           // Release 726: spara varje vinst så att den kan visas i detalj (datum, bana, hål, mått, motståndare)
           var rd = ''; try { rd = sideBetRoundDate(e, sb, myPi) || sideBetEffectiveDate(e, sb) || e.date; } catch(x) { rd = e.date; }
@@ -34088,6 +34096,7 @@ function buildSideBetStatsHTML(stats, title) {
     '<div class="stat-card"><div class="stat-val" style="color:'+balanceColor+'">'+balanceSign+stats.balance+' kr</div><div class="stat-lbl">Balans</div></div>'+
     '<div class="stat-card"><div class="stat-val">'+stats.declined.length+'</div><div class="stat-lbl">🐔 Tackat nej</div></div>'+
   '</div>';
+  if(stats.pending > 0) h += '<div style="font-size:11px;color:var(--text-3);margin:-4px 0 12px">Pågående bets ('+stats.pending+' kr i insats) räknas in i balansen när de är avgjorda.</div>';
   if(stats.chickenTitles.length) {
     h += '<div style="background:#FFF4D6;color:#8A5A00;border:1px solid #E8B84A;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:700;margin-bottom:12px">🐔 Årets fegis: '+esc(stats.chickenTitles.join(', '))+'</div>';
   }
@@ -34133,7 +34142,7 @@ function computePlayerHoleStats(username, sim) {
     var pi = players.findIndex(function(p){ return p && p.username===username; });
     if(pi < 0) return;
     (t.events||[]).forEach(function(e){
-      var course = eventCourse(e);
+      var course = statCourse(t, e);
       var entry = getApprovedHolesForPlayerInEvent(e, pi);
       if(!entry || !course || !course.holePars || !course.holePars.length) { // release 832: säg till om en spelad rond inte kan räknas
         if(entry || getApprovedScoreForPlayerInEvent(e, pi)) missed.push({ name: e.name || e.course || 'Rond', why: entry ? 'banan saknar par i bandatabasen' : 'inget scorekort hål för hål' }); return;
@@ -34184,7 +34193,7 @@ function computePlayerSimCourses(username) {
       var entry = getApprovedScoreForPlayerInEvent(e, pi);
       if(!entry || !(entry.score > 0)) return;
       var key = (e.course||'Okänd bana').trim();
-      var both = computeRoundBothResults(e, entry, courseDbEntryFor(key));
+      var both = computeRoundBothResults(e, entry, statCourse(t, e));
       if(!map[key]) map[key] = { name:key, rounds:0, bestNetto:null, bestBrutto:null };
       var m = map[key]; m.rounds++;
       if(both.netto != null && (m.bestNetto == null || both.netto < m.bestNetto)) m.bestNetto = both.netto;
@@ -34306,7 +34315,7 @@ function computePlayerPuttingStats(username, mode) {
       if(roundHoles) {
         roundsWithPutts++;
         var avg = roundPutts / roundHoles;
-        if(bestRoundAvg == null || avg < bestRoundAvg) bestRoundAvg = avg;
+        if(roundHoles >= 9 && (bestRoundAvg == null || avg < bestRoundAvg)) bestRoundAvg = avg; // release 859: minst 9 hål med puttar
       }
     });
   });
@@ -39120,11 +39129,12 @@ function computePuttingLeaders() {
     .slice(0, 10);
 }
 
-function buildHeatmapBarsHTML(items, barColor) {
+function buildHeatmapBarsHTML(items, barColor, low) { // low: lägst värde överst och längst stapel
   if(!items.length) return '<p style="font-size:13px;color:var(--text-3)">Inte tillräckligt med data ännu.</p>';
   var max = Math.max.apply(null, items.map(function(i){ return i.value; }));
+  var min = Math.min.apply(null, items.map(function(i){ return i.value; }));
   return items.map(function(item, idx){
-    var pct = max>0 ? Math.max(6, Math.round((item.value/max)*100)) : 0;
+    var pct = low ? (item.value>0 ? Math.max(6, Math.round(min/item.value*100)) : 100) : max>0 ? Math.max(6, Math.round((item.value/max)*100)) : 0;
     return '<div style="margin-bottom:8px">'+
       '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px">'+
         '<span style="font-weight:600;color:var(--text)">'+(idx+1)+'. '+esc(item.name)+'</span>'+
@@ -39138,7 +39148,7 @@ function buildHeatmapBarsHTML(items, barColor) {
 function openGolfHeatmaps() {
   var hm = computeGolfHeatmaps();
   var h = '<h3><i class="ti ti-chart-bar" style="color:#0F6E56"></i> Heatmaps</h3>';
-  h += '<p style="font-size:12px;color:var(--text-2);margin-bottom:16px">Baserat på alla avslutade tävlingar över samtliga tourer.</p>';
+  h += '<p style="font-size:12px;color:var(--text-2);margin-bottom:16px">Baserat på klubbhusets tourer. Simulator och sällskapsronder räknas inte.</p>';
 
   h += '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:8px"><i class="ti ti-flame" style="color:#BA7517"></i> Mest spelade banorna</div>';
   h += buildHeatmapBarsHTML(hm.mostPlayed, '#1D9E75')+'<hr class="divider">';
@@ -39147,7 +39157,7 @@ function openGolfHeatmaps() {
   h += buildHeatmapBarsHTML(hm.highestAvg, '#0F6E56')+'<hr class="divider">';
 
   h += '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:8px"><i class="ti ti-skull" style="color:#A32D2D"></i> Svåraste banorna (lägst snitt-poäng)</div>';
-  h += buildHeatmapBarsHTML(hm.hardest, '#A32D2D')+'<hr class="divider">';
+  h += buildHeatmapBarsHTML(hm.hardest, '#A32D2D', true)+'<hr class="divider">';
 
   h += '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:8px"><i class="ti ti-map-pin" style="color:#185FA5"></i> Mest besökta distrikten</div>';
   h += buildHeatmapBarsHTML(hm.topDistricts, '#185FA5')+'<hr class="divider">';
@@ -39159,7 +39169,7 @@ function openGolfHeatmaps() {
   h += buildHeatmapBarsHTML(hm.mostHio, '#BA7517')+'<hr class="divider">';
 
   h += '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:8px"><i class="ti ti-golf" style="color:#0F6E56"></i> Bäst puttare (lägst snitt/hål)</div>';
-  h += buildHeatmapBarsHTML(hm.bestPutters, '#0F6E56');
+  h += buildHeatmapBarsHTML(hm.bestPutters, '#0F6E56', true);
   if(!hm.bestPutters.length) {
     h += '<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;margin-top:6px">'+
       '<div style="font-size:12px;color:var(--text-2)"><i class="ti ti-info-circle"></i> Kräver minst 9 registrerade hål med puttar för en spelare - fylls på i takt med att puttar matas in i livescoringen eller "Mitt resultat".</div>'+
@@ -40311,6 +40321,17 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (859)',
+    items: [
+      { type: 'fix', text: 'Simulatorstatistiken räknar mot Trackman-banans par i Scorestatistik, Spelanalys och Banstatistik när banan har ett eget Trackman-kort. Sällskapsronder räknas mot sitt eget scorekort.' },
+      { type: 'fix', text: 'Side bets: en pott som skickats vidare räknas in i vinsten, återbetalda insatser räknas inte som förlust och pågående bets påverkar inte balansen förrän de är avgjorda. En pott kan nu skickas vidare flera gånger utan att pengar försvinner.' },
+      { type: 'fix', text: 'Formkurvan visade alltid Stabil form för den som spelat 3–5 rundor. Trenden visas nu från 6 rundor. Bästa puttrond kräver minst 9 hål med puttar.' },
+      { type: 'fix', text: 'Golfkartan räknar Sverige som ett land även när banan saknar land. Sällskapsronder som inte är avslutade räknas inte längre som spelade banor.' },
+      { type: 'fix', text: 'Mina vänner & meddelanden: namnen sitter fast på postfacken och går inte längre att dra åt sidan. Har du fler än 12 vänner byter du sida med ett svep. Skåpen i Spelare går inte heller att dra när det inte finns fler sidor.' },
+      { type: 'fix', text: 'Heatmaps: längst stapel visar nu bäst puttare och svårast bana.' }
+    ]
+  },
   {
     date: '2 januari 2027 (858)',
     items: [
