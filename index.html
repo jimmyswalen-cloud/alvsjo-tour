@@ -153,6 +153,7 @@ img.cover-banner{max-height:216px}
 .pc-name{flex:1;min-width:0;font-weight:700;font-size:15px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Release 759: namnet får hela bredden (krymper vid långa namn), märkena på en egen rad under */
 .pc-head:not(.pc-lg) .pc-name{white-space:normal;overflow:visible;overflow-wrap:break-word;line-height:1.2;text-wrap:balance}.pc-head:not(.pc-lg) .pc-logo{padding:0;max-width:70px}.pc-head:not(.pc-lg) .pc-logo img{max-width:70px !important}
+.nm-f,.nm-l{display:block;overflow-wrap:break-word}.nm-f{font-size:13px;font-weight:500;line-height:1.2;color:var(--text-2)}.nm-l{font-size:18px;font-weight:700;line-height:1.15}.pc-head:not(.pc-lg) .nm-l{font-size:16.5px}.pc-lg .pc-name .pc-nm.nm2{display:block;overflow:visible}.pc-hc .mno{flex-basis:100%}
 .pc-name .pc-nm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(13px,3.9vw,15px);line-height:1.2}
 .pc-name .pc-bd{display:block;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pc-name .pc-bd:empty{display:none}
 .pc-name .pc-bd .badge{margin-top:2px}.pc-name .pc-bd>:first-child{margin-left:0}
@@ -585,7 +586,7 @@ body.pr-memopen #room-foot{display:none !important}
 #pr-members .mb-tx{flex:1;min-width:0}#pr-members .mb-tx b{font:700 22px/1.05 'Caveat','Segoe Print','Bradley Hand',cursive;overflow-wrap:anywhere}
 #pr-members .mb-tx small{display:block;margin-top:2px;font-size:12.5px;color:#5B5039;white-space:nowrap}#pr-members .mb-tx small strong{color:#1F2A44}#pr-members .mb-tx .sim{margin-left:12px}#pr-members .mb-tx .sim strong{color:#534AB7}
 #pr-members .mb-rs{display:flex;flex-wrap:wrap;gap:4px 5px;margin-top:4px}#pr-members .mb-rs i{font:700 11px/1.3 Georgia,'Times New Roman',serif;color:#3B2A0B;padding:2px 8px;border-radius:3px;border:1px solid #8A6A2A;background:linear-gradient(180deg,#F3E3AE,#DDBE6E 45%,#C9A456 60%,#E2C77C)}
-#pr-members .mb-no{flex:none;min-width:34px;text-align:center;font:700 19px/1 Georgia,'Times New Roman',serif;color:#7A231B}#pr-members .mb-no small{display:block;font-size:10px;line-height:1.2;letter-spacing:.1em;text-transform:uppercase;color:#6B5A3A}#pr-members .mb-go{color:#A8956B;flex:none}#pr-members .mb-row.off .mb-ph{filter:grayscale(1)}#pr-members .mb-row.off{opacity:.8}
+#pr-members .mb-no{flex:none;min-width:34px;text-align:center;font:700 19px/1 Georgia,'Times New Roman',serif;color:#7A231B}#pr-members .mb-no small{display:block;font-size:10px;line-height:1.3;color:#6B5A3A}#pr-members .mb-go{color:#A8956B;flex:none}#pr-members .mb-row.off .mb-ph{filter:grayscale(1)}#pr-members .mb-row.off{opacity:.8}
 #players-room .pr-list{position:absolute;z-index:4;left:10px;border:none;cursor:pointer;background:rgba(18,14,8,.72);color:#F4E8C1;border-radius:16px;padding:7px 12px;font-size:12px;font-weight:600;font-family:inherit;box-shadow:0 3px 8px rgba(0,0,0,.5)}
 /* Spelarens skåp (release 585): profilen öppnad från omklädningsrummet visas inne i ett öppet skåp.
    Bilden står still; hyllan med keps och handdukar syns överst och profilen hänger som kort i skåpet. */
@@ -9924,12 +9925,17 @@ var _memSort = 'name';
 function memSortHTML() { return memberNoOn() ? '<div style="display:flex;gap:6px;margin:4px 0 8px">' + [['name', 'Namn'], ['no', 'Nummer']].map(function(x){ var on = _memSort === x[0]; return '<button type="button" aria-pressed="' + on + '" onclick="memSort(\'' + x[0] + '\')" style="border:1px solid #8A6A2A;border-radius:14px;padding:6px 13px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;background:' + (on ? '#7A231B' : 'transparent') + ';color:' + (on ? '#FFF8E6' : '#5A4515') + '">' + x[1] + '</button>'; }).join('') + '</div>' : ''; }
 function memSort(k) { _memSort = k; var b = document.getElementById('pr-members'), y = b ? b.scrollTop : 0; openMembers(); b = document.getElementById('pr-members'); if(b) b.scrollTop = y; }
 
+// Release 839: förnamnet litet, efternamnet stort på egen rad ("Andreas" / "Jonsson Wrååk")
+function nameSplitHTML(nm, tag) {
+  nm = String(nm || '').replace(/\s+/g, ' ').trim(); var i = nm.indexOf(' '), f = i > 0 ? nm.slice(0, i) : '', l = i > 0 ? nm.slice(i + 1) : nm;
+  return (f ? '<span class="nm-f">' + esc(f) + ' </span>' : '') + '<span class="nm-l">' + esc(l) + (tag || '') + '</span>';
+}
 function memRowHTML(u, roles, sub) {
   var nm = u.name || u.username, img = playerPhoto(u.username, u.img), off = userInactive(u);
   return '<button type="button" class="mb-row' + (off ? ' off' : '') + '" onclick="memOpenProfile(\'' + esc(u.username).replace(/'/g, '&#39;') + '\')">' +
     '<span class="mb-ph"' + (img ? ' style="background-image:url(&quot;' + esc(img) + '&quot;)"' : '') + '>' + (img ? '' : esc(ini(nm))) + '</span>' +
     '<span class="mb-tx"><b>' + esc(nm) + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + (roles.length ? '<span class="mb-rs">' + roles.map(function(r){ return '<i>' + esc(r) + '</i>'; }).join('') + '</span>' : '') + '</span>' +
-    (memberNoOf(u) ? '<span class="mb-no" aria-label="Medlem nummer ' + memberNoOf(u) + '"><small>Nr</small>' + memberNoOf(u) + '</span>' : '') + '<i class="ti ti-chevron-right mb-go"></i></button>';
+    (memberNoOf(u) ? '<span class="mb-no" aria-label="Medlem nummer ' + memberNoOf(u) + '"><small>Medlemsnr</small>' + memberNoOf(u) + '</span>' : '') + '<i class="ti ti-chevron-right mb-go"></i></button>';
 }
 function membersHTML() {
   // HCP och Sim-HCP per spelare (räknas en gång, även om man står på flera lappar)
@@ -10869,7 +10875,7 @@ function renderHomeUserBar() {
         '<div style="font-size:14.5px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2">' + esc(u.name || u.username) + '</div>' +
         '<div style="font-size:12px;color:var(--text-2);margin-top:1px;display:flex;align-items:center;gap:6px;white-space:nowrap">' +
           '<span style="cursor:pointer;white-space:nowrap" onclick="event.stopPropagation();quickEditHcpFromHome()" title="Ändra HCP">HCP <b style="color:var(--text)">' + fmtHcp(u.hcp) + '</b> <i class="ti ti-pencil" style="font-size:12px"></i></span>' +
-          (memberNoOf(u) ? '<span>Medlem nr <b style="color:var(--text)">' + memberNoOf(u) + '</b></span>' : '') +
+          (memberNoOf(u) ? '<span>Medlemsnr <b style="color:var(--text)">' + memberNoOf(u) + '</b></span>' : '') +
           (isAdmin() ? '<span style="font-size:9.5px;font-weight:700;padding:0 6px;border-radius:999px;border:1px solid var(--border-strong);color:var(--text-2);line-height:15px">Admin</span>' : '') +
         '</div>' +
       '</div>' + club +
@@ -16013,7 +16019,7 @@ function renderPlayers() {
     return '<div class="card pc'+(isOpen?' pc-open':'')+'">'+
       '<div class="pc-head" onclick="togglePlayerCard(this, \''+esc(cardKey)+'\')">'+
         (p.img?'<img src="'+p.img+'" class="avatar" alt="'+esc(p.name)+'" style="width:40px;height:40px">':'<div class="avatar-ph" style="width:40px;height:40px;font-size:14px">'+ini(p.name)+'</div>')+
-        '<div class="pc-name">'+esc(p.name)+guestTag(p.guest)+'</div>'+
+        '<div class="pc-name">'+nameSplitHTML(p.name, guestTag(p.guest))+'</div>'+
         playerCardLogoHTML(p.username)+
         '<i class="ti ti-chevron-down pc-chev"></i>'+
       '</div>'+
@@ -39876,6 +39882,12 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '2 januari 2027 (839)',
+    items: [
+      { type: 'improve', text: 'Spelarlistorna: förnamnet står i mindre text och efternamnet större på egen rad. Det står nu Medlemsnr i stället för Nr.' }
+    ]
+  },
+  {
     date: '2 januari 2027 (838)',
     items: [
       { type: 'fix', text: 'Spelarlistan i touren och prispallen: långa namn visas i sin helhet, på två rader om det behövs, i stället för att klippas av.' }
@@ -47870,7 +47882,7 @@ function buildGlobalPlayerProfileHTML(username) {
   if(plays || u.hcp != null || isOwnProfile) h += '<div class="pfp-st">' +
     (plays || u.hcp != null ? cell('HCP', u.hcp != null && u.hcp !== '' && !isNaN(u.hcp) ? simHcpFmt(Number(u.hcp)) : '–') : '') +
     (plays ? cell('Sim-HCP', simHcpFmt(simV)) : '') +
-    (memberNoOf(u) ? cell('Medlem', '<span style="font-size:.62em">nr</span> ' + memberNoOf(u)) : '') +
+    (memberNoOf(u) ? cell('Medlemsnr', memberNoOf(u)) : '') +
     (isOwnProfile ? cell('Konto', '<i class="ti ti-settings" aria-hidden="true"></i>', 'openMyProfile()').replace('class="pfp-c"', 'class="pfp-c" aria-label="Kontouppgifter"') : '') + '</div>';
   h += (function(){ try { return mtTitlePlateHTML(u.username); } catch(e) { return ''; } })(); // release 736
   h += '</div>';
@@ -48066,14 +48078,14 @@ function renderUsersList() {
     var hcpLine = '';
     var mNo = memberNoOf(u, clubFilter === 'all' ? null : clubFilter);
     if(isPlayer) { var shv = null; try { shv = simHcpOf(u.username).v; } catch(x) {}
-      hcpLine = '<span class="pc-hc"><span>HCP <b>' + (u.hcp != null && u.hcp !== '' && !isNaN(u.hcp) ? simHcpFmt(Number(u.hcp)) : '–') + '</b></span><span class="sim">Sim <b>' + simHcpFmt(shv) + '</b></span>' + (mNo ? '<span>Nr <b>' + mNo + '</b></span>' : '') + '</span>'; }
+      hcpLine = '<span class="pc-hc"><span>HCP <b>' + (u.hcp != null && u.hcp !== '' && !isNaN(u.hcp) ? simHcpFmt(Number(u.hcp)) : '–') + '</b></span><span class="sim">Sim <b>' + simHcpFmt(shv) + '</b></span>' + (mNo ? '<span class="mno">Medlemsnr <b>' + mNo + '</b></span>' : '') + '</span>'; }
     // Kompakt rad: bild, namn och märkeslogga (+ en liten timglasikon för admin om kontot väntar
     // på klubbhus, så att det inte missas). Tryck fäller ut resten.
     if(userInactive(u) && !(idx > 0 && userInactive(sortedUsers[idx-1]))) divider = '<div style="display:flex;align-items:center;gap:10px;margin:18px 0 10px"><div style="flex:1;height:1px;background:var(--border)"></div><span style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">Inaktiva spelare · finns kvar i statistiken</span><div style="flex:1;height:1px;background:var(--border)"></div></div>';
     return divider + '<div class="card pc'+(isOpen?' pc-open':'')+'"'+(userInactive(u)?' style="opacity:.82"':'')+'>'+
       '<div class="pc-head pc-lg" onclick="togglePlayerCard(this, \''+esc(cardKey)+'\')">'+
         smallAvatar+
-        '<div class="pc-name"><span class="pc-nm"'+(displayName.length > 24 ? ' style="font-size:14px"' : '')+'>'+esc(displayName)+'</span>'+hcpLine+'<span class="pc-bd">'+inactiveBadgeHTML(u, true)+
+        '<div class="pc-name"><span class="pc-nm nm2">'+nameSplitHTML(displayName)+'</span>'+hcpLine+'<span class="pc-bd">'+inactiveBadgeHTML(u, true)+
           (admin && isPendingUser(u) ? ' <i class="ti ti-hourglass" title="Väntar på klubbhus" style="color:#185FA5;font-size:14px"></i>' : '')+
           (admin && u.role==='admin' ? ' <span class="badge badge-gold" style="font-size:10px;vertical-align:2px">Admin</span>' : '')+
           (u.isTest ? ' <span class="badge" style="font-size:10px;vertical-align:2px;background:#F2C14E;color:#3A2A00">🧪 Test</span>' : '')+
