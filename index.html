@@ -21990,7 +21990,7 @@ function ecoReportBuild(d, year, opt) {
   var ob = {}, cb = {}, mv = {};
   P.forEach(function(p){ if(!p.date) return; if(p.date < y0) ob[p.acct] = (ob[p.acct] || 0) + p.amount; if(p.date <= y1) cb[p.acct] = (cb[p.acct] || 0) + p.amount; if(p.date >= y0 && p.date <= y1) mv[p.acct] = 1; });
   var obT = sumO(ob), cbT = sumO(cb), me = currentUser ? (currentUser.name || currentUser.username) : '';
-  var h = clubLogoPlate(club, 74, 'float:right;margin:0 0 8px 14px;') + '<div class="er-club">' + esc((club && club.name) || 'Klubbhuset') + '</div><h1>Ekonomisk rapport ' + Y + '</h1>' +
+  var h = clubDocLogo(club) + '<div class="er-club">' + esc((club && club.name) || 'Klubbhuset') + '</div><h1>Ekonomisk rapport ' + Y + '</h1>' +
     '<div class="er-sub">Räkenskapsår 1 januari – 31 december ' + Y + ' · Framtagen ' + esc(dateShortSv(today, true)) + ' av ' + esc(me) + '</div>' +
     ((d.closings || {})[Y] ? '<div class="er-note"><b>Bokslut gjort ' + esc(new Date(d.closings[Y].at).toLocaleDateString('sv-SE')) + ' av ' + esc(ecoUserName(d.closings[Y].by)) + '.</b></div>' : '') +
     (open ? '<div class="er-warn">Året är inte avslutat – siffrorna gäller till och med ' + esc(dateShortSv(today, true)) + '.</div>' : '');
@@ -26799,6 +26799,25 @@ function buildPodiumHTML(e,t){
 function clubLogoPic(c) { c = c || currentClub(); if(!c) return ''; return (c.logo && c.logoThumb) || clubLogoSrc(c); }
 function clubLogoAbs(c) { var u = clubLogoPic(c); if(!u || /^(data:|https?:)/.test(u)) return u; try { return new URL(u, location.href).href; } catch(e) { return u; } }
 function clubLogoPlate(c, h, st) { var u = clubLogoAbs(c); return u ? '<span class="cl-plate" style="display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;background:#14281E;-webkit-print-color-adjust:exact;print-color-adjust:exact;border-radius:' + Math.round(h * .18) + 'px;padding:' + Math.round(h * .1) + 'px;height:' + h + 'px;min-width:' + h + 'px;' + (st || '') + '"><img src="' + esc(u) + '" alt="" onerror="this.parentNode.remove()" style="height:' + Math.round(h * .8) + 'px;width:auto;max-width:' + Math.round(h * 2.6) + 'px;object-fit:contain;display:block"></span>' : ''; }
+// Release 842: egen logga för protokoll och rapporter (c.docLogo), ritas direkt på det vita pappret. Saknas den används plattan.
+// Sätts automatiskt när klubbloggan laddas upp, eller väljs själv under Utseende (c.docLogoOwn).
+function clubDocLogo(c) { return c && c.docLogo ? '<img src="' + esc(c.docLogo) + '" alt="" onerror="this.remove()" style="float:right;margin:0 0 8px 14px;height:88px;width:auto;max-width:190px;object-fit:contain">' : clubLogoPlate(c, 74, 'float:right;margin:0 0 8px 14px;'); }
+function logoDocOf(r) { // originalfärgerna utan luft runt om, null om loggan är gjord för mörk botten
+  if(!r.cut) return r.full; var g = r.cut.getContext('2d'), d = g.getImageData(0, 0, r.cut.width, r.cut.height).data, v = 0, w = 0; for(var i = 0; i < d.length; i += 4) if(d[i + 3] > 90) { v++; if(Math.min(d[i], d[i + 1], d[i + 2]) > 215) w++; } return r.hadAlpha && w > v * .12 ? null : r.cut;
+}
+function docLogoHTML(c) {
+  return '<div style="font-size:13px;font-weight:700;margin:12px 0 6px">Logga i protokoll och rapporter</div><p style="font-size:12px;color:var(--text-2);margin-bottom:8px">Visas på vitt papper. Välj gärna originalet med mörk text och vit bakgrund.</p><div class="row" style="gap:12px;align-items:center;margin-bottom:14px">' +
+    '<div id="doc-logo-prev" style="width:72px;height:72px;border-radius:12px;background:#fff;border:1px solid var(--border);box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden">' + (c.docLogo ? '<img src="' + esc(c.docLogo) + '" alt="Logga på vitt" style="max-width:62px;max-height:62px;object-fit:contain">' : clubLogoPlate(c, 54)) + '</div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px"><input type="file" id="club-doclogo-file" accept="image/*" style="display:none" onchange="saveDocLogo(this.files[0]);this.value=\'\'"><button class="btn btn-sm btn-primary" onclick="document.getElementById(\'club-doclogo-file\').click()"><i class="ti ti-upload"></i> Välj bild</button>' +
+    (c.docLogo ? '<button class="btn btn-sm" onclick="clearDocLogo()"><i class="ti ti-arrow-back-up"></i> Ta bort</button>' : '') + '</div></div>';
+}
+function clearDocLogo() { var c = clubById(_clubEditId); if(!c) return; delete c.docLogoOwn; setClubField('docLogo', null); }
+function saveDocLogo(file) {
+  if(!file || !_clubEditId) return; var id = _clubEditId, r = new FileReader(), bad = function(){ clubLookStatus('Bilden gick inte att läsa. Prova en PNG- eller JPG-bild.', true); }; clubLookStatus('<i class="ti ti-loader-2"></i> Sparar loggan…');
+  r.onerror = bad; r.onload = function(ev){ var im = new Image(); im.onerror = bad; im.onload = function(){ var cv; try { var x = logoCut(im); cv = x.cut || x.full; } catch(e) { console.error(e); return bad(); }
+    uploadClubAsset(cv.toDataURL('image/png'), 'club-assets/' + id + '-doclogo-' + Date.now() + '.png', 'image/png').then(function(url){ ensureClubList(); var c = clubById(id); if(!c) return; c.docLogoOwn = true; _clubEditId = id; setClubField('docLogo', url); })
+      .catch(function(e){ console.error(e); clubLookStatus('Uppladdningen misslyckades – försök igen.', true); }); }; im.src = ev.target.result; }; r.readAsDataURL(file);
+}
 var _clLoad = {};
 function clubLogoLoad(c) { // ger en bild som säkert går att rita på en canvas, annars null
   var u = clubLogoPic(c); if(!u) return Promise.resolve(null); if(_clLoad[u]) return _clLoad[u];
@@ -26815,7 +26834,7 @@ function exportResultCard(i) { var t = getTour(); clubLogoLoad(clubById(itemClub
 function mtProtocolOpen(id) {
   var m = mtFind(id); if(!m || !mtVisible(m) || !(canMeet() || isAuditor() || m.published)) return; var c = currentClub(), pr = m.present || [], ds = m.decisions || [], ag = (m.agenda || []).filter(function(a){ return !a.proposed; }), reps = m.reports || [];
   var nm = function(r){ var l = []; try { l = mtHolders(r); } catch(e) {} return l.length ? esc(l.map(ecoUserName).join(', ')) : '&nbsp;'; };
-  var h = clubLogoPlate(c, 74, 'float:right;margin:0 0 8px 14px;') + '<div class="er-club">' + esc((c && c.name) || 'Klubbhuset') + '</div><h1>Protokoll</h1><div style="font-size:17px;font-weight:700;margin:2px 0 4px">' + esc(m.title) + '</div>' +
+  var h = clubDocLogo(c) + '<div class="er-club">' + esc((c && c.name) || 'Klubbhuset') + '</div><h1>Protokoll</h1><div style="font-size:17px;font-weight:700;margin:2px 0 4px">' + esc(m.title) + '</div>' +
     '<div class="er-sub">' + esc(m.type || 'Möte') + ' · ' + esc(mtWhen(m)) + (m.place ? ' · ' + esc(m.place) : '') + '</div>' + (m.published ? '' : '<div class="er-note"><b>Utkast.</b> Protokollet är inte publicerat än.</div>') +
     '<h2>Närvarande (' + pr.length + ')</h2><div class="er-note">' + (pr.length ? esc(pr.map(ecoUserName).join(', ')) : 'Inte ifyllt.') + '</div>' +
     '<h2>Dagordning</h2>' + (ag.length ? '<ol style="margin:0;padding-left:22px">' + ag.map(function(a){ return '<li style="padding:2px 0">' + esc(a.text) + '</li>'; }).join('') + '</ol>' : '<div class="er-note">Ingen dagordning.</div>') +
@@ -39951,6 +39970,12 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '2 januari 2027 (842)',
+    items: [
+      { type: 'new', text: 'Protokoll och ekonomirapporter: egen logga på vit bakgrund. Välj den under Utseende, Logga i protokoll och rapporter. Laddar du upp en ny klubblogga fylls den i automatiskt med originalfärgerna.' }
+    ]
+  },
+  {
     date: '2 januari 2027 (841)',
     items: [
       { type: 'new', text: 'Medlemskort! Tryck på ditt medlemsnummer på startsidan eller i profilen, så visas ett kort med klubbens logga, bild, namn och nummer. Kortet går att dela eller spara som bild.' },
@@ -49782,6 +49807,7 @@ function openClubLook(id) {
         '<span>'+esc(CLUB_ICON_PRESETS[k].label)+(on?' ✓':'')+'</span></button>';
     }).join('')+
     '</div>';
+  h += docLogoHTML(c);
   // Release 586: "Raden ovanför namnet" och "Headerbild" är borttagna – klubbhusets rum (receptionen,
   // dörren vid inloggningen m.fl.) har ersatt den gamla headern. Sparade val ligger kvar i datan men används inte.
   h += '<div style="font-size:13px;font-weight:700;margin:12px 0 6px">Väggens namn</div>'+
@@ -49845,7 +49871,7 @@ function pickClubHeroFromLibrary() {
 function setClubField(key, val) {
   ensureClubList();
   var c = clubById(_clubEditId); if(!c) return;
-  if(key === 'logo') delete c.logoThumb; // release 841
+  if(key === 'logo') { delete c.logoThumb; if(!c.docLogoOwn) delete c.docLogo; } // release 841
   if(val == null) delete c[key]; else c[key] = val;
   save(); applyClubBranding(); try { if(!activeTourId) updateHero(null); } catch(e) {}
   openClubLook(_clubEditId);
@@ -49911,7 +49937,7 @@ function logoChooser(im, id) {
   if(r.cut) o.push({ k: 'cut', l: r.hadAlpha ? 'Som den är' : 'Utan bakgrund', d: r.hadAlpha ? 'Bilden är redan genomskinlig' : 'Färgerna som i bilden', c: r.cut });
   o.push({ k: 'round', l: 'Rund', d: r.cut ? 'På vit cirkel' : 'Bilden beskärs till en cirkel', c: logoRound(r) });
   if(!r.hadAlpha) o.push({ k: 'full', l: 'Original', d: 'Ingen ändring', c: r.full });
-  _logoPick = { id: id, o: o, i: r.light && !r.hadAlpha || r.dark > .3 && r.light ? 0 : r.cut ? (r.light ? 1 : 0) : 0 }; logoChooserDraw(!r.cut);
+  _logoPick = { id: id, doc: logoDocOf(r), o: o, i: r.light && !r.hadAlpha || r.dark > .3 && r.light ? 0 : r.cut ? (r.light ? 1 : 0) : 0 }; logoChooserDraw(!r.cut);
 }
 function logoChooserDraw(noCut) {
   var P = _logoPick; if(!P) return; if(noCut != null) P.noCut = noCut;
@@ -49927,6 +49953,7 @@ function logoChooserSave() {
   clubLookStatus('<i class="ti ti-loader-2"></i> Sparar loggan…');
   uploadClubAsset(P.o[P.i].c.toDataURL('image/png'), 'club-assets/' + P.id + '-logo-' + Date.now() + '.png', 'image/png').then(function(url){
     _logoPick = null; _clubEditId = P.id; setClubField('logo', url); var cT = clubById(P.id), th = logoThumbOf(P.o[P.i].c); if(cT && th) { cT.logoThumb = th; save(); }
+    if(cT && P.doc && !cT.docLogoOwn) uploadClubAsset(P.doc.toDataURL('image/png'), 'club-assets/' + P.id + '-doclogo-' + Date.now() + '.png', 'image/png').then(function(du){ var c2 = clubById(P.id); if(!c2 || c2.docLogoOwn || c2.logo !== url) return; c2.docLogo = du; save(); var pv = document.getElementById('doc-logo-prev'); if(pv && _clubEditId === P.id) openClubLook(P.id); }).catch(function(e){ console.warn('dokumentlogga', e); });
   }).catch(function(e){ console.error(e); P.busy = false; var b = document.getElementById('logo-use'); if(b) b.disabled = false; clubLookStatus('Uppladdningen misslyckades – försök igen.', true); });
 }
 function saveClubLogo(file) {
