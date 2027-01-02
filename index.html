@@ -1002,6 +1002,7 @@ body.tb-scrolled #app-screen.tb .tb-mini{display:flex}
 #yme .yme-opts{display:flex;gap:6px;flex-wrap:wrap;padding:0 4px 6px}#yme .yme-opts:empty{display:none}
 #yme .yme-opts button{border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;border-radius:16px;padding:5px 11px;font-size:12px}
 #yme .yme-opts button.on{background:#fff;color:#0E1A12}#yme .yme-opts button.ok{background:#2F9E5B;border-color:#2F9E5B}#yme .yme-opts button:disabled{opacity:.4}
+#yme .yme-tools button[data-k="auto"]{grid-column:1/-1;flex-direction:row !important;display:flex;align-items:center;justify-content:center;gap:8px;min-height:38px}#yme .yme-tools button[data-k="auto"] span{font-size:14px !important;font-weight:600}
 #yme .yme-tools{display:grid;grid-template-columns:repeat(8,1fr);gap:3px}
 body:has(#yme) #lab-banner{display:none}
 #yme .yme-tools button{border:none;background:rgba(255,255,255,.08);color:#fff;border-radius:9px;padding:6px 0 5px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:8.5px;overflow:hidden}
@@ -5724,7 +5725,7 @@ function gbKey(course) { return String(course || '').toLowerCase().replace(/\s+/
 function gbInTest() { try { return !!isTestClub(currentClubId()); } catch(e) { return false; } }
 function gbVisible(x) {
   var cur = currentClubId(), own = x && x.club;
-  if(!own || own === cur) return true;
+  if(!own || own === cur || x.pub) return true; // release 832: admin kan visa ett testtips i alla klubbhus
   try { if(isTestClub(own)) return false; } catch(e) {}
   return true;
 }
@@ -5818,10 +5819,36 @@ function gbDelete(id, ck) {
   GB_COL.doc(id).delete().then(function(){ var c = _gb[ck]; if(c && c.list) c.list = c.list.filter(function(x){ return x.id !== id; }); _gbAll = null; if(document.querySelector('#gb-sheet.ymphone')) ymRender(); else gbClose(); gbRefreshViews(); })
     .catch(function(e){ alert('Kunde inte ta bort (' + (e && e.code || 'fel') + ').'); });
 }
+// Release 832: admin väljer om ett tips från Labbet ska synas i alla klubbhus (x.pub). Går att ångra.
+function gbSetPub(x, on) {
+  return GB_COL.doc(x.id).update({ pub: !!on }).then(function(){ x.pub = !!on; });
+}
+function gbTogglePub(id, ck) {
+  if(!isAdmin()) return; var c = _gb[ck], x = c && c.list && c.list.find(function(t){ return t.id === id; }); if(!x) return; var on = !x.pub;
+  gbSetPub(x, on).then(function(){ _gbAll = null; if(!gbVisible(x)) c.list = c.list.filter(function(t){ return t !== x; });
+    document.querySelectorAll('.gb-tip[data-id="' + id + '"]').forEach(function(el){ if(gbVisible(x)) el.outerHTML = gbTipHTML(x); else el.remove(); }); gbRefreshViews();
+    try { showPushToast(on ? 'Syns i alla klubbhus' : 'Syns bara i Labbet', x.course + ' · hål ' + x.hole); } catch(e) {}
+  }).catch(function(e){ console.error(e); alert('Tipset kunde inte ändras (' + (e && e.code || 'fel') + ').'); });
+}
+var _gbTest = [], _gbPubBusy = false;
+function gbPubAll() {
+  if(!isAdmin() || _gbPubBusy || !_gbTest.length) return; var l = _gbTest.slice(), n = l.length;
+  if(!confirm('Visa ' + n + ' tips från Labbet i alla klubbhus?\n\nDe visas med namnet på den som skrev dem. Du kan ändra varje tips efteråt.')) return; _gbPubBusy = true;
+  var ok = 0, err = null; Promise.all(l.map(function(x){ return gbSetPub(x, true).then(function(){ ok++; }).catch(function(e){ err = e; console.error(e); }); })).then(function(){
+    _gbPubBusy = false; _gb = {}; _gbAll = null; gbBookRender();
+    if(err) alert(ok + ' av ' + n + ' tips ändrades. Resten gick inte att spara (' + (err.code || 'fel') + ').'); else try { showPushToast('Klart', n + ' tips syns nu i alla klubbhus'); } catch(e) {}
+  });
+}
+function gbTestHTML() {
+  if(!isAdmin() || !_gbTest.length) return ''; var n = _gbTest.length;
+  return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #E3C9A0;background:#FFF6E5;border-radius:10px;padding:10px 12px;margin:0 0 10px;color:#6B4A12;font-size:13px"><span style="flex:1;min-width:150px">' + n + ' tips syns bara i Labbet.</span><button type="button" class="btn btn-sm" onclick="gbPubAll()"><i class="ti ti-eye"></i> Visa i alla klubbhus</button></div>';
+}
 function gbTipHTML(x) {
+  var lab = false; try { lab = isAdmin() && !!x.club && isTestClub(x.club); } catch(e) {}
   var mine = currentUser && (x.by === currentUser.username || isAdmin());
-  return '<div class="gb-tip"><div class="gb-tx">' + esc(x.text) + '</div><div class="gb-by">– ' + esc(x.byName || x.by || '') + ', ' + gbWhen(x.at) +
-    (mine ? ' <button type="button" class="gb-del" onclick="gbDelete(\'' + x.id + '\',\'' + esc(x.ck || '') + '\')" aria-label="Ta bort"><i class="ti ti-trash"></i></button>' : '') + '</div></div>';
+  return '<div class="gb-tip" data-id="' + esc(x.id || '') + '"><div class="gb-tx">' + esc(x.text) + '</div><div class="gb-by">– ' + esc(x.byName || x.by || '') + ', ' + gbWhen(x.at) +
+    (mine ? ' <button type="button" class="gb-del" onclick="gbDelete(\'' + x.id + '\',\'' + esc(x.ck || '') + '\')" aria-label="Ta bort"><i class="ti ti-trash"></i></button>' : '') +
+    (lab ? '<button type="button" onclick="gbTogglePub(\'' + x.id + '\',\'' + esc(x.ck || '') + '\')" style="display:block;margin:4px 0 2px;padding:5px 10px;border:1px solid #C9A869;border-radius:14px;background:#FFF6E5;color:#6B4A12;font:600 12px -apple-system,sans-serif;cursor:pointer"><i class="ti ti-' + (x.pub ? 'eye' : 'eye-off') + '"></i> ' + (x.pub ? 'Syns överallt · göm' : 'Bara i Labbet · visa överallt') + '</button>' : '') + '</div></div>';
 }
 function gbOpenHole(course, hole) {
   var tips = gbTips(course, hole), cE = esc(String(course)).replace(/'/g, '&#39;');
@@ -5844,8 +5871,8 @@ var _gbAll = null, _gbErr = null, _gbHidden = 0, _gbBefore = 0;
 function gbFetchAll(n) {
   var fail = function(code){ if(n < 2) { setTimeout(function(){ gbFetchAll(n + 1); }, 1200 * (n + 1)); return; } _gbErr = code; _gbAll = []; gbBookRender(); };
   GB_COL.limit(1000).get().then(function(q){
-    var m = {}, tot = 0, hid = 0;
-    q.forEach(function(d){ var x = d.data() || {}; if(!gbVisible(x)) { hid++; return; } tot++; var k = x.ck || gbKey(x.course); if(!m[k]) m[k] = { course: x.course, n: 0, last: 0 }; m[k].n++; m[k].last = Math.max(m[k].last, x.at || 0); });
+    var m = {}, tot = 0, hid = 0; _gbTest = [];
+    q.forEach(function(d){ var x = d.data() || {}; x.id = d.id; try { if(x.club && !x.pub && isTestClub(x.club)) _gbTest.push(x); } catch(e) {} if(!gbVisible(x)) { hid++; return; } tot++; var k = x.ck || gbKey(x.course); if(!m[k]) m[k] = { course: x.course, n: 0, last: 0 }; m[k].n++; m[k].last = Math.max(m[k].last, x.at || 0); });
     if(!tot && !hid && q.metadata && q.metadata.fromCache) { fail('offline'); return; }
     _gbErr = null; _gbHidden = hid; _gbBefore = 0;
     try { if(tot) localStorage.setItem('agcc-gb-n', tot); else _gbBefore = +localStorage.getItem('agcc-gb-n') || 0; } catch(e) {}
@@ -5905,7 +5932,7 @@ function gbBookRender() {
       ' Inga tips har tagits bort av det här felet.<br><span style="font-size:11px;opacity:.8">Felkod: ' + esc(_gbErr) + '</span><br><button type="button" class="btn btn-sm" style="margin-top:8px" onclick="_gbAll=null;_gbErr=null;gbBookRender()"><i class="ti ti-refresh"></i> Försök igen</button></div>';
     return;
   }
-  inn.innerHTML = head + '<p class="gb-intro">Gängets bandbok – tips hål för hål. Skriv under ronden via <i class="ti ti-notebook"></i> på hålet, eller här.</p>' +
+  inn.innerHTML = head + gbTestHTML() + '<p class="gb-intro">Gängets bandbok – tips hål för hål. Skriv under ronden via <i class="ti ti-notebook"></i> på hålet, eller här.</p>' +
     '<div style="position:relative;margin:0 0 8px"><i class="ti ti-search" style="position:absolute;left:11px;top:50%;transform:translateY(-50%);color:#8A8272;font-size:16px;pointer-events:none"></i><input id="gb-q" type="text" autocomplete="off" autocorrect="off" enterkeyhint="search" aria-label="Sök bana" placeholder="Sök bana, klubb eller ort…" value="' + esc(_gbQ) + '" oninput="_gbQ=this.value;gbSearch()" onkeydown="if(event.key===\'Enter\')this.blur()" style="width:100%;box-sizing:border-box;margin:0;padding-left:34px;font-size:16px"></div><div id="gb-hits"></div><div id="gb-all">' +
     (_gbAll.length ? '<div class="gb-list">' + _gbAll.map(function(x){ return '<button type="button" onclick="delete _gb[gbKey(\'' + esc(x.course).replace(/'/g, '&#39;') + '\')];_gbBook={course:\'' + esc(x.course).replace(/'/g, '&#39;') + '\'};gbBookRender()"><span>' + esc(x.course) + '</span><small>' + x.n + (x.n === 1 ? ' tips' : ' tips') + '</small><i class="ti ti-chevron-right"></i></button>'; }).join('') + '</div>' : '<p class="empty">' + (_gbHidden ? 'Inga tips i det här klubbhuset. ' + _gbHidden + (_gbHidden === 1 ? ' testtips är skrivet' : ' testtips är skrivna') + ' i Labbet och syns bara där.' : _gbBefore ? 'Databasen svarade, men innehåller inga tips. Senast fanns här ' + _gbBefore + '.' : 'Inga tips ännu – bli först!') + '</p>') + '</div>';
   gbSearch();
@@ -6329,6 +6356,7 @@ function ymGuideBtnHTML(course, hole, cls, style) {
 // Utkastet sparas i samma dokument (fältet draw, som JSON-text) så att man kan fortsätta senare.
 var _yme = null;
 var YME_TOOLS = [
+  { k: 'auto', l: 'Hela hålet', i: 'ti-wand', h: 'Tryck på teet, sedan på brytpunkten om hålet svänger, och sist mitt på greenen. Tryck Läs av, så hittar appen green, fairway, bunkrar och vatten i fotot.' },
   { k: 'tee', l: 'Tee', i: 'ti-flag-3', h: 'Tryck där teet ligger. Lägg alla tees för hålet – den bakersta blir startpunkt för längden.' },
   { k: 'green', l: 'Green', i: 'ti-circle-dot', h: 'Tryck mitt på greenen, så läses kanten av från fotot. Du kan också välja storlek eller Rita form.' },
   { k: 'bunker', l: 'Bunker', i: 'ti-beach', h: 'Tryck på varje bunker, så läses kanten av från fotot. Du kan också välja storlek eller Rita form.' },
@@ -6416,7 +6444,7 @@ function ymeClose() {
 }
 function ymeSnap() { _yme.undo.push(JSON.stringify(_yme.d)); if(_yme.undo.length > 60) _yme.undo.shift(); _yme.dirty = true; }
 function ymeUndo() {
-  if(_yme.tmp.length) { _yme.tmp.pop(); ymeDraw(); return; }
+  if(_yme.busy) return; if(_yme.tmp.length) { _yme.tmp.pop(); ymeOpts(); ymeDraw(); return; }
   var s = _yme.undo.pop(); if(!s) return; _yme.d = JSON.parse(s); ymeDraw();
 }
 function ymeTool(k) {
@@ -6452,10 +6480,12 @@ function ymeOpts() {
     h += sf ? '<button type="button" onclick="ymeScale(1.1)"><i class="ti ti-arrows-maximize"></i> Större</button><button type="button" onclick="ymeScale(1/1.1)"><i class="ti ti-arrows-minimize"></i> Mindre</button><button type="button" class="ok" onclick="_yme.sel=null;ymeOpts();ymeDraw()"><i class="ti ti-check"></i> Klar</button>'
       : '<span style="font-size:12px;color:#CFE3D3;padding:4px 2px">Ingen yta vald</span>';
   }
+  if(k === 'auto') { var al = _yme.tmp.length, rdy = !al && !!ymeLine(_yme.hole); h += '<button type="button" class="ok" onclick="ymhStart()"' + (al >= 2 || rdy ? '' : ' disabled') + '><i class="ti ti-wand"></i> Läs av hål ' + _yme.hole + '</button>' + (al ? '<button type="button" onclick="_yme.tmp=[];ymeOpts();ymeDraw()"><i class="ti ti-x"></i> Börja om</button>' : '') + '<span style="font-size:12px;color:#CFE3D3;padding:6px 2px">' + (al ? (al === 1 ? 'Tee satt. Tryck på greenen.' : 'Sista punkten räknas som green.') : rdy ? 'Tee och green finns redan, tryck Läs av.' : 'Börja med teet.') + '</span>'; }
   if(k === 'del') h += '<button type="button" onclick="ymeClearHole()"><i class="ti ti-trash"></i> Rensa hela hål ' + _yme.hole + '</button>';
   el.innerHTML = h;
 }
 function ymeHole(dir) {
+  if(_yme.busy) return;
   var n = ymeNHoles(); _yme.hole = ((_yme.hole - 1 + dir + n) % n) + 1; _yme.tmp = [];
   ymeOpts(); ymeDraw(); ymeFit();
 }
@@ -6483,6 +6513,8 @@ function ymeTap(ll) {
   var p = [+ll.lat.toFixed(7), +ll.lng.toFixed(7)], k = _yme.tool, h = _yme.hole, d = _yme.d;
   if(k === 'del') return;
   if(k === 'edit') { if(_yme.sel) { _yme.sel = null; ymeOpts(); ymeDraw(); } return; }
+  if(_yme.busy) return;
+  if(k === 'auto') { _yme.tmp.push(p); ymeOpts(); ymeDraw(); return; } // release 832
   if(YMW[k] && _yme.auto !== false && !_yme.tmp.length) { ymwTap(p); return; } // release 815: läs av fotot
   var outline = k === 'water' || k === 'stream' || k === 'fairway' || k === 'waste' || k === 'path' || ((k === 'green' || k === 'bunker' || k === 'tree' || k === 'building') && _yme.shape);
   if(outline) { _yme.tmp.push(p); ymeOpts(); ymeDraw(); return; }
@@ -6571,7 +6603,7 @@ function ymeDraw() {
       var nn = prompt('Byt namn på märket:', m.n); if(nn != null && nn.trim()) { ymeSnap(); m.n = nn.trim().slice(0, 24); ymeDraw(); } });
   });
   if(_yme.tmp.length) {
-    L.polyline(_yme.tmp.concat(_yme.tmp.length > 2 && _yme.tool !== 'stream' && _yme.tool !== 'path' ? [_yme.tmp[0]] : []), { color: '#FFE14D', weight: 2, dashArray: '5 4', interactive: false }).addTo(lay);
+    L.polyline(_yme.tmp.concat(_yme.tmp.length > 2 && _yme.tool !== 'stream' && _yme.tool !== 'path' && _yme.tool !== 'auto' ? [_yme.tmp[0]] : []), { color: '#FFE14D', weight: 2, dashArray: '5 4', interactive: false }).addTo(lay);
     _yme.tmp.forEach(function(p){ L.circleMarker(p, { radius: 4, color: '#FFE14D', fillOpacity: 1, interactive: false }).addTo(lay); });
   }
   ymeStatus();
@@ -8070,20 +8102,96 @@ function ymwPatch(ll, type) {
   }; return go(o.m < .5 ? 19 : 18);
 }
 function ymwHint(t) { var e = document.getElementById('yme-hint'); if(e) e.textContent = t; }
-function ymwTap(p) {
-  var Y = _yme, k = Y.tool, h = Y.hole, o = YMW[k], nm = { green: 'greenen', bunker: 'bunkern', fairway: 'fairwayn', water: 'vattnet' }[k]; if(Y.busy) return; Y.busy = true; ymwHint('Läser av ' + nm + ' i flygfotot…');
-  ymwPatch(p, k).then(function(ph){
-    if(_yme !== Y) return; var W = ph.W, ok = null, LN = null, c = ymeM(p);
-    if(k === 'fairway') { var ln = ymeLine(h); if(ln && ln.length > 1) { ln = ln.map(ymeM); ok = new Uint8Array(W * W); LN = []; var tl = 0, sf = 0, z1, z2; for(z1 = 1; z1 < ln.length; z1++) tl += Math.hypot(ln[z1][0] - ln[z1 - 1][0], ln[z1][1] - ln[z1 - 1][1]);
+// Läser av en yta vid p utan att röra ritningen. Ger { g: [lat,lng…], area } eller { err }
+function ymwRead(Y, p, k, h, line, skip) { // line och skip: bara när hela hålet läses av
+  var o = YMW[k]; return ymwPatch(p, k).then(function(ph){
+    if(_yme !== Y) return { err: 'avbruten' }; var W = ph.W, ok = null, LN = null, c = ymeM(p);
+    if(k === 'fairway') { var ln = line || ymeLine(h); if(ln && ln.length > 1) { ln = ln.map(ymeM); ok = new Uint8Array(W * W); LN = []; var tl = 0, sf = 0, z1, z2; for(z1 = 1; z1 < ln.length; z1++) tl += Math.hypot(ln[z1][0] - ln[z1 - 1][0], ln[z1][1] - ln[z1 - 1][1]);
       for(z1 = 1; z1 < ln.length; z1++) { var u0 = ln[z1 - 1], u1 = ln[z1], ul = Math.hypot(u1[0] - u0[0], u1[1] - u0[1]); for(z2 = 0; z2 < ul; z2 += 5) if(sf + z2 > 40 && sf + z2 < tl - 18) LN.push([(u0[0] + (u1[0] - u0[0]) * z2 / ul - c[0]) / o.m + W / 2, W / 2 - (u0[1] + (u1[1] - u0[1]) * z2 / ul - c[1]) / o.m]); sf += ul; }
-      var no = Y.d.f.filter(function(f){ return (f.t === 'green' || f.t === 'bunker' || f.t === 'water' || f.t === 'waste') && f.g && f.g.length > 2; }).map(function(f){ var g = f.g.map(ymeM), xs = g.map(function(v){ return v[0]; }), ys = g.map(function(v){ return v[1]; }); return { g: g, b: [Math.min.apply(null, xs), Math.max.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, ys)] }; }); // redan ritad green, sand och vatten är aldrig fairway
-      for(var j = 0; j < W; j += 3) for(var i = 0; i < W; i += 3) { var q = [c[0] + (i + 1.5 - W / 2) * o.m, c[1] - (j + 1.5 - W / 2) * o.m], d = 1e9; for(var s = 1; s < ln.length; s++) { var a = ln[s - 1], b = ln[s], ax = b[0] - a[0], ay = b[1] - a[1], t = Math.max(0, Math.min(1, ((q[0] - a[0]) * ax + (q[1] - a[1]) * ay) / (ax * ax + ay * ay || 1))); d = Math.min(d, Math.hypot(a[0] + t * ax - q[0], a[1] + t * ay - q[1])); } if(d < 36 && !no.some(function(z){ return q[0] > z.b[0] && q[0] < z.b[1] && q[1] > z.b[2] && q[1] < z.b[3] && ymfIn(q, z.g); })) for(var v = 0; v < 3; v++) for(var u = 0; u < 3; u++) if(j + v < W && i + u < W) ok[(j + v) * W + i + u] = 1; } if(!ok[(W >> 1) * W + (W >> 1)]) { ok = null; LN = null; } } }
-    var r = ymwSegment(ph.d, W, W, W >> 1, W >> 1, k, ok, LN); Y.busy = false;
+      var no = (skip || Y.d.f).filter(function(f){ return (f.t === 'green' || f.t === 'bunker' || f.t === 'water' || f.t === 'waste') && f.g && f.g.length > 2; }).map(function(f){ var g = f.g.map(ymeM), xs = g.map(function(v){ return v[0]; }), ys = g.map(function(v){ return v[1]; }); return { g: g, b: [Math.min.apply(null, xs), Math.max.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, ys)] }; }); // redan ritad green, sand och vatten är aldrig fairway
+      for(var j = 0; j < W; j += 3) for(var i = 0; i < W; i += 3) { var q = [c[0] + (i + 1.5 - W / 2) * o.m, c[1] - (j + 1.5 - W / 2) * o.m], d = 1e9; for(var s = 1; s < ln.length; s++) { var a = ln[s - 1], b = ln[s], ax = b[0] - a[0], ay = b[1] - a[1], t = Math.max(0, Math.min(1, ((q[0] - a[0]) * ax + (q[1] - a[1]) * ay) / (ax * ax + ay * ay || 1))); d = Math.min(d, Math.hypot(a[0] + t * ax - q[0], a[1] + t * ay - q[1])); } if(d < (skip ? 30 : 36) && !no.some(function(z){ return q[0] > z.b[0] && q[0] < z.b[1] && q[1] > z.b[2] && q[1] < z.b[3] && ymfIn(q, z.g); })) for(var v = 0; v < 3; v++) for(var u = 0; u < 3; u++) if(j + v < W && i + u < W) ok[(j + v) * W + i + u] = 1; } if(!ok[(W >> 1) * W + (W >> 1)]) { ok = null; LN = null; } } }
+    var r = ymwSegment(ph.d, W, W, W >> 1, W >> 1, k, ok, LN); if(r.err) return r;
+    r.g = r.p.map(function(q){ return ymeLL([c[0] + (q[0] + .5 - W / 2) * o.m, c[1] - (q[1] + .5 - W / 2) * o.m]); }); return r;
+  });
+}
+function ymwTap(p) {
+  var Y = _yme, k = Y.tool, h = Y.hole, nm = { green: 'greenen', bunker: 'bunkern', fairway: 'fairwayn', water: 'vattnet' }[k]; if(Y.busy) return; Y.busy = true; ymwHint('Läser av ' + nm + ' i flygfotot…');
+  ymwRead(Y, p, k, h).then(function(r){
+    if(_yme !== Y) return; Y.busy = false;
     if(r.err) { ymwHint('Kanten syns inte tydligt nog här. Prova att trycka på en jämnare del, eller välj ' + (k === 'green' || k === 'bunker' ? 'storlek eller ' : '') + 'Rita form.'); return; }
-    var g = r.p.map(function(q){ return ymeLL([c[0] + (q[0] + .5 - W / 2) * o.m, c[1] - (q[1] + .5 - W / 2) * o.m]); });
-    ymeSnap(); Y.d.f = Y.d.f.filter(function(f){ return !(f.t === k && !f.s && (f.h === h || f.h == null) && ((k === 'green' && f.h === h) || ymfIn(p, f.g) || (f.h === h && f.g.length > 2 && ymfIn(ymeCent(f.g), g)))); }); // en ny avläsning ersätter den gamla formen
+    var g = r.g; ymeSnap(); Y.d.f = Y.d.f.filter(function(f){ return !(f.t === k && !f.s && (f.h === h || f.h == null) && ((k === 'green' && f.h === h) || ymfIn(p, f.g) || (f.h === h && f.g.length > 2 && ymfIn(ymeCent(f.g), g)))); }); // en ny avläsning ersätter den gamla formen
     var nf = { id: uid(), t: k, h: h, g: g }; Y.d.f.push(nf); if(k === 'fairway') ymwJoin(Y.d, nf); ymeOpts(); ymeDraw(); ymwHint('Klart: ' + Math.round(r.area).toLocaleString('sv-SE') + ' m². Justera med Ändra, eller tryck Ångra om kanten blev fel.');
   }).catch(function(e){ console.warn('läs av foto', e); if(_yme === Y) { Y.busy = false; ymwHint('Flygfotot kunde inte hämtas. Försök igen om en stund.'); } });
+}
+// ══ Release 832: HELA HÅLET – tryck på tee, brytpunkter och green, så läses green, sand, vatten och fairway av på en gång ══
+function ymhPatch(b, mp) { // foto över en ruta [x0,y0,x1,y1] i meter
+  var c0 = ymeLL([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]), W = Math.round((b[2] - b[0]) / mp), H = Math.round((b[3] - b[1]) / mp), la = c0[0], ln = c0[1], go = function(z){
+    var m = 156543.03392 * Math.cos(la * Math.PI / 180) / Math.pow(2, z), n = Math.pow(2, z) * 256, px = (ln + 180) / 360 * n, sn = Math.sin(la * Math.PI / 180), py = (.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * n, c = ymfCv(W, H), x = c.getContext('2d', { willReadFrequently: true }), k = m / mp, rx = W / k / 2, ry = H / k / 2, jobs = [], ok = 0; x.imageSmoothingQuality = 'high';
+    for(var ty = Math.floor((py - ry) / 256); ty <= Math.floor((py + ry) / 256); ty++) for(var tx = Math.floor((px - rx) / 256); tx <= Math.floor((px + rx) / 256); tx++) (function(tx, ty){ jobs.push(ymfTile(z, ty, tx).then(function(im){ if(!im) return; ok++; x.drawImage(im, (tx * 256 - px) * k + W / 2, (ty * 256 - py) * k + H / 2, 256 * k + .6, 256 * k + .6); })); })(tx, ty);
+    return Promise.all(jobs).then(function(){ if(ok < jobs.length * .85) { if(z > 16) return go(z - 1); throw { code: 'foto' }; } return { d: x.getImageData(0, 0, W, H).data, W: W, H: H }; }); }; return go(18);
+}
+function ymhSeg(p, L) { // avstånd till spellinjen och hur långt från tee
+  var best = 1e9, al = 0, s = 0; for(var i = 1; i < L.length; i++) { var a = L[i - 1], b = L[i], ax = b[0] - a[0], ay = b[1] - a[1], l = Math.hypot(ax, ay) || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ax + (p[1] - a[1]) * ay) / l / l)), d = Math.hypot(a[0] + t * ax - p[0], a[1] + t * ay - p[1]); if(d < best) { best = d; al = s + t * l; } s += l; } return { d: best, a: al, L: s };
+}
+function ymhScan(ph, b, mp, L) { // hittar sand och vatten längs hålet
+  var d = ph.d, W = ph.W, H = ph.H, n = W * H, i, X, Y, q = 1 / mp, lum = new Float32Array(n), I = new Float64Array((W + 1) * (H + 1)), J = new Float64Array((W + 1) * (H + 1));
+  for(Y = 0; Y < H; Y++) { var s = 0, s2 = 0; for(X = 0; X < W; X++) { i = Y * W + X; var v = lum[i] = .3 * d[i * 4] + .59 * d[i * 4 + 1] + .11 * d[i * 4 + 2]; s += v; s2 += v * v; var o = (Y + 1) * (W + 1) + X + 1; I[o] = I[o - W - 1] + s; J[o] = J[o - W - 1] + s2; } }
+  var box = function(A, X, Y, r){ var x0 = Math.max(0, X - r), x1 = Math.min(W, X + r + 1), y0 = Math.max(0, Y - r), y1 = Math.min(H, Y + r + 1); return (A[y1 * (W + 1) + x1] - A[y0 * (W + 1) + x1] - A[y1 * (W + 1) + x0] + A[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0)); };
+  var mid = []; for(i = 0; i < n; i += 37) { X = i % W; Y = (i / W) | 0; if(ymhSeg([b[0] + X * mp, b[3] - Y * mp], L).d < 30) mid.push(lum[i]); } mid.sort(function(a, c){ return a - c; }); var gl = mid[mid.length >> 1] || 90;
+  var S = new Uint8Array(n), V = new Uint8Array(n), rb = Math.round(14 * q), r1 = Math.max(1, Math.round(.5 * q)), rs = Math.round(1.8 * q), rw = Math.round(3.4 * q);
+  for(Y = 0; Y < H; Y++) for(X = 0; X < W; X++) { i = Y * W + X; var r = d[i * 4], g = d[i * 4 + 1], bl = d[i * 4 + 2], m = box(I, X, Y, r1), bg = Math.max(gl * .8, Math.min(gl * 1.25, box(I, X, Y, rb)));
+    if(m > bg * 1.33 && m > 88 && r >= g * .97 && r > bl + 9) S[i] = 1;
+    else if(m < gl * .9) { var m1 = box(I, X, Y, rs), v1 = box(J, X, Y, rs) - m1 * m1; if(v1 < 1.1) { var m2 = box(I, X, Y, rw); if(box(J, X, Y, rw) - m2 * m2 < 3.2 && g - r < 26) V[i] = 1; } } }
+  var comps = function(M, amin, amax){ var sn = new Uint8Array(n), out = []; for(var i = 0; i < n; i++) { if(!M[i] || sn[i]) continue; var st = [i], c = []; sn[i] = 1; while(st.length) { var o = st.pop(), ox = o % W; c.push(o); for(var k = 0; k < 4; k++) { var e = k === 0 ? (ox > 0 ? o - 1 : -1) : k === 1 ? (ox < W - 1 ? o + 1 : -1) : k === 2 ? o - W : o + W; if(e >= 0 && e < n && M[e] && !sn[e]) { sn[e] = 1; st.push(e); } } }
+      var A = c.length * mp * mp; if(A < amin || A > amax) continue; var sx = 0, sy = 0, xx = 0, yy = 0, xy = 0, edge = false; c.forEach(function(o){ var x = o % W, y = (o / W) | 0; sx += x; sy += y; xx += x * x; yy += y * y; xy += x * y; if(!x || !y || x === W - 1 || y === H - 1) edge = true; }); var N = c.length, cx = sx / N, cy = sy / N; xx = xx / N - cx * cx; yy = yy / N - cy * cy; xy = xy / N - cx * cy; var tr = (xx + yy) / 2, de = Math.sqrt(Math.max(0, tr * tr - xx * yy + xy * xy)), l1 = tr + de, l2 = Math.max(.2, tr - de);
+      // fröet är punkten i fläcken som ligger närmast mitten
+      var bs = c[0], bd = 1e9; c.forEach(function(o){ var e = Math.hypot(o % W - cx, ((o / W) | 0) - cy); if(e < bd) { bd = e; bs = o; } });
+      out.push({ A: A, c: [b[0] + (cx + .5) * mp, b[3] - (cy + .5) * mp], s: [b[0] + (bs % W + .5) * mp, b[3] - (((bs / W) | 0) + .5) * mp], ra: Math.sqrt(l1 / l2), fill: N / (4 * Math.PI * Math.sqrt(l1 * l2)), edge: edge, px: c }); } return out; };
+  return { sand: comps(S, 9, 1300).filter(function(c){ return !c.edge && c.ra < 4.2 && c.fill > .5; }), wet: comps(V, 90, 60000).filter(function(c){ return c.ra < 9; }), gl: gl, W: W, H: H };
+}
+function ymhTrace(c, sc, b, mp, grow) { // reservform: fläckens egen kant
+  var L = new Uint8Array(sc.W * sc.H), g = Math.max(0, Math.round(grow / mp)), P; c.px.forEach(function(o){ var x = o % sc.W, y = (o / sc.W) | 0; for(var v = -g; v <= g; v++) for(var u = -g; u <= g; u++) if(u * u + v * v <= g * g + .5 && x + u >= 0 && y + v >= 0 && x + u < sc.W && y + v < sc.H) L[(y + v) * sc.W + x + u] = 1; }); P = ymwTrace(L, sc.W, sc.H, 1, mp, 30);
+  return P.length < 3 ? null : P.map(function(q){ return ymeLL([b[0] + (q[0] + .5) * mp, b[3] - (q[1] + .5) * mp]); });
+}
+function ymhSolid(g) { // hur sammanhållen formen är: yta delat med ytan på dess konvexa hölje
+  var P = g.map(ymeM).sort(function(a, b){ return a[0] - b[0] || a[1] - b[1]; }), cr = function(o, a, b){ return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }, half = function(Q){ var H = []; Q.forEach(function(p){ while(H.length > 1 && cr(H[H.length - 2], H[H.length - 1], p) <= 0) H.pop(); H.push(p); }); H.pop(); return H; }, hl = half(P).concat(half(P.slice().reverse())), A = 0; hl.forEach(function(p, i){ var q = hl[(i + 1) % hl.length]; A += p[0] * q[1] - q[0] * p[1]; }); A = Math.abs(A / 2); return A ? ymhArea(g) / A : 0;
+}
+function ymhArea(g) { var A = 0, m = g.map(ymeM); m.forEach(function(p, i){ var q = m[(i + 1) % m.length]; A += p[0] * q[1] - q[0] * p[1]; }); return Math.abs(A / 2); }
+function ymhStart() {
+  var Y = _yme; if(!Y || !Y.ready || Y.busy) return; var h = Y.hole, ln = Y.tmp.length >= 2 ? Y.tmp.slice() : ymeLine(h), own = Y.tmp.length >= 2; if(!ln || ln.length < 2) return;
+  var len = ymeLen(ln); if(len < 50 || len > 750) { alert('Avståndet mellan tee och green blev ' + len + ' m. Tryck på teet först och mitt på greenen sist.'); return; }
+  Y.busy = true; var L = ln.map(ymeM), p3 = ymePar(h) ? ymePar(h) === 3 : len < 215, add = [], say = function(t){ if(_yme === Y) ymwHint(t); }, gone = function(){ return _yme !== Y; };
+  var xs = L.map(function(p){ return p[0]; }), ys = L.map(function(p){ return p[1]; }), b = [Math.min.apply(null, xs) - 62, Math.min.apply(null, ys) - 62, Math.max.apply(null, xs) + 62, Math.max.apply(null, ys) + 62], mp = .5, end = ln[ln.length - 1], sc, gr = null, other = Y.d.f.filter(function(f){ return f.g && f.g.length > 2; }), inAny = function(p, ts, my){ return other.some(function(f){ return ts.indexOf(f.t) >= 0 && (my ? f.h === h : true) && ymfIn(p, f.g); }); };
+  say('Läser av greenen…');
+  // greenen: från trycket, och syns inte kanten därifrån även några meter åt varje håll
+  var em = ymeM(end), best = null; [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]].reduce(function(pr, o){ return pr.then(function(){ if(gone()) throw { code: 'stängd' }; if(best && best.area > 250) return; return ymwRead(Y, ymeLL([em[0] + o[0], em[1] + o[1]]), 'green', h).then(function(r){ if(r.g && r.area > 170 && r.area < 1250 && ymeDist(ymeCent(r.g), end) < 15 && ymhSolid(r.g) > .83 && (!best || r.area > best.area)) best = r; }); }); }, Promise.resolve()).then(function(){
+    if(gone()) throw { code: 'stängd' }; gr = best && best.g; if(gr) add.push({ t: 'green', g: gr });
+    say('Letar bunkrar och vatten…'); return ymhPatch(b, mp);
+  }).then(function(ph){
+    if(gone()) throw { code: 'stängd' }; sc = ymhScan(ph, b, mp, L); var gc = ymeM(gr ? ymeCent(gr) : end);
+    var cand = sc.sand.map(function(c){ var s = ymhSeg(c.c, L); c.dl = s.d; c.al = s.a; c.dg = Math.hypot(c.c[0] - gc[0], c.c[1] - gc[1]); return c; }).filter(function(c){ var ll = ymeLL(c.s); return (c.dg < 36 || (c.dl < 36 && c.al > 70 && c.al < len)) && !other.some(function(f){ return (f.t === 'building' || f.t === 'path' || (f.t === 'bunker' && f.h != null && f.h !== h) || (f.t === 'green' && f.h !== h && f.h != null)) && ymfIn(ll, f.g); }); }).sort(function(a, c){ return Math.min(a.dg, a.dl) - Math.min(c.dg, c.dl); }).slice(0, 18);
+    // hål som redan är ritade tar sina egna bunkrar: hoppa över sand som ligger närmare ett annat håls spellinje
+    for(var i = 1; i <= ymeNHoles(); i++) { if(i === h) continue; var l2 = ymeLine(i); if(!l2) continue; l2 = l2.map(ymeM); cand = cand.filter(function(c){ return c.dg < 26 || ymhSeg(c.c, l2).d > c.dl; }); }
+    return cand.reduce(function(pr, c){ return pr.then(function(){ if(gone()) throw { code: 'stängd' }; return ymwRead(Y, ymeLL(c.s), 'bunker', h).then(function(r){
+      var g = r.g, ok = g && r.area > c.A * .55 && r.area < Math.max(c.A * 2.6, 60) && Math.hypot(ymeM(ymeCent(g))[0] - c.c[0], ymeM(ymeCent(g))[1] - c.c[1]) < 7; if(!ok) g = ymhTrace(c, sc, b, mp, .5);
+      if(g && !add.some(function(f){ return f.t === 'bunker' && (ymfIn(ymeCent(g), f.g) || ymfIn(ymeCent(f.g), g)); })) add.push({ t: 'bunker', g: g }); }); }); }, Promise.resolve());
+  }).then(function(){
+    // vatten: bara det som ligger intill hålet och inte redan är ritat
+    return sc.wet.map(function(c){ var s = 1e9; for(var i = 0; i < c.px.length; i += 9) { var o = c.px[i]; s = Math.min(s, ymhSeg([b[0] + (o % sc.W) * mp, b[3] - ((o / sc.W) | 0) * mp], L).d); } c.dl = s; return c; }).filter(function(c){ var ll = ymeLL(c.s); return c.dl < 45 && !inAny(ll, ['water', 'green', 'fairway', 'building']) && !(gr && ymfIn(ll, gr)); }).sort(function(a, c){ return c.A - a.A; }).slice(0, 4).reduce(function(pr, c){ return pr.then(function(){ var ll = ymeLL(c.s); if(gone()) throw { code: 'stängd' }; if(add.some(function(f){ return f.t === 'water' && ymfIn(ll, f.g); })) return;
+      return ymwRead(Y, ll, 'water', h).then(function(r){ if(r.g && r.area > c.A * .7 && r.area < c.A * 4 + 300 && ymhSolid(r.g) > .62) add.push({ t: 'water', g: r.g }); }); }); }, Promise.resolve());
+  }).then(function(){
+    if(p3 || len < 150) return; say('Läser av fairwayn…'); var skip = add.concat(other.filter(function(f){ return f.t !== 'bunker' && f.t !== 'green' || f.h !== h; })), tot = len, at = function(a){ var s = 0; for(var i = 1; i < L.length; i++) { var l = Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]); if(s + l >= a || i === L.length - 1) { var t = Math.min(1, (a - s) / l); return [L[i - 1][0] + (L[i][0] - L[i - 1][0]) * t, L[i - 1][1] + (L[i][1] - L[i - 1][1]) * t]; } s += l; } };
+    var big = 0; return [.62, .74, .5, .85, .38].reduce(function(pr, k){ return pr.then(function(){ var p = ymeLL(at(tot * k)); if(gone()) throw { code: 'stängd' }; if(tot * (1 - k) < 24 || skip.some(function(f){ return f.g.length > 2 && f.t !== 'wood' && ymfIn(p, f.g); }) || add.some(function(f){ return f.t === 'fairway' && ymfIn(p, f.g); })) return;
+      return ymwRead(Y, p, 'fairway', h, ln, skip).then(function(r){ if(!r.g || r.area < 900 || r.area > len * 62) return; add.push({ t: 'fairway', g: r.g, A: r.area }); big = Math.max(big, r.area); }); }); }, Promise.resolve()).then(function(){ add = add.filter(function(f){ return f.t !== 'fairway' || f.A > big * .12; }); });
+  }).then(function(){
+    if(gone()) return; ymeSnap(); var d = Y.d, has = function(t){ return add.some(function(f){ return f.t === t; }); }; d.holes[h] = d.holes[h] || {};
+    if(own) { d.holes[h].bends = ln.slice(1, -1); if(!d.f.some(function(f){ return f.h === h && f.t === 'tee'; })) d.f.push({ id: uid(), t: 'tee', h: h, g: ymeCircle(ln[0], 4, 8), col: Y.teeCol || 'gul' }); }
+    if(!gr && (own || !d.f.some(function(f){ return f.h === h && f.t === 'green'; }))) add.push({ t: 'green', g: ymeCircle(end, 12, 14) });
+    d.f = d.f.filter(function(f){ if(!f.g || f.g.length < 3 || f.s) return true; var mine = f.h === h || f.h == null; if(!mine) return true; var c = ymeCent(f.g); if(f.t === 'green') return !(has('green') && (f.h === h || ymfIn(end, f.g))); if(f.t === 'fairway') return !(has('fairway') && (f.h === h || add.some(function(x){ return x.t === 'fairway' && ymfIn(c, x.g); }))); if(f.t === 'bunker') return !add.some(function(x){ return x.t === 'bunker' && (ymfIn(c, x.g) || ymfIn(ymeCent(x.g), f.g)); }); return true; });
+    var n = {}; add.forEach(function(f){ n[f.t] = (n[f.t] || 0) + 1; var nf = { id: uid(), t: f.t, h: h, g: f.g }; d.f.push(nf); if(f.t === 'fairway') ymwJoin(d, nf); });
+    Y.tmp = []; Y.busy = false; ymeOpts(); ymeDraw(); ymeFit();
+    var t = [gr ? 'green' : 'green som cirkel (kanten syntes inte)']; if(n.fairway) t.push('fairway'); else if(!p3 && len >= 150) t.push('ingen fairway hittad'); if(n.bunker) t.push(n.bunker + (n.bunker === 1 ? ' bunker' : ' bunkrar')); if(n.water) t.push('vatten'); ymwHint('Hål ' + h + ': ' + t.join(', ') + '. Kontrollera mot fotot, rätta med Ändra eller Radera. Ångra tar bort allt.'); Y.lastAuto = n;
+  }).catch(function(e){ if(_yme === Y) { Y.busy = false; if(!e || e.code !== 'stängd') { console.warn('hela hålet', e); ymwHint('Flygfotot kunde inte hämtas. Försök igen om en stund.'); } } });
 }
 // ══ SCOREKORTET (release 586) ══════════════════════════════════════════════
 // Score förs på ett riktigt scorekort: hålen som rader (Hål · Par · Index) och spelarna som
@@ -18662,6 +18770,12 @@ function feedPhotoPostHTML(it, avatar, likeCount, iLiked) {
 }
 
 // Release 646: spelarnamn och profilbilder på väggen är klickbara och öppnar spelarens profil
+// Release 832: inlägg i klubbens roll (Klubbchefen, Styrelsen …) får klubbens logga som bild
+function clubAvatarHTML() {
+  var c = currentClub(), src = clubLogoSrc(c), nm = (c && c.name) || 'Klubben', st = 'width:36px;height:36px;border-radius:50%;flex-shrink:0;background:#163A2C;color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:13px;font-weight:700;box-sizing:border-box';
+  return '<span class="club-av" role="img" aria-label="' + esc(nm) + '" style="' + st + '">' + (src ? '<img src="' + esc(src) + '" alt="" data-i="' + esc(ini(nm)) + '" onerror="this.replaceWith(document.createTextNode(this.dataset.i))" style="max-width:27px;max-height:27px;object-fit:contain;display:block">' : esc(ini(nm))) + '</span>';
+}
+function wallAsPick(v) { _wallAs = v; var b = document.getElementById('wall-me-av'); if(b) b.innerHTML = v ? clubAvatarHTML() : b._me || b.innerHTML; }
 function wallPlayerLink(username, name) {
   var u = username && (S.users || []).find(function(x){ return x && (x.username || '').toLowerCase() === String(username).toLowerCase(); });
   if(!u) return '<b>' + esc(name || '') + '</b>';
@@ -18745,6 +18859,7 @@ function renderHomeActivityFeed(items) {
     var avatar = img
       ? '<img src="'+img+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0">'
       : '<div class="avatar-ph" style="width:36px;height:36px;font-size:13px;flex-shrink:0">'+ini(it.playerName)+'</div>';
+    if(it.category === 'wallpost' && it.asRole) avatar = clubAvatarHTML(); // release 832
     avatar = wallAvatarLink(it.playerUsername, avatar); // release 646
     var likes = flattenLikes(it.likes || {});
     var likeCount = Object.keys(likes).length;
@@ -18945,9 +19060,9 @@ function renderWallComposer() {
   el.innerHTML =
     (paused ? '<div style="font-size:11px;color:#A32D2D;font-weight:700;margin:0 0 6px"><i class="ti ti-player-pause"></i> Pausad för spelarna – bara admin kan skriva.</div>' : '')+
     '<div style="display:flex;gap:10px;align-items:flex-start;padding:4px 0 12px;border-bottom:1px solid var(--border)">'+
-      avatar+
+      '<span id="wall-me-av" style="flex-shrink:0;display:flex">'+(_wallAs ? clubAvatarHTML() : avatar)+'</span>'+
       '<div style="flex:1;min-width:0">'+
-        wallVoiceSelHTML('wall-as', _wallAs, '_wallAs=this.value')+
+        wallVoiceSelHTML('wall-as', _wallAs, 'wallAsPick(this.value)')+
         '<div style="display:flex;align-items:flex-end;gap:6px;background:var(--surface2);border:1px solid var(--border);border-radius:18px;padding:4px 6px 4px 12px">'+
           '<textarea id="wall-input" rows="1" maxlength="'+WALL_POST_MAX+'" placeholder="Skriv något på väggen…" oninput="onWallInput(this)" '+
             'style="flex:1;min-width:0;border:none;outline:none;background:transparent;color:var(--text);font:inherit;font-size:14px;line-height:1.4;resize:none;padding:6px 0;margin:0;max-height:160px;box-shadow:none">'+esc(_wallDraft)+'</textarea>'+
@@ -18966,6 +19081,7 @@ function renderWallComposer() {
       '</div>'+
     '</div>';
   var ta = document.getElementById('wall-input'); if(ta && ta.value) autoGrowWallInput(ta); // Release 607: mät bara när det finns text (mätningen tvingar fram layout)
+  var mAv = document.getElementById('wall-me-av'); if(mAv) mAv._me = avatar;
 }
 
 function autoGrowWallInput(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(160, ta.scrollHeight) + 'px'; }
@@ -27941,7 +28057,8 @@ var HOLE_CATEGORY_META = [
 ];
 
 function categorizeHoleScore(gross, par) {
-  if(gross==null || isNaN(gross) || par==null) return null;
+  if(gross==null || gross==='' || isNaN(gross) || par==null) return null;
+  gross = Number(gross); par = Number(par); if(!(gross > 0) || !(par > 0)) return null; // 0 slag är ett hål utan resultat
   if(gross === 1) return 'hio';
   var diff = gross - par;
   if(diff <= -3) return 'albatross';
@@ -33132,6 +33249,11 @@ function getApprovedHolesForPlayerInEvent(e, pi) {
   if(e.closed && e.results) {
     var r = e.results.find(function(x){ return x.pi===pi; });
     if(r && r.holes) return { holes: r.holes, holePutts: r.holePutts||null };
+    // Release 832: resultatet är fastställt men hålen finns bara i det inlämnade kortet – använd dem om de stämmer med resultatets slag
+    if(r && sub && sub.holes && sub.holes.length) {
+      var sumS = sub.holes.reduce(function(a, h){ return a + (Number(h) || 0); }, 0);
+      if(!(Number(r.brutto) > 0) || Number(r.brutto) === sumS) return { holes: sub.holes, holePutts: sub.holePutts||null };
+    }
   }
   return null;
 }
@@ -33346,23 +33468,26 @@ function buildSideBetStatsHTML(stats, title) {
 
 function computePlayerHoleStats(username, sim) {
   var counts = emptyHoleCounts();
-  var totalHolesPlayed = 0;
+  var totalHolesPlayed = 0, rounds = 0, missed = [];
   statsTours(sim).forEach(function(t){ // golf och simulator hålls helt åtskilda (sim=true -> bara simulatortourer)
     var players = getPlayersForTour(t);
     var pi = players.findIndex(function(p){ return p && p.username===username; });
     if(pi < 0) return;
     (t.events||[]).forEach(function(e){
       var course = eventCourse(e);
-      if(!course || !course.holePars) return;
       var entry = getApprovedHolesForPlayerInEvent(e, pi);
-      if(!entry) return;
+      if(!entry || !course || !course.holePars || !course.holePars.length) { // release 832: säg till om en spelad rond inte kan räknas
+        if(entry || getApprovedScoreForPlayerInEvent(e, pi)) missed.push({ name: e.name || e.course || 'Rond', why: entry ? 'banan saknar par i bandatabasen' : 'inget scorekort hål för hål' }); return;
+      }
+      var before = totalHolesPlayed;
       entry.holes.forEach(function(gross, idx){
         var cat = categorizeHoleScore(gross, course.holePars[idx]);
         if(cat) { counts[cat]++; totalHolesPlayed++; }
       });
+      if(totalHolesPlayed > before) rounds++;
     });
   });
-  return { counts: counts, totalHolesPlayed: totalHolesPlayed, hasData: totalHolesPlayed>0 };
+  return { counts: counts, totalHolesPlayed: totalHolesPlayed, hasData: totalHolesPlayed>0, rounds: rounds, missed: missed };
 }
 
 function computePlayerHoleCategoryLeaders(categoryKey) {
@@ -33485,7 +33610,8 @@ function buildHoleStatsHTML(stats, title) {
   if(!stats.hasData) return '';
   var h = '<div class="card" style="margin-bottom:12px;padding:14px 16px">';
   h += '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:2px"><i class="ti ti-target-arrow"></i> '+esc(title)+'</div>';
-  h += '<div style="font-size:11px;color:var(--text-3);margin-bottom:10px">Baserat på '+stats.totalHolesPlayed+' registrerade hål</div>';
+  h += '<div style="font-size:11px;color:var(--text-3);margin-bottom:10px">Baserat på '+stats.totalHolesPlayed+' registrerade hål'+(stats.rounds ? ' från '+stats.rounds+(stats.rounds === 1 ? ' rond' : ' ronder') : '')+'</div>';
+  if(stats.missed && stats.missed.length) h += '<details style="font-size:12px;color:var(--text-2);margin:-4px 0 10px"><summary style="cursor:pointer;padding:4px 0">'+stats.missed.length+(stats.missed.length === 1 ? ' rond' : ' ronder')+' kan inte räknas med</summary>'+stats.missed.map(function(m){ return '<div style="padding:3px 0">'+esc(m.name)+': '+m.why+'</div>'; }).join('')+'</details>';
   h += '<div style="display:flex;flex-direction:column;gap:2px">';
   HOLE_CATEGORY_META.forEach(function(cat){
     var count = stats.counts[cat.key];
@@ -39524,6 +39650,15 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (832)',
+    items: [
+      { type: 'new', text: 'Rita hålen: Hela hålet. Tryck på teet, på brytpunkten om hålet svänger och sist på greenen. Tryck sedan Läs av, så hittar appen green, fairway, bunkrar och vatten i flygfotot på en gång. Kontrollera och rätta efteråt. Ångra tar bort allt.' },
+      { type: 'new', text: 'Yardage book: admin kan visa tips från Labbet i alla klubbhus, ett och ett eller alla på en gång.' },
+      { type: 'improve', text: 'Väggen: inlägg skrivna som Klubbchefen, Styrelsen och andra roller visar klubbens logga i stället för den egna profilbilden.' },
+      { type: 'fix', text: 'Hålstatistik: en rond på en stängd deltävling kunde falla bort om hålen bara fanns i det inlämnade scorekortet. Nu räknas den. Statistiken visar också hur många ronder den bygger på, och vilka ronder som inte kan räknas och varför.' }
+    ]
+  },
   {
     date: '2 januari 2027 (831)',
     items: [
