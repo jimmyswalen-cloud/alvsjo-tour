@@ -39973,6 +39973,13 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '2 januari 2027 (844)',
+    items: [
+      { type: 'fix', text: 'Avataren: klubbloggan blir skarp även på ljusa kepsar och tröjor, och avatarbilden sparas i dubbel upplösning. Spara om din avatar för att få den nya bilden.' },
+      { type: 'new', text: 'Avataren: välj Bara symbolen för att få klubbmärket utan text. Det syns bäst på kepsen.' }
+    ]
+  },
+  {
     date: '2 januari 2027 (843)',
     items: [
       { type: 'fix', text: 'Order of Merit-tavlan: klubbloggan sitter nu i en egen mässingsmedaljong ovanför tavlan, och namnskylten har fått tillbaka hela sin bredd.' }
@@ -46849,7 +46856,7 @@ function avShade(hex,f){hex=hex||'#888888';var n=parseInt(hex.slice(1),16),r=n>>
 var AV_CH_MARKS = [['ordbild-boll','Ordbild boll'],['ordbild-flagga','Ordbild flagga'],['c-markt-boll','C-märke boll'],['c-markt-flagga','C-märke flagga'],['staplad','Staplad'],['emblem','Emblem']];
 function avMarkUrl(m) {
   if(!m || m === 'flag') return '';
-  if(m.indexOf('club:') === 0) return clubLogoPic(clubById(m.slice(5))) || ''; // release 841: klubbhusets logga
+  if(/^clubm?:/.test(m)) return clubLogoPic(clubById(m.slice(m.indexOf(':') + 1))) || ''; // release 841: klubbhusets logga
   if(m.indexOf('ch:') === 0) return 'grafik/logor/' + m.slice(3) + '.png';
   if(m.indexOf('img:') === 0) {
     // Release 556: loggor som valts i "Alla märken A–Ö" sparas som img:<Storage-URL>. Finns en liten
@@ -46878,6 +46885,21 @@ function avTrimmed(url) {
 // görs genomskinlig, originalfärger), 'vit' / 'svart' (enfärgad), 'auto' (vit eller svart efter plaggets färg).
 var AV_LOGO_STYLES = [['patch','Vit patch'],['fri','Friställd'],['auto','Auto vit/svart'],['vit','Vit'],['svart','Svart']];
 var _avProc = {};
+// Release 844: loggor med vit text på ljusa plagg. Tidigare mörkades de med ett SVG-filter, som iPhone räknar ut i
+// mycket låg upplösning (pixligt). Nu görs det på själva bilden. 'sym' = bara symbolen, utan texten under/över.
+function avProcessClub(cv, id, mode) {
+  var w = cv.width, h = cv.height, d = id.data, i, x, y, g = cv.getContext('2d');
+  if(/mork$/.test(mode)) { for(i = 0; i < d.length; i += 4) { var mx = Math.max(d[i], d[i+1], d[i+2]), mn = Math.min(d[i], d[i+1], d[i+2]), t = Math.max(0, Math.min(1, (mn - 120) / 70)) * Math.max(0, Math.min(1, (75 - (mx - mn)) / 30)); d[i] += (24 - d[i]) * t; d[i+1] += (38 - d[i+1]) * t; d[i+2] += (31 - d[i+2]) * t; } g.putImageData(id, 0, 0); }
+  if(!/^sym/.test(mode)) return cv.toDataURL('image/png');
+  var s = avSymbolBox(d, w, h); if(!s) return cv.toDataURL('image/png');
+  var o = document.createElement('canvas'); o.width = s.x1 - s.x0 + 1; o.height = s.y1 - s.y0 + 1; o.getContext('2d').drawImage(cv, -s.x0, -s.y0); return o.toDataURL('image/png');
+}
+function avSymbolBox(d, w, h) { // det högsta sammanhängande stycket, skilt från texten av tomma rader
+  var seg = [], st = -1, x, y, row; for(y = 0; y <= h; y++) { row = 0; if(y < h) for(x = 0; x < w; x++) if(d[(y * w + x) * 4 + 3] > 60) { row = 1; break; } if(row && st < 0) st = y; if(!row && st >= 0) { seg.push([st, y - 1]); st = -1; } }
+  if(seg.length < 2) return null; seg.sort(function(a, b){ return (b[1] - b[0]) - (a[1] - a[0]); }); var b0 = seg[0]; if(b0[1] - b0[0] < h * .35) return null;
+  var x0 = w, x1 = 0; for(y = b0[0]; y <= b0[1]; y++) for(x = 0; x < w; x++) if(d[(y * w + x) * 4 + 3] > 60) { if(x < x0) x0 = x; if(x > x1) x1 = x; } return { x0: x0, x1: x1, y0: b0[0], y1: b0[1] };
+}
+function avClubMode(m, garment) { if(!m || !/^(club|clubm|ch):/.test(m)) return null; var lt = avLum(garment) > .62; return m.indexOf('clubm:') === 0 ? (lt ? 'symmork' : 'sym') : lt ? 'mork' : null; }
 function avProcessCanvas(img, mode) {
   var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
   var k = Math.min(1, 700 / Math.max(w, h)); var cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
@@ -46885,6 +46907,7 @@ function avProcessCanvas(img, mode) {
   var g = cv.getContext('2d'); g.drawImage(img, 0, 0, cw, ch);
   var id = g.getImageData(0, 0, cw, ch), d = id.data;
   var tr = mode === 'vit' ? [255,255,255] : (mode === 'svart' ? [24,24,24] : null);
+  if(/^(mork|sym)/.test(mode)) return avProcessClub(cv, id, mode);
   for(var i = 0; i < d.length; i += 4) {
     var a0 = d[i+3] / 255, mn = Math.min(d[i], d[i+1], d[i+2]);
     var ink = Math.max(0, Math.min(1, (255 - mn) / 255 * 1.6 - 0.06)); // hur "färgad/mörk" pixeln är (vitt = 0)
@@ -46933,7 +46956,7 @@ function avMarkSVG(m, cx, cy, w, h, garment, id, urlMap, zone, logoStyle) {
   if(m === 'flag') { var r = Math.min(w, h) / 2; return '<g transform="translate(' + cx + ' ' + cy + ')"><circle r="' + r + '" fill="#fff" stroke="' + avShade(garment, .6) + '" stroke-width="1.5"/><path d="M' + (-r * .22) + ' ' + (r * .6) + 'v' + (-r * 1.3) + 'l' + (r * .9) + ' ' + (r * .32) + '-' + (r * .9) + ' ' + (r * .32) + '" stroke="#1D7A55" stroke-width="2" fill="none" stroke-linejoin="round"/></g>'; }
   var url = avMarkUrl(m); if(!url) return '';
   var isBrand = m.indexOf('brand:') === 0 || m.indexOf('img:') === 0;
-  if(m.indexOf('club:') === 0) { w = Math.round(w * 1.3); h = Math.round(h * 1.9); } // klubbloggor är oftast höga
+  if(/^clubm?:/.test(m)) { w = Math.round(w * 1.3); h = Math.round(h * 1.9); } // klubbloggor är oftast höga
   if(isBrand) { w = Math.round(w * 1.4); h = Math.round(h * 1.35); } // release 533: större märkespatch
   if(zone) { var wh = avClamp(w, h, zone); w = wh[0]; h = wh[1]; }
   var lmode = isBrand && logoStyle && logoStyle !== 'patch' ? avLogoMode(logoStyle, garment) : null;
@@ -46945,6 +46968,7 @@ function avMarkSVG(m, cx, cy, w, h, garment, id, urlMap, zone, logoStyle) {
   if(isBrand) {
     return '<rect x="' + (cx - w / 2) + '" y="' + (cy - h / 2) + '" width="' + w + '" height="' + h + '" rx="' + Math.min(4, h / 3) + '" fill="#fff" stroke="' + avShade(garment, .6) + '" stroke-width="1.2"/>' + img(cx - w / 2 + 1.5, cy - h / 2 + 1.5, w - 3, h - 3);
   }
+  var cm = avClubMode(m, garment); if(cm) { var ch = (urlMap && urlMap[url + '|' + cm]) || avLogoProcessed(url, cm); if(ch) { href = ch; return img(cx - w / 2, cy - h / 2, w, h); } var cf = _avProc[url + '|' + cm]; if(!(cf && cf.failed)) return ''; } // väntar på bearbetad bild, ritas strax
   var light = avLum(garment) > .62;
   return img(cx - w / 2, cy - h / 2, w, h, light ? ' filter="url(#' + id + 'dk)"' : '');
 }
@@ -47388,7 +47412,7 @@ function openAvatarBuilder() {
 function avbMarkPicker(k) {
   // Release 523: snabbval (Inget, flagga, ClubhouseTour) + knappen "Alla märken A–Ö" som öppnar en popup
   var opts = [['', '<span style="font-size:11px;color:var(--text-3)">Inget</span>', 'none'], ['flag', '<svg viewBox="-10 -10 20 20" width="22" height="22"><circle r="9" fill="#fff" stroke="#999"/><path d="M-2 5.5v-12l8 3-8 3" stroke="#1D7A55" stroke-width="2.2" fill="none"/></svg>', 'none']];
-  var myC = currentClub(), myL = myC && !/^grafik\/logor\//.test(myC.logo || '') ? clubLogoPic(myC) : ''; if(myL) opts.push(['club:' + myC.id, '<img src="' + esc(myL) + '" alt="' + esc(myC.name) + '" title="' + esc(myC.name) + '">', 'dark']);
+  var myC = currentClub(), myL = myC && !/^grafik\/logor\//.test(myC.logo || '') ? clubLogoPic(myC) : ''; if(myL) opts.push(['club:' + myC.id, '<img src="' + esc(myL) + '" alt="' + esc(myC.name) + '" title="' + esc(myC.name) + '">', 'dark'], ['clubm:' + myC.id, avSymThumb(myL, myC), 'dark']);
   AV_CH_MARKS.forEach(function(x){ opts.push(['ch:' + x[0], '<img src="grafik/logor/' + x[0] + '.png" alt="' + esc(x[1]) + '" title="' + esc(x[1]) + '">', 'dark']); });
   return '<div class="avb-row avb-marks">' + opts.map(function(o){
     return '<button type="button" class="avb-mk' + (o[2] === 'dark' ? ' dk' : o[2] === 'light' ? ' lt' : '') + '" data-k="' + k + '" data-v="' + esc(o[0]) + '" onclick="avbSet(\'' + k + '\',this.dataset.v)">' + o[1] + '</button>'; }).join('') +
@@ -47396,6 +47420,7 @@ function avbMarkPicker(k) {
     '<button type="button" class="avb-mk" data-k="' + k + '" data-v="txt" onclick="avbSet(\'' + k + '\',\'txt\')" style="width:auto;padding:4px 12px;font-weight:800;font-size:13px;color:var(--text)"><i class="ti ti-typography"></i>&nbsp;Egen text</button></div>' +
     avbTextPanel(k === 'capMark' ? 'cap' : 'shirt');
 }
+function avSymThumb(u, c) { var s = avLogoProcessed(u, 'sym', function(r){ if(r) document.querySelectorAll('img.avb-sym').forEach(function(e){ e.src = r; }); }); return '<img class="avb-sym" src="' + esc(s || u) + '" alt="Bara symbolen" title="Bara symbolen">'; }
 function avbLogoStylePicker(pre) {
   return '<div id="avb-lstyle-' + pre + '" style="display:none"><div style="font-size:11px;color:var(--text-3);margin:10px 0 4px">Logostil</div><div class="avb-row">' +
     AV_LOGO_STYLES.map(function(o){ return '<button type="button" class="avb-chip" data-k="' + pre + 'LogoStyle" data-v="' + o[0] + '" onclick="avbSet(\'' + pre + 'LogoStyle\',\'' + o[0] + '\')">' + o[1] + '</button>'; }).join('') + '</div></div>';
@@ -47555,7 +47580,7 @@ function avatarToJpeg(cfg, cb) {
   // Release 536: friställda/enfärgade varianter bearbetas först
   var procJobs = [];
   [['cap', cfg.capMark, cfg.acc === 'mossa' ? avShade(cfg.accColor || '#FFFFFF', .8) : (cfg.accColor || '#FFFFFF')], ['shirt', cfg.shirtMark, cfg.shirtColor || '#1D7A55']].forEach(function(x){
-    var st = cfg[x[0] + 'LogoStyle'], m = x[1];
+    var st = cfg[x[0] + 'LogoStyle'], m = x[1], cm = avClubMode(m, x[2]); if(cm) { procJobs.push({ url: avMarkUrl(m), mode: cm }); return; }
     if(!m || !st || st === 'patch' || !(m.indexOf('img:') === 0 || m.indexOf('brand:') === 0)) return;
     procJobs.push({ url: avMarkUrl(m), mode: avLogoMode(st, x[2]) });
   });
@@ -47586,13 +47611,13 @@ function avatarToJpegDraw(cfg, map, cb) {
   var img = new Image();
   img.onload = function(){
     try {
-      var cv = document.createElement('canvas'); cv.width = 480; cv.height = 480;
-      var ctx = cv.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 480, 480); ctx.drawImage(img, 0, 0, 480, 480);
+      var cv = document.createElement('canvas'); cv.width = 960; cv.height = 960;
+      var ctx = cv.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 960, 960); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, 0, 0, 960, 960);
       cb(cv.toDataURL('image/jpeg', 0.92));
     } catch(e) { console.error('avatar', e); cb(null); }
   };
   img.onerror = function(){ cb(null); };
-  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(avatarSVG(c2, map));
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(avatarSVG(c2, map).replace(/<svg(?![^>]*\swidth=)/, '<svg width="960" height="960"'));
 }
 // ── Release 520: både bild och avatar ─────────────────────────────────────
 // u.photoImg = uppladdat foto (profile-images/{user}.jpg), u.avatarImg = avatar
