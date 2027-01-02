@@ -584,7 +584,7 @@ body.pr-memopen #room-foot{display:none !important}
 #pr-members .mb-tx{flex:1;min-width:0}#pr-members .mb-tx b{font:700 22px/1.05 'Caveat','Segoe Print','Bradley Hand',cursive;overflow-wrap:anywhere}
 #pr-members .mb-tx small{display:block;margin-top:2px;font-size:12.5px;color:#5B5039;white-space:nowrap}#pr-members .mb-tx small strong{color:#1F2A44}#pr-members .mb-tx .sim{margin-left:12px}#pr-members .mb-tx .sim strong{color:#534AB7}
 #pr-members .mb-rs{display:flex;flex-wrap:wrap;gap:4px 5px;margin-top:4px}#pr-members .mb-rs i{font:700 11px/1.3 Georgia,'Times New Roman',serif;color:#3B2A0B;padding:2px 8px;border-radius:3px;border:1px solid #8A6A2A;background:linear-gradient(180deg,#F3E3AE,#DDBE6E 45%,#C9A456 60%,#E2C77C)}
-#pr-members .mb-go{color:#A8956B;flex:none}#pr-members .mb-row.off .mb-ph{filter:grayscale(1)}#pr-members .mb-row.off{opacity:.8}
+#pr-members .mb-no{flex:none;min-width:34px;text-align:center;font:700 19px/1 Georgia,'Times New Roman',serif;color:#7A231B}#pr-members .mb-no small{display:block;font-size:10px;line-height:1.2;letter-spacing:.1em;text-transform:uppercase;color:#6B5A3A}#pr-members .mb-go{color:#A8956B;flex:none}#pr-members .mb-row.off .mb-ph{filter:grayscale(1)}#pr-members .mb-row.off{opacity:.8}
 #players-room .pr-list{position:absolute;z-index:4;left:10px;border:none;cursor:pointer;background:rgba(18,14,8,.72);color:#F4E8C1;border-radius:16px;padding:7px 12px;font-size:12px;font-weight:600;font-family:inherit;box-shadow:0 3px 8px rgba(0,0,0,.5)}
 /* Spelarens skåp (release 585): profilen öppnad från omklädningsrummet visas inne i ett öppet skåp.
    Bilden står still; hyllan med keps och handdukar syns överst och profilen hänger som kort i skåpet. */
@@ -3430,6 +3430,7 @@ window.addEventListener('online', function(){ if(_savePending && firebaseReady) 
 
 function save() {
   try { ecoAutoLog(); } catch(e) { console.warn('ekonomilogg', e); } // release 736
+  try { memberNoAssign(); } catch(e) { console.warn('medlemsnummer', e); } // release 837
   // Write the full state to Firestore. Debounced slightly so rapid edits
   // (e.g. typing) don't spam the network with a write per keystroke.
   // To reduce the risk of two users' concurrent edits clobbering each other,
@@ -9879,12 +9880,55 @@ function closePlayersRoom() { var el = document.getElementById('players-room'); 
 // Överst styrelse, revisorer och valberedning med sina aktiva roller, sedan alla medlemmar i bokstavsordning. HCP och Sim-HCP visas på varje rad.
 var _memBack = false; // tillbaka från en profil som öppnats härifrån
 function memRoles(u) { try { return clubMeetingsOn() && mtOnBoardList(u) ? mtRolesActive(null, u) : []; } catch(e) { return []; } }
+// ===== Release 837: MEDLEMSNUMMER =====
+// u.memberNo = { klubbhus-id: nummer }, c.memberSeq = högsta utdelade numret i klubbhuset. Numret är personligt och återanvänds aldrig,
+// inte heller om någon slutar. Admin godkänner ordningen en gång – därefter får nya medlemmar nästa nummer automatiskt (se save()).
+function memberNoOf(u, cid) { if(typeof u === 'string') u = findUser(u); var n = u && u.memberNo && u.memberNo[cid || currentClubId()]; return n > 0 ? n : null; }
+function memberNoOn(cid) { var c = clubById(cid || currentClubId()); return !!(c && c.memberSeq > 0); }
+function memberNoUsers(cid) { return getUsers().filter(function(u){ return !u.isTest && !isPendingUser(u) && (u.isPlayer != null ? u.isPlayer : u.role !== 'admin') && userClubIds(u).indexOf(cid) >= 0; }); }
+function memberNoAssign() { (S.clubhouses || []).forEach(function(c){ if(!(c && c.memberSeq > 0)) return; memberNoUsers(c.id).forEach(function(u){ if(memberNoOf(u, c.id)) return; if(!u.memberNo) u.memberNo = {}; u.memberNo[c.id] = ++c.memberSeq; }); }); }
+function memberNoProposal(cid) { // kontona ligger i den ordning de skapades
+  var l = memberNoUsers(cid); if(cid !== DEFAULT_CLUB_ID) return l;
+  var first = function(u){ return String(u.username).toLowerCase() === 'swalle' ? 0 : /^andreas\b.*wr[åa]+k/i.test(u.name || '') ? 1 : 2; };
+  return l.map(function(u, i){ return { u: u, i: i, f: first(u) }; }).sort(function(a, b){ return a.f - b.f || a.i - b.i; }).map(function(x){ return x.u; });
+}
+var _mn = null;
+function memberNoOpen(cid) {
+  cid = cid || currentClubId(); if(!isSuperAdmin() && !isClubAdminOf(cid)) return; ensureClubList(); var on = memberNoOn(cid), l = memberNoUsers(cid);
+  if(on) { memberNoAssign(); l = l.sort(function(a, b){ return memberNoOf(a, cid) - memberNoOf(b, cid); }); } else l = memberNoProposal(cid);
+  _mn = { cid: cid, on: on, l: l.map(function(u){ return u.username; }), nr: l.map(function(u, i){ return on ? memberNoOf(u, cid) : i + 1; }) }; memberNoDraw();
+}
+function memberNoDraw() {
+  var M = _mn, c = clubById(M.cid); if(!c) return;
+  var h = '<h3><i class="ti ti-id-badge-2" style="color:var(--green-dark)"></i> Medlemsnummer – ' + esc(c.name) + '</h3><p style="font-size:13px;color:var(--text-2);margin:0 0 10px">' + (M.on ? 'Välj ett annat nummer för att flytta någon. De andra flyttas ett steg.' : 'Förslaget följer ordningen som kontona skapades i. Kontrollera den, och välj ett annat nummer för att flytta någon.') + ' Nya medlemmar får nästa nummer automatiskt.</p>' +
+    '<div class="cu-list" style="max-height:52vh">' + M.l.map(function(un, i){ var u = findUser(un), d = u && u.createdAt ? new Date(u.createdAt) : null;
+      return '<div class="cu-row" style="cursor:default"><select aria-label="Nummer för ' + esc((u && u.name) || un) + '" onchange="memberNoMove(' + i + ',this.selectedIndex)" style="width:74px;margin:0;padding:6px 8px;font-weight:700;flex:none">' + M.nr.map(function(n, k){ return '<option' + (k === i ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +
+        '<span style="flex:1;min-width:0;overflow-wrap:anywhere">' + esc((u && u.name) || un) + (u && userInactive(u) ? ' <span style="font-size:11px;color:var(--text-3)">(tidigare medlem)</span>' : '') + (d && !isNaN(d) ? '<br><span style="font-size:11px;color:var(--text-3)">Konto skapat ' + d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' }) + '</span>' : '') + '</span></div>'; }).join('') + '</div>' +
+    '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" onclick="_mn=null;closeModal()">Avbryt</button><button class="btn btn-primary" onclick="memberNoSave()"><i class="ti ti-check"></i> ' + (M.on ? 'Spara' : 'Godkänn ordningen') + '</button></div>';
+  showModal(h, false, true);
+}
+function memberNoMove(from, to) { var x = _mn.l.splice(from, 1)[0]; _mn.l.splice(to, 0, x); keepModalScroll(memberNoDraw); }
+function memberNoSave() {
+  var M = _mn; if(!M || (!isSuperAdmin() && !isClubAdminOf(M.cid))) return; ensureClubList(); var c = clubById(M.cid); if(!c || !M.l.length) return;
+  M.l.forEach(function(un, i){ var u = findUser(un); if(!u) return; if(!u.memberNo) u.memberNo = {}; u.memberNo[M.cid] = M.nr[i]; });
+  c.memberSeq = Math.max.apply(null, [c.memberSeq || 0].concat(M.nr)); _mn = null; save(); closeModal();
+  try { renderUsersList(); } catch(e) {} try { renderHomeUserBar(); } catch(e) {} if(document.getElementById('pr-members')) openMembers();
+  try { showPushToast('Medlemsnumren är sparade', M.l.length + ' medlemmar i ' + c.name + '.'); } catch(e) {}
+}
+function memberNoBarHTML(cid) {
+  if(!cid || cid === 'all' || isTestClub(cid) || (!isSuperAdmin() && !isClubAdminOf(cid))) return ''; var on = memberNoOn(cid);
+  return '<div class="card" style="display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:12px' + (on ? '' : ';border-color:var(--green)') + '"><i class="ti ti-id-badge-2" style="font-size:22px;color:var(--green-dark)"></i><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:700">Medlemsnummer</div><div style="font-size:12px;color:var(--text-2)">' + (on ? 'Nästa nya medlem får nummer ' + (clubById(cid).memberSeq + 1) + '.' : 'Kontrollera ordningen, så får alla sitt nummer.') + '</div></div><button class="btn btn-sm' + (on ? '' : ' btn-primary') + '" onclick="memberNoOpen(\'' + esc(cid) + '\')">' + (on ? 'Ändra' : 'Kontrollera') + '</button></div>';
+}
+var _memSort = 'name';
+function memSortHTML() { return memberNoOn() ? '<div style="display:flex;gap:6px;margin:4px 0 8px">' + [['name', 'Namn'], ['no', 'Nummer']].map(function(x){ var on = _memSort === x[0]; return '<button type="button" aria-pressed="' + on + '" onclick="memSort(\'' + x[0] + '\')" style="border:1px solid #8A6A2A;border-radius:14px;padding:6px 13px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;background:' + (on ? '#7A231B' : 'transparent') + ';color:' + (on ? '#FFF8E6' : '#5A4515') + '">' + x[1] + '</button>'; }).join('') + '</div>' : ''; }
+function memSort(k) { _memSort = k; var b = document.getElementById('pr-members'), y = b ? b.scrollTop : 0; openMembers(); b = document.getElementById('pr-members'); if(b) b.scrollTop = y; }
+
 function memRowHTML(u, roles, sub) {
   var nm = u.name || u.username, img = playerPhoto(u.username, u.img), off = userInactive(u);
   return '<button type="button" class="mb-row' + (off ? ' off' : '') + '" onclick="memOpenProfile(\'' + esc(u.username).replace(/'/g, '&#39;') + '\')">' +
     '<span class="mb-ph"' + (img ? ' style="background-image:url(&quot;' + esc(img) + '&quot;)"' : '') + '>' + (img ? '' : esc(ini(nm))) + '</span>' +
     '<span class="mb-tx"><b>' + esc(nm) + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + (roles.length ? '<span class="mb-rs">' + roles.map(function(r){ return '<i>' + esc(r) + '</i>'; }).join('') + '</span>' : '') + '</span>' +
-    '<i class="ti ti-chevron-right mb-go"></i></button>';
+    (memberNoOf(u) ? '<span class="mb-no" aria-label="Medlem nummer ' + memberNoOf(u) + '"><small>Nr</small>' + memberNoOf(u) + '</span>' : '') + '<i class="ti ti-chevron-right mb-go"></i></button>';
 }
 function membersHTML() {
   // HCP och Sim-HCP per spelare (räknas en gång, även om man står på flera lappar)
@@ -9899,8 +9943,9 @@ function membersHTML() {
     return paper(l.length === 1 && title === 'Revisorer' ? 'Revisor' : title, l.map(function(x){ return memRowHTML(x.u, x.r, hcp(x.u)); }).join(''), cls);
   };
   var act = all.filter(function(u){ return !userInactive(u); }), off = all.filter(function(u){ return userInactive(u); });
+  if(_memSort === 'no' && memberNoOn()) act.sort(function(a, b){ return (memberNoOf(a) || 1e9) - (memberNoOf(b) || 1e9); });
   return group('Styrelsen', function(r){ return OFFICER_ROLES.indexOf(r) < 0; }, 'a') + group('Revisorer', function(r){ return /^Revisor/.test(r); }, 'b') + group('Valberedning', function(r){ return r === 'Valberedning'; }, 'a') +
-    paper('Alla medlemmar <em>' + act.length + '</em>', act.map(function(u){ return memRowHTML(u, memRoles(u.username).sort(function(a, b){ return rank(a) - rank(b); }), hcp(u)); }).join('') || '<p>Inga medlemmar ännu.</p>', 'b') +
+    paper('Alla medlemmar <em>' + act.length + '</em>', (act.length ? memSortHTML() : '') + act.map(function(u){ return memRowHTML(u, memRoles(u.username).sort(function(a, b){ return rank(a) - rank(b); }), hcp(u)); }).join('') || '<p>Inga medlemmar ännu.</p>', 'b') +
     paper('Tidigare medlemmar', off.map(function(u){ return memRowHTML(u, [], userMemorial(u) ? 'Till minne' : 'Inaktiv'); }).join(''), 'a');
 }
 function openMembers() {
@@ -10823,6 +10868,7 @@ function renderHomeUserBar() {
         '<div style="font-size:14.5px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2">' + esc(u.name || u.username) + '</div>' +
         '<div style="font-size:12px;color:var(--text-2);margin-top:1px;display:flex;align-items:center;gap:6px;white-space:nowrap">' +
           '<span style="cursor:pointer;white-space:nowrap" onclick="event.stopPropagation();quickEditHcpFromHome()" title="Ändra HCP">HCP <b style="color:var(--text)">' + fmtHcp(u.hcp) + '</b> <i class="ti ti-pencil" style="font-size:12px"></i></span>' +
+          (memberNoOf(u) ? '<span>Medlem nr <b style="color:var(--text)">' + memberNoOf(u) + '</b></span>' : '') +
           (isAdmin() ? '<span style="font-size:9.5px;font-weight:700;padding:0 6px;border-radius:999px;border:1px solid var(--border-strong);color:var(--text-2);line-height:15px">Admin</span>' : '') +
         '</div>' +
       '</div>' + club +
@@ -39829,6 +39875,12 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '2 januari 2027 (837)',
+    items: [
+      { type: 'new', text: 'Medlemsnummer! Alla medlemmar får ett eget nummer i den ordning de blev medlemmar. Det syns på startsidan, i profilen och i medlemslistan, som också går att sortera på nummer. Admin godkänner ordningen under Användare, sedan får nya medlemmar nästa nummer automatiskt.' }
+    ]
+  },
+  {
     date: '2 januari 2027 (836)',
     items: [
       { type: 'new', text: 'Notiser: har du inte slagit på dem får du en påminnelse när du loggar in, med steg för steg för just din telefon. Välj Inte nu eller Visa inte igen om du vill slippa. Guiden finns också under Regler, hjälp & tips.' }
@@ -47811,6 +47863,7 @@ function buildGlobalPlayerProfileHTML(username) {
   if(plays || u.hcp != null || isOwnProfile) h += '<div class="pfp-st">' +
     (plays || u.hcp != null ? cell('HCP', u.hcp != null && u.hcp !== '' && !isNaN(u.hcp) ? simHcpFmt(Number(u.hcp)) : '–') : '') +
     (plays ? cell('Sim-HCP', simHcpFmt(simV)) : '') +
+    (memberNoOf(u) ? cell('Medlem', '<span style="font-size:.62em">nr</span> ' + memberNoOf(u)) : '') +
     (isOwnProfile ? cell('Konto', '<i class="ti ti-settings" aria-hidden="true"></i>', 'openMyProfile()').replace('class="pfp-c"', 'class="pfp-c" aria-label="Kontouppgifter"') : '') + '</div>';
   h += (function(){ try { return mtTitlePlateHTML(u.username); } catch(e) { return ''; } })(); // release 736
   h += '</div>';
@@ -47938,6 +47991,7 @@ function renderUsersList() {
       var on = c.id === clubFilter;
       return '<button class="btn btn-sm'+(on?' btn-primary':'')+'" onclick="_usersClubFilter=\''+c.id+'\';renderUsersList()">'+(c.id==='all'?'<i class="ti ti-world"></i> ':'<i class="ti ti-building-community"></i> ')+esc(c.id==='all'?c.name:clubShort(c))+'</button>';
     }).join('')+'</div>' : '';
+  if(clubBarEl) clubBarEl.innerHTML += memberNoBarHTML(clubFilter);
   if(clubBarEl) clubBarEl.innerHTML += bagTopBannerHTML(); // release 557
   var newUserBtn = document.getElementById('new-user-btn');
   if(newUserBtn) newUserBtn.style.display = admin ? '' : 'none';
@@ -48003,8 +48057,9 @@ function renderUsersList() {
       : '<div class="avatar-ph" style="width:56px;height:56px;font-size:19px;flex-shrink:0">'+ini(displayName)+'</div>';
     // Release 767: riktigt HCP och Sim-HCP under namnet (bara för konton som spelar)
     var hcpLine = '';
+    var mNo = memberNoOf(u, clubFilter === 'all' ? null : clubFilter);
     if(isPlayer) { var shv = null; try { shv = simHcpOf(u.username).v; } catch(x) {}
-      hcpLine = '<span class="pc-hc"><span>HCP <b>' + (u.hcp != null && u.hcp !== '' && !isNaN(u.hcp) ? simHcpFmt(Number(u.hcp)) : '–') + '</b></span><span class="sim">Sim <b>' + simHcpFmt(shv) + '</b></span></span>'; }
+      hcpLine = '<span class="pc-hc"><span>HCP <b>' + (u.hcp != null && u.hcp !== '' && !isNaN(u.hcp) ? simHcpFmt(Number(u.hcp)) : '–') + '</b></span><span class="sim">Sim <b>' + simHcpFmt(shv) + '</b></span>' + (mNo ? '<span>Nr <b>' + mNo + '</b></span>' : '') + '</span>'; }
     // Kompakt rad: bild, namn och märkeslogga (+ en liten timglasikon för admin om kontot väntar
     // på klubbhus, så att det inte missas). Tryck fäller ut resten.
     if(userInactive(u) && !(idx > 0 && userInactive(sortedUsers[idx-1]))) divider = '<div style="display:flex;align-items:center;gap:10px;margin:18px 0 10px"><div style="flex:1;height:1px;background:var(--border)"></div><span style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">Inaktiva spelare · finns kvar i statistiken</span><div style="flex:1;height:1px;background:var(--border)"></div></div>';
