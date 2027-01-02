@@ -39749,6 +39749,12 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '2 januari 2027 (834)',
+    items: [
+      { type: 'new', text: 'Klubbhusets logga: slipp den vita fyrkanten! När du laddar upp en logga tar appen bort bakgrunden och du väljer mellan Ljus text, Utan bakgrund, Rund och Original. Loggan som redan ligger uppe kan du ändra med Anpassa loggan under Utseende.' }
+    ]
+  },
+  {
     date: '2 januari 2027 (833)',
     items: [
       { type: 'new', text: 'Gäster i touren! Admin trycker Lägg till gäst under Spelare och skriver namn, HCP och kön – inget konto behövs. Gästen kan anmälas till deltävlingar och läggas i bollar, och någon annan i bollen för scorekortet.' },
@@ -49486,13 +49492,14 @@ function openClubLook(id) {
   var logo = clubLogoSrc(c);
   var h = '<h3><i class="ti ti-palette"></i> Utseende – '+esc(c.name)+'</h3>';
   h += '<div style="font-size:13px;font-weight:700;margin:6px 0 6px">Ikon / logga</div>'+
-    '<p style="font-size:12px;color:var(--text-2);margin-bottom:8px">Visas bl.a. ovanför klubbhusdörren på inloggningen. PNG med genomskinlig bakgrund blir snyggast.</p>'+
+    '<p style="font-size:12px;color:var(--text-2);margin-bottom:8px">Visas bl.a. ovanför klubbhusdörren på inloggningen. Har bilden vit bakgrund kan appen ta bort den åt dig.</p>'+
     '<div class="row" style="gap:12px;align-items:center;margin-bottom:14px">'+
       '<div style="width:72px;height:72px;border-radius:12px;background:#1a2e22;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden">'+
         (logo ? '<img src="'+esc(logo)+'" style="max-width:64px;max-height:64px;object-fit:contain">' : '<i class="ti ti-photo-off" style="color:rgba(255,255,255,.5);font-size:24px"></i>')+'</div>'+
       '<div style="display:flex;flex-wrap:wrap;gap:6px">'+
         '<input type="file" id="club-logo-file" accept="image/*" style="display:none" onchange="saveClubLogo(this.files[0]);this.value=\'\'">'+
         '<button class="btn btn-sm btn-primary" onclick="document.getElementById(\'club-logo-file\').click()"><i class="ti ti-upload"></i> Ladda upp ikon</button>'+
+        (/^https?:/.test(c.logo || '') ? '<button class="btn btn-sm" onclick="logoFixCurrent()"><i class="ti ti-wand"></i> Anpassa loggan</button>' : '')+
         (c.logo && c.logo !== 'none' ? '<button class="btn btn-sm" onclick="setClubField(\'logo\', null)"><i class="ti ti-arrow-back-up"></i> Standard</button>' : '')+
         (logo ? '<button class="btn btn-sm" onclick="setClubField(\'logo\', \'none\')"><i class="ti ti-eye-off"></i> Ingen ikon</button>' : '')+
       '</div></div>';
@@ -49588,15 +49595,90 @@ function saveClubEyebrowText() {
   setClubField('eyebrowCustom', v ? v : null);
 }
 function clubLookStatus(txt, err) { var el = document.getElementById('club-look-status'); if(el) { el.innerHTML = txt; el.style.color = err ? 'var(--danger-text)' : 'var(--text-3)'; } }
+// ===== Release 834: ANPASSA KLUBBLOGGAN =====
+// Klubbloggan visas alltid på mörk bakgrund. En logga med vit (enfärgad) bakgrund blir annars en vit fyrkant.
+// Här tas bakgrunden bort, luften runt loggan beskärs och mörk text kan göras vit. Ingen AI, allt räknas i telefonen.
+function logoCanvas(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function logoCut(im) {
+  var W = im.naturalWidth || im.width, H = im.naturalHeight || im.height, k = Math.min(1, 600 / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k)), c = logoCanvas(w, h), g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, w, h);
+  var I = g.getImageData(0, 0, w, h), d = I.data, n = w * h, i, x, y, clear = 0, edge = [], res = { full: c, w: w, h: h };
+  for(i = 0; i < n; i++) if(d[i * 4 + 3] < 20) clear++;
+  for(x = 0; x < w; x++) edge.push(x, (h - 1) * w + x); for(y = 0; y < h; y++) edge.push(y * w, y * w + w - 1);
+  res.hadAlpha = clear > n * .03;
+  if(!res.hadAlpha) {
+    var med = [0, 1, 2].map(function(q){ var a = edge.map(function(p){ return d[p * 4 + q]; }).sort(function(a, b){ return a - b; }); return a[a.length >> 1]; });
+    var dist = function(p){ return Math.max(Math.abs(d[p * 4] - med[0]), Math.abs(d[p * 4 + 1] - med[1]), Math.abs(d[p * 4 + 2] - med[2])); };
+    var TOL = 22, hit = edge.filter(function(p){ return dist(p) <= TOL; }).length;
+    if(hit < edge.length * .85) return res; // ingen jämn bakgrund (foto) – går inte att frilägga
+    var D = new Uint8Array(n); for(i = 0; i < n; i++) D[i] = dist(i);
+    var lab = new Uint8Array(n), st, comp, out; // 1 = bakgrund som tas bort, 2 = ljus yta inuti loggan som behålls
+    var fill = function(seed){ comp = []; st = [seed]; lab[seed] = 3; out = [0, 0]; while(st.length) { var p = st.pop(); comp.push(p); var px = p % w;
+      [px > 0 ? p - 1 : -1, px < w - 1 ? p + 1 : -1, p - w, p + w].forEach(function(q){ if(q < 0 || q >= n) return; if(D[q] <= TOL) { if(!lab[q]) { lab[q] = 3; st.push(q); } } else if(D[q] > 90) { var r = d[q * 4], gg = d[q * 4 + 1], b = d[q * 4 + 2], mx = Math.max(r, gg, b); out[mx - Math.min(r, gg, b) < 45 ? 0 : 1]++; } }); } };
+    edge.forEach(function(p){ if(!lab[p] && D[p] <= TOL) { fill(p); comp.forEach(function(q){ lab[q] = 1; }); } });
+    for(i = 0; i < n; i++) if(!lab[i] && D[i] <= TOL) { fill(i); var drop = comp.length < n * .0012 || out[0] > out[1]; comp.forEach(function(q){ lab[q] = drop ? 1 : 2; }); } // hålen i bokstäver tas bort
+    // mjuka kanter: räkna ut hur mycket bakgrund som är inblandad i varje kantpixel
+    var src = new Uint8ClampedArray(d), R = 2;
+    for(y = 0; y < h; y++) for(x = 0; x < w; x++) { i = y * w + x; if(lab[i] === 1) { d[i * 4 + 3] = 0; continue; }
+      var near = false, best = i, bx, by, q; if(lab[i] === 2) continue;
+      for(by = Math.max(0, y - R); by <= Math.min(h - 1, y + R); by++) for(bx = Math.max(0, x - R); bx <= Math.min(w - 1, x + R); bx++) { q = by * w + bx; if(lab[q] === 1) near = true; if(D[q] > D[best]) best = q; }
+      if(!near || D[best] < 30) continue; var a = Math.min(1, D[i] / D[best]); if(a > .93) continue;
+      for(q = 0; q < 3; q++) d[i * 4 + q] = src[best * 4 + q]; d[i * 4 + 3] = Math.round(a * 255); }
+  }
+  var x0 = w, y0 = h, x1 = -1, y1 = -1, vis = 0, dark = 0;
+  for(i = 0; i < n; i++) if(d[i * 4 + 3] > 40) { x = i % w; y = (i / w) | 0; if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y; vis++;
+    var mx = Math.max(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); if(mx < 110 && mx - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) < 45) dark++; }
+  if(vis < n * .004) return res;
+  var pad = Math.round(Math.max(x1 - x0, y1 - y0) * .02); x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+  g.putImageData(I, 0, 0); var o = logoCanvas(x1 - x0 + 1, y1 - y0 + 1); o.getContext('2d').drawImage(c, -x0, -y0); res.cut = o; res.dark = dark / vis;
+  var of = logoCanvas(w, h); of.getContext('2d').drawImage(im, 0, 0, w, h); res.full = of;
+  if(res.dark > .03) { var l = logoCanvas(o.width, o.height), lg = l.getContext('2d'); lg.drawImage(o, 0, 0); var L = lg.getImageData(0, 0, l.width, l.height), e = L.data;
+    for(i = 0; i < e.length; i += 4) { var m = Math.max(e[i], e[i + 1], e[i + 2]), s = m - Math.min(e[i], e[i + 1], e[i + 2]); if(!e[i + 3] || s > 60 || m > 190) continue; var t = Math.min(1, (190 - m) / 60) * Math.min(1, (60 - s) / 20); for(var z = 0; z < 3; z++) e[i + z] += (255 - e[i + z]) * t; }
+    lg.putImageData(L, 0, 0); res.light = l; }
+  return res;
+}
+function logoRound(r) {
+  var S = 400, c = logoCanvas(S, S), g = c.getContext('2d'), im = r.cut && !r.hadAlpha ? r.cut : r.cut || r.full, photo = !r.cut; g.imageSmoothingQuality = 'high';
+  g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, 7); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.clip();
+  var k = photo ? Math.max(S / im.width, S / im.height) : S * .96 / Math.hypot(im.width, im.height); // hela loggan ryms i cirkeln, ett foto fyller den
+  g.drawImage(im, (S - im.width * k) / 2, (S - im.height * k) / 2, im.width * k, im.height * k); return c;
+}
+var _logoPick = null;
+function logoChooser(im, id) {
+  var r = logoCut(im), o = [];
+  if(r.light) o.push({ k: 'light', l: 'Ljus text', d: 'Bakgrunden borta, mörk text blir vit', c: r.light });
+  if(r.cut) o.push({ k: 'cut', l: r.hadAlpha ? 'Som den är' : 'Utan bakgrund', d: r.hadAlpha ? 'Bilden är redan genomskinlig' : 'Färgerna som i bilden', c: r.cut });
+  o.push({ k: 'round', l: 'Rund', d: r.cut ? 'På vit cirkel' : 'Bilden beskärs till en cirkel', c: logoRound(r) });
+  if(!r.hadAlpha) o.push({ k: 'full', l: 'Original', d: 'Ingen ändring', c: r.full });
+  _logoPick = { id: id, o: o, i: r.light && !r.hadAlpha || r.dark > .3 && r.light ? 0 : r.cut ? (r.light ? 1 : 0) : 0 }; logoChooserDraw(!r.cut);
+}
+function logoChooserDraw(noCut) {
+  var P = _logoPick; if(!P) return; if(noCut != null) P.noCut = noCut;
+  showModal('<h3><i class="ti ti-wand"></i> Välj hur loggan ska se ut</h3><p style="font-size:13px;color:var(--text-2);margin:0 0 12px">' + (P.noCut ? 'Bakgrunden är inte enfärgad, så den går inte att ta bort automatiskt.' : 'Loggan visas på mörk bakgrund i appen, så här ser de olika varianterna ut där.') + '</p>' +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' + P.o.map(function(x, i){ var on = i === P.i;
+      return '<button type="button" aria-pressed="' + on + '" onclick="_logoPick.i=' + i + ';logoChooserDraw()" style="display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;text-align:left;padding:0;border-radius:14px;overflow:hidden;cursor:pointer;background:var(--surface);border:3px solid ' + (on ? 'var(--green)' : 'var(--border)') + '"><span style="display:flex;height:120px;align-items:center;justify-content:center;background:#1a2e22"><img alt="" src="' + x.c.toDataURL('image/png') + '" style="max-width:84%;max-height:100px;object-fit:contain"></span>' +
+        '<span style="display:block;padding:8px 10px"><b style="font-size:13px;color:var(--text)">' + x.l + (on ? ' ✓' : '') + '</b><br><span style="font-size:11px;color:var(--text-2)">' + x.d + '</span></span></button>'; }).join('') + '</div>' +
+    '<p id="club-look-status" style="font-size:12px;min-height:16px;margin:10px 0 0"></p><div class="row" style="justify-content:flex-end;gap:8px;margin-top:6px"><button class="btn" onclick="logoChooserBack()">Avbryt</button><button class="btn btn-primary" id="logo-use" onclick="logoChooserSave()">Använd</button></div>');
+}
+function logoChooserBack() { var id = _logoPick && _logoPick.id; _logoPick = null; if(id) openClubLook(id); else closeModal(); }
+function logoChooserSave() {
+  var P = _logoPick; if(!P || P.busy) return; P.busy = true; var b = document.getElementById('logo-use'); if(b) b.disabled = true;
+  clubLookStatus('<i class="ti ti-loader-2"></i> Sparar loggan…');
+  uploadClubAsset(P.o[P.i].c.toDataURL('image/png'), 'club-assets/' + P.id + '-logo-' + Date.now() + '.png', 'image/png').then(function(url){
+    _logoPick = null; _clubEditId = P.id; setClubField('logo', url);
+  }).catch(function(e){ console.error(e); P.busy = false; var b = document.getElementById('logo-use'); if(b) b.disabled = false; clubLookStatus('Uppladdningen misslyckades – försök igen.', true); });
+}
 function saveClubLogo(file) {
-  if(!file || !_clubEditId) return;
-  var id = _clubEditId;
-  clubLookStatus('<i class="ti ti-loader-2"></i> Laddar upp ikonen…');
-  resizeToPng(file, 400, 400, function(dataUrl){
-    uploadClubAsset(dataUrl, 'club-assets/' + id + '-logo-' + Date.now() + '.png', 'image/png').then(function(url){
-      _clubEditId = id; setClubField('logo', url);
-    }).catch(function(e){ console.error(e); clubLookStatus('Uppladdningen misslyckades – försök igen.', true); });
-  });
+  if(!file || !_clubEditId) return; var id = _clubEditId, r = new FileReader(); clubLookStatus('<i class="ti ti-loader-2"></i> Läser bilden…');
+  var bad = function(){ clubLookStatus('Bilden gick inte att läsa. Prova en PNG- eller JPG-bild.', true); };
+  r.onerror = bad; r.onload = function(ev){ var im = new Image(); im.onerror = bad; im.onload = function(){ try { logoChooser(im, id); } catch(e) { console.error(e); bad(); } }; im.src = ev.target.result; }; r.readAsDataURL(file);
+}
+// Anpassa loggan som redan ligger uppe. Går bilden inte att läsa (servern tillåter det inte) får man välja den på nytt.
+function logoFixCurrent() {
+  var id = _clubEditId, c = clubById(id), src = clubLogoSrc(c); if(!src) return; clubLookStatus('<i class="ti ti-loader-2"></i> Hämtar loggan…');
+  var bad = function(){ clubLookStatus('Den sparade loggan gick inte att läsa härifrån. Tryck Ladda upp ikon och välj bilden igen, så kan du anpassa den då.', true); };
+  var im = new Image(); im.crossOrigin = 'anonymous'; im.onerror = bad; im.onload = function(){ try { logoChooser(im, id); } catch(e) { console.error(e); bad(); } };
+  im.src = src + (/^https?:/.test(src) ? (src.indexOf('?') < 0 ? '?' : '&') + 'fix=' + Date.now() : ''); // ny adress, så att en cachad kopia utan CORS inte används
 }
 function saveClubHero(file) {
   if(!file || !_clubEditId) return;
