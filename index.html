@@ -6989,11 +6989,11 @@ function cfMissingCardRender() {
     '<p style="font-size:13px;color:var(--text-2);margin:0 0 8px"><b>' + esc(f.name) + '</b> saknar scorekort i bandatabasen. Fyll i par och index ' + (f.sim ? 'från Trackman-skärmen' : 'från scorekortet') + '' + (f.plain ? '.' : ' – sedan startar live scoring.') + '</p>' +
     '<div class="row" style="gap:6px;margin-bottom:8px;align-items:center"><span style="font-size:12px;color:var(--text-2)">Antal hål:</span>' + [9, 18].map(function(n){ return '<button type="button" class="btn btn-sm' + (f.n === n ? ' btn-primary' : '') + '" onclick="cfMissingHoles(' + n + ')">' + n + '</button>'; }).join('') + '<span style="margin-left:auto;font-size:12px;font-weight:700">Par ' + tot + '</span></div>' +
     (f.src ? '<div style="font-size:12px;color:#24425E;background:#EEF4FA;border:1px solid #BBD0E6;padding:6px 8px;border-radius:8px;margin-bottom:8px"><i class="ti ti-info-circle"></i> ' + esc(f.src) + '</div>' : '') +
-    (missing ? '<div style="font-size:12px;color:#8A3A00;margin-bottom:6px">' + missing + ' hål saknar index.</div>' : '') +
+    (missing ? '<div style="font-size:12px;color:#8A3A00;margin-bottom:6px">' + 'Välj index på hål ' + f.idx.map(function(v, i){ return v ? 0 : i + 1; }).filter(Boolean).join(', ') + ' för att kunna spara.</div>' : '') +
     (issues.length && !missing ? '<div style="font-size:12px;color:#8A3A00;background:#FFF1E0;border:1px solid #F0B37A;padding:6px 8px;border-radius:8px;margin-bottom:8px">' + issues.map(esc).join('<br>') + '</div>' : '') +
     '<div style="max-height:52vh;overflow:auto">' + cfGridHTML(f.pars, f.idx, 'cfMissingSet') + '</div>' +
     '<div class="row" style="justify-content:space-between;gap:8px;margin-top:12px"><button class="btn" onclick="_cfm=null;closeModal()">Avbryt</button>' +
-    '<button class="btn btn-primary" onclick="cfMissingSave()"' + (missing ? ' disabled' : '') + '><i class="ti ti-check"></i> ' + (f.plain ? 'Spara' : 'Spara och starta') + '</button></div></div>';
+    '<button class="btn btn-primary" onclick="cfMissingSave()"' + (missing ? ' disabled style="opacity:.4"' : '') + '><i class="ti ti-check"></i> ' + (f.plain ? 'Spara' : 'Spara och starta') + '</button></div></div>';
   var box = document.getElementById('cfm-body');
   if(box) { var sc = box.querySelector('[style*="max-height"]'), top = sc ? sc.scrollTop : 0; box.outerHTML = html; var sc2 = document.querySelector('#cfm-body [style*="max-height"]'); if(sc2) sc2.scrollTop = top; }
   else showModal(html, true, true);
@@ -7096,7 +7096,7 @@ function cfGridHTML(pars, idx, fn) {
     return '<div style="display:grid;grid-template-columns:30px 1fr 64px;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)">' +
       '<b style="font-size:13px;text-align:center">' + (i + 1) + '</b>' +
       '<div class="row" style="gap:4px">' + [3, 4, 5].map(function(p){ var on = +pars[i] === p; return '<button type="button" onclick="' + fn + '(' + i + ',\'p\',' + p + ')" style="flex:1;height:34px;border-radius:9px;border:1.5px solid ' + (on ? 'var(--green-dark)' : 'var(--border)') + ';background:' + (on ? 'var(--green-dark)' : 'var(--surface)') + ';color:' + (on ? '#fff' : 'var(--text-2)') + ';font-weight:700;font-size:14px">' + p + '</button>'; }).join('') + '</div>' +
-      '<select onchange="' + fn + '(' + i + ',\'i\',+this.value)" style="height:34px;margin:0;padding:0 4px;font-weight:700;text-align:center">' + Array.from({ length: n }, function(_, k){ return '<option value="' + (k + 1) + '"' + (+idx[i] === k + 1 ? ' selected' : '') + '>' + (k + 1) + '</option>'; }).join('') + '</select></div>';
+      '<select onchange="' + fn + '(' + i + ',\'i\',+this.value)" style="height:34px;margin:0;padding:0 4px;font-weight:700;text-align:center' + (+idx[i] ? '' : ';border:2px solid #D97706;background:#FFF1E0') + '">' + (+idx[i] ? '' : '<option value="" selected disabled>–</option>') + Array.from({ length: n }, function(_, k){ return '<option value="' + (k + 1) + '"' + (+idx[i] === k + 1 ? ' selected' : '') + '>' + (k + 1) + '</option>'; }).join('') + '</select></div>';
   };
   var col = function(a, b){ var s = ''; for(var i = a; i < b; i++) s += cell(i); return s; };
   return '<div style="display:grid;grid-template-columns:30px 1fr 64px;gap:6px;font-size:10px;font-weight:700;color:var(--text-3);letter-spacing:.06em"><span style="text-align:center">HÅL</span><span>PAR</span><span style="text-align:center">INDEX</span></div>' +
@@ -40393,6 +40393,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (863)',
+    items: [
+      { type: 'fix', text: 'Fyll i scorekortet: ett hål utan index visade 1 fast inget var valt, och då gick kortet inte att spara. Nu är fältet tomt och markerat, och appen skriver vilka hål som saknar index.' }
+    ]
+  },
   {
     date: '2 januari 2027 (862)',
     items: [
