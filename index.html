@@ -27434,9 +27434,11 @@ function resultBothValues(e, pi, r) {
 function computeCareerStats(username, sim) {
   var perTour = [];
   var totalWins = 0, totalPodiums = 0, totalEvents = 0, bestPosEver = null, totalPts = 0;
+  var toursWon = [], winList = [];
   var totalMajorWins = 0, totalMajorsPlayed = 0, majorTitles = [];
   var allSlagScores = [], allStabScores = [];
-  statsTours(sim).forEach(function(t){ // golf och simulator hålls helt åtskilda (sim=true -> bara simulatortourer)
+  statsTours(sim).forEach(function(t){ if(t._casual) return; // release 857: en sällskapsrond är ingen tour och ger varken segrar eller pallplatser
+    // golf och simulator hålls helt åtskilda (sim=true -> bara simulatortourer)
     var players = getPlayersForTour(t);
     var pi = players.findIndex(function(p){ return p && p.username === username; });
     if(pi < 0) return; // spelaren har inte access till denna tour
@@ -27447,6 +27449,9 @@ function computeCareerStats(username, sim) {
       var pos = e.results.findIndex(function(x){ return x.pi==pi; })+1;
       return { event:e, result:r, pos:pos };
     });
+    // release 858: vunnen tour = vinnaren av finalen, eller ledaren i OoM när touren saknar final (samma regel som säsongsmästaren)
+    try { if(isTourConcluded(t)) { var fE = (t.events||[]).filter(function(e){ return e.isFinal; }), fD = fE.find(function(e){ return e.closed && e.results && e.results.length; }), oS = fE.length ? null : computeOomStandings(t).filter(function(o){ return o.events > 0; }); if(fE.length ? (fD && fD.results[0].pi == pi) : (oS.length && oS[0].pi == pi)) toursWon.push(t.name + (t.season && String(t.name).indexOf(t.season) < 0 ? ' ' + t.season : '')); } } catch(e) {}
+    results.forEach(function(x){ if(x.pos === 1) winList.push({ name: x.event.name || x.event.course, course: x.event.course || '', date: x.event.date || '', tour: t.name || '' }); });
     var nonFinal = results.filter(function(x){ return !x.event.isFinal; });
     var wins = results.filter(function(x){ return x.pos===1; }).length;
     // Majors (release 324): deltävlingar markerade som Major (1.5x poäng)
@@ -27478,7 +27483,7 @@ function computeCareerStats(username, sim) {
     perTour.push({ tour:t, events:results.length, wins:wins, podiums:podiums, bestPos:bestPos, pts:tourPts, majorWins:majorWins.length });
   });
   return {
-    perTour: perTour,
+    perTour: perTour, toursWon: toursWon, winList: winList.sort(function(a,b){ return b.date.localeCompare(a.date); }),
     toursPlayed: perTour.filter(function(x){ return x.events>0; }).length,
     totalEvents: totalEvents, totalWins: totalWins, totalPodiums: totalPodiums,
     totalMajorWins: totalMajorWins, totalMajorsPlayed: totalMajorsPlayed,
@@ -27494,13 +27499,14 @@ function buildCareerStatsHTML(username, sim) {
   if(!c.toursPlayed) return '';
   var cards = [
     { val:c.toursPlayed,  lbl:'Tourer spelade',  icon:'ti-calendar-event', color:'#185FA5' },
-    { val:c.totalEvents,  lbl:'Tävlingar totalt', icon:'ti-flag',           color:'#0F6E56' },
-    { val:c.totalWins,    lbl:'Segrar totalt',    icon:'ti-trophy',         color:'#BA7517' },
+    { val:c.toursWon.length, lbl:'Tourer vunna', icon:'ti-crown',          color:'#BA7517' },
+    { val:c.totalEvents,  lbl:'Deltävlingar spelade', icon:'ti-flag',      color:'#0F6E56' },
+    { val:c.totalWins,    lbl:'Deltävlingar vunna', icon:'ti-trophy',      color:'#BA7517' },
     { val:c.totalMajorWins, lbl:'Majorsegrar',    icon:'ti-star',           color:'#D4A017' },
-    { val:c.totalPodiums, lbl:'Pallplatser totalt',icon:'ti-medal',         color:'#888780' }
+    { val:c.totalPodiums, lbl:'Pallplatser',icon:'ti-medal',         color:'#888780' }
   ];
   var statHtml = cards.map(function(s){
-    return '<div style="flex:1;text-align:center;padding:14px 6px;min-width:70px">'+
+    return '<div style="flex:1 0 30%;box-sizing:border-box;text-align:center;padding:12px 6px">'+
       '<i class="ti '+s.icon+'" style="font-size:22px;color:'+s.color+';display:block;margin-bottom:4px" aria-hidden="true"></i>'+
       '<div style="font-size:22px;font-weight:600;color:var(--text)">'+s.val+'</div>'+
       '<div style="font-size:11px;color:var(--text-3);margin-top:2px">'+s.lbl+'</div>'+
@@ -27532,7 +27538,7 @@ function buildCareerStatsHTML(username, sim) {
       '<div style="display:flex;flex-wrap:wrap;border-bottom:1px solid var(--border)">'+statHtml+'</div>'+
       '<div style="padding:14px 16px;display:grid;grid-template-columns:1fr 1fr;gap:20px">'+
         '<div>'+
-          dRow2('Bästa placering någonsin', c.bestPosEver!=null?c.bestPosEver+':a':'–')+
+          dRow2('Bästa placering i deltävling', c.bestPosEver!=null?c.bestPosEver+':a':'–')+
           dRow2('Snitt netto/runda', c.avgSlag||'–')+
           dRow2('Snitt poäng/runda', c.avgStab||'–')+
         '</div>'+
@@ -27541,12 +27547,14 @@ function buildCareerStatsHTML(username, sim) {
           dRow2('Majors spelade', c.totalMajorsPlayed)+
         '</div>'+
       '</div>'+
+      (c.toursWon.length ? '<div style="padding:0 16px 12px;font-size:13px"><i class="ti ti-crown" style="color:#BA7517"></i> <b>Tourvinnare:</b> '+c.toursWon.map(esc).join(', ')+'</div>' : '')+
+      (c.winList.length ? '<details style="padding:0 16px 14px;font-size:13px"><summary style="cursor:pointer;padding:6px 0;font-weight:600">Visa vunna deltävlingar ('+c.winList.length+')</summary>'+c.winList.map(function(w){ return '<div style="padding:6px 0;border-bottom:1px solid var(--border)"><div style="font-weight:600">'+esc(w.name)+'</div><div style="font-size:12px;color:var(--text-3)">'+(w.date ? esc(dateShortSv(w.date, true))+' · ' : '')+esc(w.tour)+'</div></div>'; }).join('')+'</details>' : '')+
       (c.majorTitles.length ? '<div style="padding:0 16px 14px"><div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px"><i class="ti ti-star" style="color:#D4A017"></i> Majortitlar</div>'+
         c.majorTitles.map(function(m){ return '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px"><span style="font-weight:600;min-width:0">'+esc(m.event)+(m.year?' <span style="color:#D4A017;font-weight:700">'+esc(m.year)+'</span>':'')+'</span><span style="color:var(--text-3);flex-shrink:0;font-size:12px">'+esc(m.tour)+'</span></div>'; }).join('')+
       '</div>' : '')+
       (rows ? '<div style="overflow-x:auto"><table class="hist-table" style="white-space:nowrap"><thead><tr>'+
         '<th style="padding:8px 16px">Tour</th><th style="padding:8px 8px;text-align:right">Tävl.</th>'+
-        '<th style="padding:8px 8px;text-align:right">Segrar</th><th style="padding:8px 8px;text-align:right">Majors</th><th style="padding:8px 8px;text-align:right">Pall</th>'+
+        '<th style="padding:8px 8px;text-align:right">Vunna</th><th style="padding:8px 8px;text-align:right">Majors</th><th style="padding:8px 8px;text-align:right">Pall</th>'+
         '<th style="padding:8px 16px;text-align:right">Poäng</th></tr></thead><tbody>'+rows+'</tbody></table></div>' : '')+
     '</div>';
 }
@@ -40303,6 +40311,18 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (858)',
+    items: [
+      { type: 'improve', text: 'Karriärstatistiken skiljer på vunna tourer och vunna deltävlingar. Du kan fälla ut en lista med de deltävlingar du har vunnit.' }
+    ]
+  },
+  {
+    date: '2 januari 2027 (857)',
+    items: [
+      { type: 'fix', text: 'Karriärstatistiken för simulator räknade varje sällskapsrond som en egen tour, med seger och pallplats. Nu räknas bara riktiga tourer. Sällskapsronderna finns kvar under Sällskap.' }
+    ]
+  },
   {
     date: '2 januari 2027 (856)',
     items: [
