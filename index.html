@@ -109,6 +109,23 @@ img.cover-banner{max-height:216px}
 .tours-header{display:flex;align-items:center;justify-content:space-between;margin:20px 0 16px}
 .tour-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;margin-bottom:14px;overflow:hidden;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.06);transition:box-shadow .15s}
 .tour-card:hover{box-shadow:0 4px 16px rgba(0,0,0,.10)}
+.modal.tpv{padding:0 18px !important;color:#2B2418;--text:#2B2418;--text-2:#5B5140;--text-3:#756A55;--border:#E6DCC4;--surface2:#F1E9D6}
+.tpv-img{position:relative;margin:0 -18px;height:150px;overflow:hidden;border-radius:8px 8px 0 0}.tpv-img>img{width:100%;height:100%;object-fit:cover;display:block}
+.modal.tpv .tpv-h{font-family:Georgia,'Times New Roman',serif;color:#2A1B08;font-size:21px;line-height:1.2;margin:16px 0 6px;overflow-wrap:anywhere}
+.tpv-sub{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--text-2)}.tpv-sub .badge{margin:0 !important}
+.tpv-intro{white-space:pre-line;overflow-wrap:anywhere;font-size:15px;line-height:1.5;margin:14px 0 0}
+.tpv-facts{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin:16px 0 0;padding:14px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.tpv-facts small{display:block;font-size:12px;color:var(--text-3)}.tpv-facts b{font-size:14px;font-weight:600}
+.tpv-s{font-size:15px;font-weight:700;margin:20px 0 6px}.tpv-s .ti{color:#8A6420}
+.tpv-p,.tpv-n{font-size:14px;color:var(--text-2)}.tpv-n{font-size:12px;margin-top:6px}
+.tpv-r{display:flex;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border)}.tpv-l>:last-child{border-bottom:0}
+.tpv-d{width:36px;flex-shrink:0;text-align:center;line-height:1.05}.tpv-d b{display:block;font-size:18px}.tpv-d small{font-size:12px;font-weight:600;color:#0F6E56}
+.tpv-m{min-width:0;flex:1}.tpv-m b{display:block;font-size:14px;font-weight:600}.tpv-m span{display:block;font-size:12px;color:var(--text-2);margin-top:1px}
+.tpv-m em{font-style:normal;font-size:11px;font-weight:700;color:#7A5408;background:#F8E7B8;border-radius:6px;padding:1px 6px;white-space:nowrap}.tpv-m em.g{color:#0F6E56;background:#DDF1E6}
+.tpv-k{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px}.tpv-k b{font-weight:600;white-space:nowrap}
+.tpv-u{display:flex;flex-wrap:wrap;gap:6px}.tpv-u span{display:inline-flex;align-items:center;gap:6px;background:#F1E9D6;border-radius:16px;padding:3px 11px 3px 3px;font-size:13px}.tpv-u img,.tpv-u i{width:26px;height:26px;border-radius:50%;object-fit:cover;background:#1D5B41;color:#fff;font:600 10px/26px -apple-system,sans-serif;text-align:center}
+.tpv-a{position:sticky;bottom:0;display:flex;gap:10px;margin:20px -18px 0;padding:12px 18px calc(12px + env(safe-area-inset-bottom)/3);background:#FAF2E1;border-top:1px solid var(--border)}.tpv-a .btn{flex:1;justify-content:center;min-height:44px}
+.modal.tpv .btn:not(.btn-primary){background:#fff !important;color:#2B2418 !important;border-color:#D9CDB2 !important}[data-theme="dark"] .tpv-sub .badge{background:#22332B !important}
 /* Rad 1: TOURER-knapp (vänster) + Redigera (höger). Rad 2: tournamnet i sin helhet. Rad 3 (nedanför): flikarna. */
 .app-header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 0 0;margin-bottom:4px}
 #edit-tour-btn-wrap{margin-left:auto;display:flex}
@@ -14019,7 +14036,7 @@ function renderTourSearchList() {
           (registered
             ? ('<button class="btn btn-primary btn-sm" onclick="enterTour(\''+t.id+'\')"><i class="ti ti-arrow-right"></i> Öppna</button>'+
                (tourStatusGroup(t) === 'upcoming' ? '<button class="btn btn-sm" onclick="selfUnregisterTour(\''+t.id+'\')"><i class="ti ti-user-minus"></i> Avanmäl</button>' : ''))
-            : '<button class="btn btn-primary btn-sm" onclick="selfRegisterTour(\''+t.id+'\')"><i class="ti ti-user-plus"></i> Anmäl dig</button>')+
+            : '<button class="btn btn-primary btn-sm" onclick="selfRegisterTour(\''+t.id+'\')"><i class="ti ti-user-plus"></i> Anmäl dig</button><button class="btn btn-sm" onclick="openTourPreview(\''+t.id+'\')"><i class="ti ti-eye"></i> Granska</button>')+
         '</div>'+
       '</div>'+
     '</div>';
@@ -14045,6 +14062,66 @@ function renderTourSearchList() {
     sectionHTML('Avslutade', groups.finished, 'Inga avslutade tourer ännu.');
 }
 
+// ── GRANSKA EN TOUR (release 830) ──────────────────────────────────────────
+// Läsruta från Sök & anmäl: hela upplägget utan att man är anmäld. Ändrar och sparar ingenting.
+function tourPreviewBody(t) {
+  var ev = t.events || [], ry = isRyderTour(t), ec = isEclecticTour(t), sim = isSimTour(t), grp = tourStatusGroup(t), fee = Number(t.fee) || 0, reg = isRegisteredForTour(t), h = '';
+  var regs = ev.filter(function(e){ return !e.isFinal; }), fin = ev.length - regs.length, kr = function(n){ return Math.round(n).toLocaleString('sv-SE') + '\u00a0kr'; };
+  var us = (S.users || []).filter(function(u){ var w = u.isPlayer != null ? u.isPlayer : (u.role !== 'admin'); return w && (u.tourAccess || []).indexOf(t.id) >= 0; }).sort(function(a, b){ return String(a.name || a.username).localeCompare(String(b.name || b.username), 'sv'); });
+  var img = t.img || t.headerImg;
+  if(img) h += '<div class="tpv-img"><img src="' + esc(fastImg(img)) + '" alt="">' + (img === t.img && t.coverLogo && t.coverLogo.url ? coverLogoOverlayHTML(t.coverLogo.url, t.coverLogo.pos, 130) : '') + coverTextOverlayHTML(t.coverText) + '</div>';
+  h += '<h3 class="tpv-h">' + esc(t.name) + '</h3><div class="tpv-sub">' + (t.season ? '<span>' + esc(t.season) + '</span>' : '') +
+    '<span class="badge" style="background:' + (grp === 'ongoing' ? 'var(--green-light);color:#0F6E56">Pågående' : 'var(--surface2);color:' + (grp === 'upcoming' ? '#185FA5">Kommande' : 'var(--text-2)">Avslutad')) + '</span>' + simBadgeHTML(t) + (reg ? '<span class="badge badge-green"><i class="ti ti-check"></i> Du är med</span>' : '') + '</div>';
+  if(String(t.intro || '').trim()) h += '<div class="tpv-intro">' + esc(String(t.intro).trim()) + '</div>';
+  var f = function(l, v){ return '<div><small>' + l + '</small><b>' + v + '</b></div>'; };
+  h += '<div class="tpv-facts">' + f('Avgift', fee > 0 ? kr(fee) + '/spelare' : 'Ingen avgift') + f('Speltid', formatTourPeriod(t) || 'Ej fastställt') +
+    (ry || ec ? '' : f('Tävlingar', regs.length + (fin ? ' + ' + fin + ' final' + (fin !== 1 ? 'er' : '') : ''))) + (ev.length && !ry ? f('Spelform', esc(tourGameFormLabel(t))) : '') +
+    (!ry && !ec && regs.length ? f('Räknas i Order of Merit', t.bestRounds > 0 && t.bestRounds < regs.length ? 'De ' + t.bestRounds + ' bästa av ' + regs.length : 'Alla deltävlingar') : '') + f('Anmälda', String(us.length)) + '</div>';
+  var sec = function(ic, l){ return '<div class="tpv-s"><i class="ti ' + ic + '"></i> ' + l + '</div>'; };
+  // Spelschema
+  if(ec && t.eclectic && t.eclectic.course) h += sec('ti-map-pin', 'Bana') + '<div class="tpv-p">' + esc(t.eclectic.course) + '</div>';
+  if(ry) {
+    var ss = (t.rc && t.rc.sessions) || [];
+    if(ss.length) h += sec('ti-calendar', 'Pass') + '<div class="tpv-l">' + ss.map(function(s){ var d = tourPreviewDate(s.date); return '<div class="tpv-r">' + d + '<div class="tpv-m"><b>' + esc(s.name || (RC_FORMATS[s.format] || {}).label || 'Pass') + '</b><span>' + esc([s.name ? (RC_FORMATS[s.format] || {}).label : '', s.course].filter(Boolean).join(' · ')) + '</span></div></div>'; }).join('') + '</div>';
+  } else if(ev.length && !eclIsFree(t)) {
+    h += sec('ti-calendar', 'Spelschema') + '<div class="tpv-l">' + ev.map(function(e, i){ return { e: e, i: i }; }).sort(function(a, b){ return String(a.e.date || a.e.periodStart || '9999').localeCompare(String(b.e.date || b.e.periodStart || '9999')) || a.i - b.i; }).map(function(x){
+      var e = x.e, wait = e.pacedWaiting && !e.closed, per = !wait && e.periodStart && e.periodEnd && e.periodEnd !== e.periodStart ? 'Får spelas ' + dateShortSv(e.periodStart, false) + ' – ' + dateShortSv(e.periodEnd, false) : '';
+      return '<div class="tpv-r' + (e.closed ? ' done' : '') + '">' + tourPreviewDate(wait ? '' : e.date || e.periodStart) + '<div class="tpv-m"><b>' + esc(e.name || 'Deltävling ' + (x.i + 1)) + (e.isMajor ? ' <em><i class="ti ti-star"></i> Major</em>' : '') + (e.isFinal ? ' <em><i class="ti ti-flag"></i> Final</em>' : '') + (e.closed ? ' <em class="g">Spelad</em>' : '') + '</b>' +
+        '<span>' + esc(e.course || 'Bana ej vald') + '</span>' + (wait ? '<span>Datum sätts när tävlingen startas</span>' : per ? '<span>' + per + '</span>' : '') + '</div></div>'; }).join('') + '</div>';
+  } else if(!ec) h += sec('ti-calendar', 'Spelschema') + '<div class="tpv-p">Inga deltävlingar är inlagda ännu.</div>';
+  // Vinster: kronor räknas på dagens antal anmälda
+  if(fee > 0 && !ry) {
+    var n = us.length, sp = tourPrizeSplit(t, n * fee), rows = [];
+    if((t.payoutMode || 'pot') === 'per_event') {
+      if(t.perEventWinPct > 0) rows.push(['Vinst per deltävling', n ? kr(sp.perEvent) : t.perEventWinPct + ' % av potten']);
+      if(t.totalWinPct > 0) rows.push(['Vinnaren av Order of Merit', n ? kr(sp.total) : t.totalWinPct + ' % av potten']);
+    } else (t.payouts || [60, 25, 15]).forEach(function(p, i){ if(p > 0) rows.push([(i + 1) + (i < 2 ? ':a' : ':e') + ' plats', p + ' %' + (n ? ' · ' + kr(sp.places[i]) : '')]); });
+    if(sp.cut) rows.push(['Till klubben', 'ca ' + sp.cut + ' %' + (n ? ' · ' + kr(sp.club) : '')]);
+    if(rows.length) h += sec('ti-coins', 'Vinster') + '<div class="tpv-l">' + rows.map(function(r){ return '<div class="tpv-k"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>'; }).join('') + '</div>' + (n ? '<div class="tpv-n">Räknat på ' + n + (n === 1 ? ' anmäld' : ' anmälda') + ' som betalar avgiften. Potten ändras när fler går med.</div>' : '');
+  }
+  // Ställning, om något är spelat
+  if(!ry && !ec && ev.some(function(e){ return e.closed && e.results && e.results.length && !e.isFinal; })) try {
+    var tc = Object.assign({}, t, { playerIndexMap: Object.assign({}, t.playerIndexMap) }), pl = getPlayersForTour(tc), st = computeOomStandings(tc).filter(function(r){ return r.events > 0 && pl[r.pi]; }).slice(0, 5);
+    if(st.length) h += sec('ti-trophy', 'Order of Merit' + (grp === 'finished' ? '' : ' just nu')) + '<div class="tpv-l">' + st.map(function(r, i){ return '<div class="tpv-k"><span>' + (i + 1) + '. ' + esc(pl[r.pi].name || '') + '</span><b>' + r.pts + ' p</b></div>'; }).join('') + '</div>';
+  } catch(e) { console.warn('tourPreview: ställning', e); }
+  h += sec('ti-users', 'Anmälda spelare (' + us.length + ')') + (us.length ? '<div class="tpv-u">' + us.map(function(u){ var im = playerPhoto(u.username, u.img), nm = u.name || u.username; return '<span>' + (im ? '<img src="' + esc(im) + '" alt="">' : '<i>' + esc(ini(nm)) + '</i>') + esc(nm) + '</span>'; }).join('') + '</div>' : '<div class="tpv-p">Ingen har anmält sig ännu. Bli först!</div>');
+  return h + '<div class="tpv-a"><button type="button" class="btn" onclick="closeModal()">Stäng</button>' + (reg
+    ? '<button type="button" class="btn btn-primary" onclick="closeModal();enterTour(\'' + t.id + '\')"><i class="ti ti-arrow-right"></i> Öppna touren</button>'
+    : '<button type="button" class="btn btn-primary" onclick="tourPreviewJoin(\'' + t.id + '\')"><i class="ti ti-user-plus"></i> Anmäl dig</button>') + '</div>';
+}
+function tourPreviewDate(d) {
+  var x = d ? new Date(d + 'T00:00:00') : null; if(!x || isNaN(x.getTime())) return '<div class="tpv-d"><b>–</b></div>';
+  return '<div class="tpv-d"><b>' + x.getDate() + '</b><small>' + ['jan','feb','mar','apr','maj','jun','jul','aug','sep','okt','nov','dec'][x.getMonth()] + '</small></div>';
+}
+function openTourPreview(id) {
+  var t = clubTours().find(function(x){ return x.id === id; }); if(!t) return;
+  showModal(tourPreviewBody(t), true); var b = document.querySelector('#modal-mc .modal'); if(b) b.classList.add('tpv');
+}
+function tourPreviewJoin(id) {
+  selfRegisterTour(id); var t = clubTours().find(function(x){ return x.id === id; }); if(!t || !isRegisteredForTour(t)) return;
+  updateModalContent(tourPreviewBody(t)); var b = document.querySelector('#modal-mc .modal'); if(b) b.scrollTop = 0;
+  try { showPushToast('Du är anmäld', t.name); } catch(e) {}
+}
 function selfRegisterTour(id) {
   if(!currentUser) return;
   // Viktigt: hämta en färsk referens via findUser() istället för att mutera currentUser direkt.
@@ -39424,6 +39501,12 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (830)',
+    items: [
+      { type: 'new', text: 'Sök & anmäl: knappen Granska visar hela touren innan du anmäler dig. Du ser introtext, avgift, spelschema med banor och datum, hur många deltävlingar som räknas, vinster, ställning och vilka som är anmälda. Anmäl dig direkt i rutan om du vill vara med.' }
+    ]
+  },
   {
     date: '28 december 2026 (829)',
     items: [
