@@ -1123,6 +1123,7 @@ body:has(#yme) #lab-banner{display:none}
 .slp-info{margin:9px 2px 0;font-size:14.5px}.slp-info b{color:#F0CF7E}.slp-s{margin:7px 2px 0;font-size:12px;color:rgba(244,241,230,.68)}.slp-ro{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px}.slp-ro button,.slp-o button{min-height:36px;border-radius:18px;border:1px solid rgba(255,255,255,.25);background:none;padding:0 12px;white-space:nowrap}.slp-o{display:flex;gap:7px;align-items:center;overflow-x:auto;margin-top:8px;font-size:13px}.slp-o button{flex:none}
 @media (max-height:720px){#slp{padding-top:7px}.slp-s:not(.err){display:none}.slp-c{margin-top:6px}.slp-r,#slp .slp-here{margin-top:6px}#slp .slp-here{min-height:44px}.slp-info{margin-top:6px;font-size:13.5px}#slp select,#slp input[type=text]{height:40px}}
 .slp-s:empty{display:none}
+#slp select{-webkit-appearance:none;appearance:none;padding-right:34px;background:#23281C url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23F4F1E6' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center}
 #ymf-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;transform-origin:0 0}
 #ymf-fx i{position:absolute;width:130%;height:46%;left:-150%;background:radial-gradient(closest-side,rgba(4,8,4,.34),rgba(4,8,4,.2) 45%,transparent);animation:ymfcl 70s linear infinite}#ymf-fx .c1{top:4%}#ymf-fx .c2{top:48%;animation-duration:95s;animation-delay:-52s}@keyframes ymfcl{to{transform:translate(215%,-12%)}}
 @media (prefers-reduced-motion:reduce){#ymf-fx i{display:none}}
@@ -7576,7 +7577,7 @@ function ymfGeoOf(course, hole, cb) {
   }
   if(d.src === 'manual') { if(!mem.asked) { mem.asked = 1; _ymfGeo[ck] = mem; YM_COL.doc(ymDocId(ck)).get().then(function(s){ var x = s.exists ? s.data() : null; if(x && x.draw) { d.draw = x.draw; cb(); } }).catch(function(){}); } return null; }
   if(!mem.asked) { mem.asked = 1; _ymfGeo[ck] = mem;
-    ymFetchOsm(cdb).then(function(n){ if(!n || !n.geo) return; Object.keys(n.geo).forEach(function(h){ var A = n.holes[h], B = d.holes[h]; if(A && B && A.l === B.l) mem[h] = n.geo[h]; });
+    ymFetchOsm(cdb).then(function(n){ if(!n || !n.geo) return; Object.keys(n.geo).forEach(function(h){ var A = n.holes[h], B = d.holes[h]; if(!A || !B) return; var q = A.l === B.l ? n.geo[h] : ymfGeoFit(A, B, n.geo[h]); if(q) mem[h] = q; });
       if(Object.keys(mem).length > 1) { var g = {}; Object.keys(mem).forEach(function(h){ if(h !== 'asked') g[h] = mem[h]; }); d.geo = g; ymLocalSet(ck, d); YM_COL.doc(ymDocId(ck)).set({ geo: g }, { merge: true }).catch(function(){}); cb(); }
     }).catch(function(){ setTimeout(function(){ delete mem.asked; }, 30000); }); }
   return null;
@@ -7927,7 +7928,7 @@ function ymfHud(G, geo, msg, photoOn) {
     (G && G.len >= 140 ? '<div class="ymf-lg">' + [[100, '#D9473E'], [150, '#F0CF4F'], [200, '#fff']].filter(function(m){ return m[0] <= G.len - 40; }).map(function(m){ return '<span><i style="background:' + m[1] + '"></i>' + m[0] + '</span>'; }).join('') + '<small>m till greenens mitt</small></div>' : '') +
     (geo ? '<button type="button" class="ymf-gps" id="ymf-gps" onclick="ymfGpsToggle()" aria-label="GPS, mät från där jag står"><i class="ti ti-current-location"></i> GPS</button><div class="ymf-gt" id="ymf-gt" style="display:none"></div>' : '') +
     (msg ? '<div class="ymf-m' + (G ? '' : ' big') + '">' + esc(msg) + '</div>' : G && !ymfHinted() ? '<div class="ymf-m tip">Tryck på banan för avstånd, nyp för att zooma</div>' : '') +
-    '' + (currentUser && G && geo ? '<button type="button" class="ymf-sl" onclick="slOpen()"><i class="ti ti-route"></i> Slagplan</button>' : '') + '<div class="ymf-nav"><button type="button" onclick="ymfStep(-1)"><i class="ti ti-chevron-left"></i> Hål ' + side(-1) + '</button>' + (geo ? '<button type="button" onclick="ymfToggle()"><i class="ti ti-' + (ymfPhoto() ? 'brush' : 'photo') + '"></i> ' + (ymfPhoto() ? 'Målad' : 'Flygfoto') + '</button>' : '') + '<button type="button" onclick="ymfStep(1)">Hål ' + side(1) + ' <i class="ti ti-chevron-right"></i></button></div>' +
+    '' + (currentUser && G ? '<button type="button" class="ymf-sl" onclick="slOpen()"><i class="ti ti-route"></i> Slagplan</button>' : '') + '<div class="ymf-nav"><button type="button" onclick="ymfStep(-1)"><i class="ti ti-chevron-left"></i> Hål ' + side(-1) + '</button>' + (geo ? '<button type="button" onclick="ymfToggle()"><i class="ti ti-' + (ymfPhoto() ? 'brush' : 'photo') + '"></i> ' + (ymfPhoto() ? 'Målad' : 'Flygfoto') + '</button>' : '') + '<button type="button" onclick="ymfStep(1)">Hål ' + side(1) + ' <i class="ti ti-chevron-right"></i></button></div>' +
     '<div class="ymf-a">' + (photoOn ? 'Bild © Esri, Maxar, Earthstar Geographics · ' : '') + 'Kartdata © OpenStreetMap</div>';
   el.insertAdjacentHTML('beforeend', '<button type="button" class="ymf-all" onclick="ymfZ(1,0,0)"><i class="ti ti-zoom-out"></i> Hela hålet</button>'); ymfMeasure();
 }
@@ -8285,8 +8286,11 @@ function slPush(c, k) {
 }
 window.addEventListener('pagehide', function(){ Object.keys(_slc).forEach(function(ck){ var c = _slc[ck]; if(c.me === slMe()) Object.keys(c.dirty).forEach(function(k){ clearTimeout(_slTimer[ck + k]); slPush(c, k); }); }); });
 // ── meter på hålkartan <-> latitud/longitud, så att planen håller även om kartan ritas om ──
-function slToP(s) { var g = _ymf && _ymf.geo; if(!g || !s) return null; var e = (s.b - g[1]) * 111320 * Math.cos(g[0] * Math.PI / 180), n = (s.a - g[0]) * 111320, co = Math.cos(g[2]), si = Math.sin(g[2]); return [e * co - n * si, e * si + n * co]; }
-function slToLL(p) { var g = _ymf.geo, co = Math.cos(g[2]), si = Math.sin(g[2]), e = p[0] * co + p[1] * si, n = -p[0] * si + p[1] * co; return { a: +(g[0] + n / 111320).toFixed(7), b: +(g[1] + e / (111320 * Math.cos(g[0] * Math.PI / 180))).toFixed(7) }; }
+// Release 846: saknar hålet läge i världen läggs punkterna i hålkartans egna meter kring 0,0 – planen fungerar då ändå (utom GPS)
+function slNoll(s) { return Math.abs(s.a) < .05 && Math.abs(s.b) < .05; }
+function slOk(h) { return !h || !h.s || !!(_ymf && _ymf.geo) || h.s.every(slNoll); }
+function slToP(s) { var g = s && slNoll(s) ? [0, 0, 0] : _ymf && _ymf.geo; if(!g || !s) return null; var e = (s.b - g[1]) * 111320 * Math.cos(g[0] * Math.PI / 180), n = (s.a - g[0]) * 111320, co = Math.cos(g[2]), si = Math.sin(g[2]); return [e * co - n * si, e * si + n * co]; }
+function slToLL(p) { var g = _ymf.geo || [0, 0, 0], co = Math.cos(g[2]), si = Math.sin(g[2]), e = p[0] * co + p[1] * si, n = -p[0] * si + p[1] * co; return { a: +(g[0] + n / 111320).toFixed(7), b: +(g[1] + e / (111320 * Math.cos(g[0] * Math.PI / 180))).toFixed(7) }; }
 function slD(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
 // ── klubbor: först den egna bagen, sedan vanliga klubbor ──
 function slBag() { var u = findUser(slMe()), L = (u && u.bag && u.bag.clubs) || [], seen = {}; return L.map(function(c){ var n = c.type && c.type !== 'Annat' ? c.type : (c.model || 'Klubba'); if(c.type !== 'Driver' && c.type !== 'Putter') n += c.loft ? ' ' + String(c.loft).replace(/[°\s]+$/, '') + '°' : c.model ? ' ' + c.model : ''; n = n.slice(0, 26); if(seen[n]) return null; seen[n] = 1; return { n: n, d: Math.round(parseFloat(String(c.total || '').replace(',', '.')) || parseFloat(String(c.carry || '').replace(',', '.')) || 0) }; }).filter(Boolean).sort(function(a, b){ return b.d - a.d; }); }
@@ -8306,20 +8310,20 @@ function slClose() { _sl = null; var e = document.getElementById('slp'); if(e) e
 function slOff() { if(_sl) { _sl = null; _ymfT = null; } var e = document.getElementById('slp'); if(e) e.remove(); }
 function slCur() { if(!_sl || !_ymCtx) return null; var c = slData(_ymCtx.course); if(_sl.view) { var v = c.others.find(function(d){ return slId(d) === _sl.view; }); return { c: c, h: (v && v.holes[_ymCtx.hole]) || { s: [] }, ro: v }; } return { c: c, h: slHole(c, _sl.mode, _ymCtx.hole) || { s: [] } }; }
 function slMode(m) { if(!_sl) return; _sl.mode = m; _sl.view = null; _sl.wait = 0; _sl.key = ''; ymfMeasure(); }
-function slPick(i) { if(!_sl) return; _sl.sel = i; _ymfT = null; slSheet(); ymfMeasure(); }
+function slPick(i) { if(!_sl || !_ymf) return; _sl.sel = i; _ymfT = null; slSheet(); ymfMeasure(); }
 function slStart(i, h) { return i > 0 ? slToP(h.s[i - 1]) : _ymf.G.sel.c; }
 function slAhead(from, d) { // punkten på spellinjen som ligger d meter bort, annars mitt på greenen
   var L = _ymf.G.L, E = L[L.length - 1], best = null, a0 = -1, acc = 0, near = 1e9, P = []; for(var i = 1; i < L.length; i++) { var A = L[i - 1], B = L[i], l = slD(A, B); for(var t = 0; t < l; t += 2) P.push([A[0] + (B[0] - A[0]) * t / l, A[1] + (B[1] - A[1]) * t / l]); } P.push(E.slice());
   P.forEach(function(p, k){ var x = slD(p, from); if(x < near) { near = x; a0 = k; } }); for(var k = a0; k < P.length; k++) if(slD(P[k], from) >= d) { best = P[k]; break; } return best || E.slice();
 }
 function slAdd(p, club) { // nytt slag sist. p = null: lägg ut på klubbans längd
-  var q = slCur(); if(!q || q.ro || !_ymf || !_ymf.G || !_ymf.geo) return; var h = slHole(q.c, _sl.mode, _ymCtx.hole, true); if(h.s.length >= SL_MAX) { alert('Högst ' + SL_MAX + ' slag per hål.'); return; }
+  var q = slCur(); if(!q || q.ro || !_ymf || !_ymf.G || !slOk(q.h)) return; var h = slHole(q.c, _sl.mode, _ymCtx.hole, true); if(h.s.length >= SL_MAX) { alert('Högst ' + SL_MAX + ' slag per hål.'); return; }
   var i0 = h.s.length, pq = _sl.mode === 'play' && slHole(q.c, 'plan', _ymCtx.hole), from = h.s.length ? slToP(h.s[h.s.length - 1]) : _ymf.G.sel.c, E = _ymf.G.L[_ymf.G.L.length - 1], left = slD(from, E); if(!p && left < 8) { alert('Planen når redan flaggan. Dra i en prick eller tryck på papperskorgen om du vill ändra.'); return; } var cl = club != null ? club : _sl.cl || (pq && pq.s[i0] && pq.s[i0].c) || ''; 
   if(!p) { if(!cl && _sl.mode === 'plan') { var B = slBag().filter(function(b){ return b.d; }); if(B.length) { if(!h.s.length && left > 210 && B.some(function(b){ return b.n === 'Driver'; })) cl = 'Driver'; else { var ok = B.filter(function(b){ return Math.abs(b.d - left) < 14; }).sort(function(a, b){ return Math.abs(a.d - left) - Math.abs(b.d - left); }); cl = (ok[0] || B.find(function(b){ return b.d < left; }) || B[B.length - 1]).n; } } else if(!h.s.length && left > 210) cl = 'Driver'; } var len = slLen(cl) || (left > 210 ? 200 : left); p = len >= left - 14 ? E.slice() : slAhead(from, len); }
   h.s.push(Object.assign(slToLL(p), { c: cl, m: Math.round(slD(from, p)) })); _sl.sel = h.s.length - 1; _sl.cl = ''; _ymfT = null; slSave(q.c, _sl.mode); slSheet(); ymfMeasure();
 }
-function slDel() { var q = slCur(); if(!q || q.ro || _sl.sel < 0) return; var h = slHole(q.c, _sl.mode, _ymCtx.hole); if(!h) return; h.s.splice(_sl.sel, 1); _sl.sel = Math.min(_sl.sel, h.s.length - 1); _ymfT = null; slRemeasure(h); slSave(q.c, _sl.mode); slSheet(); ymfMeasure(); }
-function slClub(v) { var q = slCur(); if(!q || q.ro) return; var h = slHole(q.c, _sl.mode, _ymCtx.hole), s = h && h.s[_sl.sel]; if(!s) { _sl.cl = v; return; } s.c = v;
+function slDel() { var q = slCur(); if(!q || q.ro || !slOk(q.h) || _sl.sel < 0) return; var h = slHole(q.c, _sl.mode, _ymCtx.hole); if(!h) return; h.s.splice(_sl.sel, 1); _sl.sel = Math.min(_sl.sel, h.s.length - 1); _ymfT = null; slRemeasure(h); slSave(q.c, _sl.mode); slSheet(); ymfMeasure(); }
+function slClub(v) { var q = slCur(); if(!q || q.ro || !slOk(q.h)) return; var h = slHole(q.c, _sl.mode, _ymCtx.hole), s = h && h.s[_sl.sel]; if(!s) { _sl.cl = v; return; } s.c = v;
   if(_sl.mode === 'plan' && slLen(v)) { var f = slStart(_sl.sel, h), p = slToP(s), l = slD(f, p) || 1, L = slLen(v), last = _sl.sel === h.s.length - 1, E = _ymf.G.L[_ymf.G.L.length - 1]; if(!(last && Math.abs(slD(f, E) - L) < 14 && slD(p, E) < 15)) { Object.assign(s, slToLL([f[0] + (p[0] - f[0]) * L / l, f[1] + (p[1] - f[1]) * L / l])); _ymfT = null; slRemeasure(h); } }
   slSave(q.c, _sl.mode); slSheet(); ymfMeasure(); }
 function slNote(v) { var q = slCur(); if(!q || q.ro) return; v = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 160); var h = slHole(q.c, _sl.mode, _ymCtx.hole, !!v); if(!h) return; if(v) h.n = v; else delete h.n; slSave(q.c, _sl.mode); }
@@ -8327,7 +8331,7 @@ function slPub(on) { var q = slCur(); if(!q || q.ro) return; var h = slHole(q.c,
 function slRemeasure(h) { var f = _ymf.G.sel.c; h.s.forEach(function(s){ var p = slToP(s); s.m = Math.round(slD(f, p)); f = p; }); }
 // ── Här ligger jag: GPS-punkten blir nästa slag ──
 function slHere() {
-  if(!_sl || _sl.view) return; _sl.wait = Date.now(); var w = _sl.wait; if(!_ymfGps.on) { _ymfGps.on = true; ymfGpsStart(); } slSheet(); ymfMeasure();
+  if(!_sl || _sl.view) return; if(!_ymf || !_ymf.geo) { alert('Hålets läge i världen saknas, så GPS fungerar inte här än. Tryck på kartan där bollen ligger i stället.'); return; } _sl.wait = Date.now(); var w = _sl.wait; if(!_ymfGps.on) { _ymfGps.on = true; ymfGpsStart(); } slSheet(); ymfMeasure();
   [6200, 21000].forEach(function(t){ setTimeout(function(){ if(_sl && _sl.wait === w) { slGps(t > 20000); ymfMeasure(); } }, t); });
 }
 function slGps(end) {
@@ -8342,7 +8346,7 @@ function slDiff(i, h, ph) { var a = h.s[i], b = ph && ph.s && ph.s[i]; if(!a || 
 function slDraw(sv, hd) {
   var c = _ymf.cam, G = _ymf.G, q = slCur(), key = ymfKey() + _sl.mode + (_sl.view || ''); sv.setAttribute('viewBox', '0 0 ' + c.W + ' ' + c.H);
   if(_sl.key !== key) { _sl.key = key; _sl.sel = (q.h.s || []).length - 1; _sl.cl = ''; _sl.wait = 0; _ymfT = null; slSheet(); }
-  if(!_ymf.geo) { sv.innerHTML = ymfMarks(c, G); hd.style.display = 'none'; slInfo(); return; }
+  if(!slOk(q.h) || (_sl.mode === 'play' && !slOk(slHole(q.c, 'plan', _ymCtx.hole)))) { _ymfT = null; sv.innerHTML = ymfMarks(c, G); hd.style.display = 'none'; slInfo(); return; }
   if(_sl.wait) { slGps(); if(!_sl) return; q = slCur(); }
   var h = q.h, S = h.s || [], ro = !!q.ro;
   if(_ymfT && _ymfT.k === ymfKey() && !ro) { // tryck på kartan eller dragen prick
@@ -8363,7 +8367,7 @@ function slDraw(sv, hd) {
   sv.innerHTML = o; var t = _ymfT && ymfPr(_ymfT.p); hd.style.display = t ? 'block' : 'none'; if(t) { hd.style.left = f(t[0] - 26) + 'px'; hd.style.top = f(t[1] - 26) + 'px'; } slInfo();
 }
 function slTap(s) { // tryck nära en annan prick väljer den
-  if(!_sl) return false; if(_sl.view) return true; if(!_ymf || !_ymf.geo) return true; var q = slCur(), b = -1, bd = 24; q.h.s.forEach(function(x, i){ var p = ymfPr(slToP(x)), d = Math.hypot(p[0] - s[0], p[1] - s[1]); if(d < bd) { bd = d; b = i; } }); if(b >= 0 && b !== _sl.sel) { slPick(b); return true; } return false;
+  if(!_sl) return false; if(_sl.view) return true; var q = slCur(); if(!_ymf || !_ymf.G || !slOk(q.h)) return true; var b = -1, bd = 24; q.h.s.forEach(function(x, i){ var p = ymfPr(slToP(x)), d = Math.hypot(p[0] - s[0], p[1] - s[1]); if(d < bd) { bd = d; b = i; } }); if(b >= 0 && b !== _sl.sel) { slPick(b); return true; } return false;
 }
 // ── panelen under kartan ──
 function slOthers(c) { var hn = _ymCtx.hole, cl = currentClubId(); return c.others.filter(function(d){ var h = d.holes[hn]; return d.club === cl && h && h.pub && (h.s || []).length; }).sort(function(a, b){ return (b.at || 0) - (a.at || 0); }).slice(0, 12); }
@@ -8384,13 +8388,25 @@ function slSheet() {
   slStatus(); slInfo(); var ph = e.offsetHeight; if(ph > (_sl.ph || 0) + 8) { _sl.ph = ph; clearTimeout(_slTimer.r); _slTimer.r = setTimeout(function(){ if(_sl && document.getElementById('ymf')) ymfRender(); }, fresh ? 0 : 250); }
 }
 function slInfo() {
-  var el = document.getElementById('slp-info'), q = slCur(); if(!el || !q || !_ymf) return; if(!_ymf.geo) { el.textContent = 'Hämtar hålets läge på kartan…'; return; }
+  var el = document.getElementById('slp-info'), q = slCur(); if(!el || !q || !_ymf) return; if(!_ymf.G) return; if(!slOk(q.h)) { el.textContent = 'Hämtar hålets läge på kartan…'; return; }
   var S = q.h.s, pl = _sl.mode === 'plan', s = S[_sl.sel]; if(!s) { el.textContent = pl ? 'Tryck på Första slaget, eller direkt på kartan där bollen ska landa.' : 'Gå till bollen och tryck på knappen, eller tryck på kartan där bollen hamnade.'; return; }
   var E = _ymf.G.L[_ymf.G.L.length - 1], rest = Math.round(slD(slToP(s), E)), df = pl ? '' : slDiff(_sl.sel, q.h, slHole(q.c, 'plan', _ymCtx.hole)); el.innerHTML = 'Slag ' + (_sl.sel + 1) + ': <b>' + s.m + ' m</b> · ' + (rest < 8 ? 'vid flaggan' : '<b>' + rest + ' m</b> kvar till greenens mitt') + (df ? '<br>' + df.charAt(0).toUpperCase() + df.slice(1) : '');
 }
 function slStatus() { var e = document.getElementById('slp-s'), c = _ymCtx && _slc[gbKey(_ymCtx.course)]; if(!e || !c) return; var d = Object.keys(c.dirty).length; e.className = 'slp-s' + (_slCloudErr ? ' err' : ''); e.textContent = _sl && _sl.view ? '' : _slCloudErr ? 'Sparat i den här telefonen, men inte i molnet ännu.' : d ? 'Sparar…' : 'Dra i pricken för att flytta slaget. Dela = syns för klubbhuset.'; }
 function slPanelHTML(course, hole) { // raden i telefonens panel
   var c = slData(course), p = slHole(c, 'plan', hole), t = slHole(c, 'play', hole), row = function(l, h){ return h && h.s.length ? '<div class="ymp-sl" role="button" tabindex="0" onclick="slOpen()"><b>' + l + '</b> ' + h.s.map(function(s){ return esc(s.c || 'Slag') + ' ' + s.m + ' m'; }).join(' → ') + (h.n ? '<br><i>”' + esc(h.n) + '”</i>' : '') + '</div>' : ''; }; return row('Min slagplan:', p) + row('Idag:', t);
+}
+// Release 846: hålets läge när OpenStreetMap har ändrats sedan kartan sparades. Greener, bunkrar och tees i den sparade
+// kartan (B) passas in på samma ytor i den nya (A, med känt läge g). Ger null om de inte stämmer inom några meter.
+function ymfGeoFit(A, B, g) {
+  var cs = function(H){ return (H.f || []).filter(function(f){ return f.t === 'green' || f.t === 'bunker' || f.t === 'tee'; }).map(function(f){ var P = ymfPts(f.g), c = [0, 0]; P.forEach(function(p){ c[0] += p[0] / P.length; c[1] += p[1] / P.length; }); return { t: f.t, n: P.length, c: c }; }); }, a = cs(A), b = cs(B), T = [0, 0, 0], ap = function(p){ var co = Math.cos(T[2]), si = Math.sin(T[2]); return [p[0] * co - p[1] * si + T[0], p[0] * si + p[1] * co + T[1]]; }, M = [], rms = 99;
+  [32, 14, 6, 4].forEach(function(lim){
+    M = []; b.forEach(function(q){ var p = ap(q.c), best = null, bd = lim; a.forEach(function(w){ if(w.t !== q.t || Math.abs(w.n - q.n) > 2) return; var d = Math.hypot(w.c[0] - p[0], w.c[1] - p[1]); if(d < bd) { bd = d; best = w; } }); if(best) M.push([q.c, best.c]); }); if(M.length < 3) return;
+    var m = [0, 0, 0, 0]; M.forEach(function(x){ m[0] += x[0][0] / M.length; m[1] += x[0][1] / M.length; m[2] += x[1][0] / M.length; m[3] += x[1][1] / M.length; }); var sn = 0, cn = 0; M.forEach(function(x){ var u = [x[0][0] - m[0], x[0][1] - m[1]], v = [x[1][0] - m[2], x[1][1] - m[3]]; sn += u[0] * v[1] - u[1] * v[0]; cn += u[0] * v[0] + u[1] * v[1]; });
+    var an = Math.atan2(sn, cn), co = Math.cos(an), si = Math.sin(an); T = [m[2] - (m[0] * co - m[1] * si), m[3] - (m[0] * si + m[1] * co), an]; rms = Math.sqrt(M.reduce(function(z, x){ var p = ap(x[0]); return z + Math.pow(p[0] - x[1][0], 2) + Math.pow(p[1] - x[1][1], 2); }, 0) / M.length); });
+  if(M.length < 3 || M.length < b.length * .5 || rms > 2.5 || Math.hypot(T[0], T[1]) > 60) return null;
+  var w = function(p){ var q = ap(p), co = Math.cos(g[2]), si = Math.sin(g[2]); return [q[0] * co + q[1] * si, -q[0] * si + q[1] * co]; }, o = w([0, 0]), u = w([0, 100]);
+  return [+(g[0] + o[1] / 111320).toFixed(7), +(g[1] + o[0] / (111320 * Math.cos(g[0] * Math.PI / 180))).toFixed(7), +Math.atan2(u[0] - o[0], u[1] - o[1]).toFixed(5)];
 }
 
 // ══ SCOREKORTET (release 586) ══════════════════════════════════════════════
@@ -40141,6 +40157,13 @@ function findUser(username) {
 // ── RELEASE NOTES ────────────────────────────────────────────────────────
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
+  {
+    date: '2 januari 2027 (846)',
+    items: [
+      { type: 'fix', text: 'Slagplan fungerar nu på alla inritade hål, även där kartan saknar läge i världen (t.ex. hål 3 på St Andrews). På de hålen trycker du på kartan i stället för att använda GPS.' },
+      { type: 'improve', text: 'Har OpenStreetMap ändrats sedan hålkartan sparades passas hålet in efter green, bunkrar och tees, så att flygfoto och GPS kan fungera på fler hål.' }
+    ]
+  },
   {
     date: '2 januari 2027 (845)',
     items: [
