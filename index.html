@@ -196,8 +196,8 @@ h3{font-size:16px;font-weight:600;color:var(--text);margin-bottom:12px}
 .btn-sm{padding:5px 10px;font-size:12px}
 input[type=text],input[type=email],input[type=number],input[type=date],input[type=time],input[type=password],input[type=tel],textarea,select{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius);font-size:16px;background:var(--surface);color:var(--text);margin-bottom:8px;font-family:inherit}
 /* Release 778: iPhones datumfält var bredare och högre än rutan i deltävlingskorten */
-.ed-ev input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;height:40px;line-height:20px;text-align:left}
-.ed-ev input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0;min-height:20px}
+.ed-ev input[type=date],.modal .field input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;height:40px;line-height:20px;text-align:left}
+.ed-ev input[type=date]::-webkit-date-and-time-value,.modal .field input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0;min-height:20px}
 input:focus,select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(29,158,117,.1)}
 /* Release 552: fältinputs utan type (t.ex. med sökförslag/datalist) får samma stora stil som övriga fält */
 .field input:not([type]),.field input[type=search]{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius);font-size:16px;background:var(--surface);color:var(--text);margin-bottom:8px;font-family:inherit}
@@ -4303,6 +4303,28 @@ function cuPush(usernames, title, body) {
 }
 // ── Admin: skapa/ändra kallelse ─────────────────────────────────────────────
 var _cuDraft = null;
+// ===== Release 835: VILKA FÅR NOTISEN? =====
+// Läser pushTokens (samma register som "Vilka har notiser på?" under Notiser). Bara för admin. Sparas i minnet i två minuter.
+var _pushOnUsers = null, _pushOnAt = 0, _pushOnFail = false;
+function pushOnLoad(force) {
+  if(!isAdmin()) return Promise.resolve(null);
+  if(!force && _pushOnUsers && Date.now() - _pushOnAt < 120000) return Promise.resolve(_pushOnUsers);
+  return PUSH_TOKENS_COL.get().then(function(q){ var m = {}; q.forEach(function(d){ var u = String((d.data() || {}).username || '').toLowerCase(); if(u) m[u] = true; }); _pushOnUsers = m; _pushOnAt = Date.now(); _pushOnFail = false; return m; })
+    .catch(function(err){ console.warn('Notisregistret', err); _pushOnFail = true; return null; });
+}
+function pushOnFor(u) { return !_pushOnUsers || !u ? null : !!_pushOnUsers[String(u).toLowerCase()]; } // null = okänt
+function cuPushTag(u) { var on = pushOnFor(u); return on == null ? '' : on ? '<i class="ti ti-bell-check" style="font-size:17px;color:#0F6E56" role="img" aria-label="Notiser på" title="Notiser på"></i>' : '<span style="display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:600;color:#A34A12;white-space:nowrap"><i class="ti ti-bell-off" style="font-size:16px"></i> Notis av</span>'; }
+function cuPushSumHTML() {
+  var d = _cuDraft, t = getTour(); if(!d || !t) return ''; if(!_pushOnUsers) return _pushOnFail ? 'Det gick inte att läsa vilka som har notiser på.' : 'Kontrollerar vilka som har notiser på…';
+  var pl = getPlayersForTour(t), sel = d.pis.map(function(pi){ return pl[pi]; }).filter(Boolean), off = sel.filter(function(p){ return !pushOnFor(p.username); }); if(!sel.length) return 'Ingen spelare vald.';
+  if(!off.length) return '<span style="color:#0F6E56"><i class="ti ti-bell-check"></i> Alla ' + sel.length + ' valda har notiser på.</span>';
+  return '<i class="ti ti-bell-off" style="color:#A34A12"></i> <b>' + (sel.length - off.length) + ' av ' + sel.length + '</b> valda har notiser på. Utan notis: ' + off.map(function(p){ return esc(p.name); }).join(', ') + '. De ser kallelsen först när de öppnar appen.';
+}
+function cuPushPaint() { // uppdaterar på plats, så att man inte tappar det man skriver
+  document.querySelectorAll('[data-cu-push]').forEach(function(el){ el.innerHTML = cuPushTag(el.getAttribute('data-cu-push')); });
+  var s = document.getElementById('cu-push-sum'); if(s) s.innerHTML = cuPushSumHTML();
+}
+function cuPushOffText(users) { if(!_pushOnUsers) return ''; var off = users.filter(function(u){ return !pushOnFor(u); }); return off.length ? off.length + ' av dem har inte notiser på: ' + off.map(function(u){ var x = findUser(u); return (x && x.name) || u; }).join(', ') + '.' : ''; }
 function openCallup(i) {
   if(!isAdmin()) return;
   var t = getTour(), e = t && t.events[i]; if(!e) return;
@@ -4311,8 +4333,9 @@ function openCallup(i) {
   var defIso = def.getFullYear() + '-' + String(def.getMonth() + 1).padStart(2, '0') + '-' + String(def.getDate()).padStart(2, '0');
   if(defIso > regDl) defIso = regDl;
   _cuDraft = { i: i, deadline: c ? c.deadline : defIso, msg: c ? (c.msg || '') : '',
-    pis: c ? (c.pis || []).slice() : players.map(function(p, pi){ return p && !userInactive(p.username) && !cuAnswer(e, pi) ? pi : -1; }).filter(function(x){ return x >= 0; }) };
+    pis: c ? (c.pis || []).slice() : players.map(function(p, pi){ return p && !p.guest && !userInactive(p.username) && !cuAnswer(e, pi) ? pi : -1; }).filter(function(x){ return x >= 0; }) };
   renderCallupModal();
+  pushOnLoad().then(cuPushPaint);
 }
 function renderCallupModal() {
   var d = _cuDraft, t = getTour(), e = t.events[d.i], players = getPlayersForTour(t), regDl = cuRegDeadline(e);
@@ -4324,19 +4347,19 @@ function renderCallupModal() {
     '<div class="field"><label>Meddelande från tävlingsledningen (valfritt)</label><textarea id="cu-msg" rows="2" maxlength="200" placeholder="T.ex. Vi behöver veta antalet för att boka starttider." style="width:100%;box-sizing:border-box">' + esc(d.msg) + '</textarea></div>' +
     '<div style="display:flex;align-items:center;justify-content:space-between;margin:4px 0 6px"><b style="font-size:13px">Kalla spelare (' + d.pis.length + ')</b>' +
       '<span class="row" style="gap:6px"><button type="button" class="btn btn-sm" onclick="cuSelect(\'all\')">Alla</button><button type="button" class="btn btn-sm" onclick="cuSelect(\'open\')">Ej svarat</button><button type="button" class="btn btn-sm" onclick="cuSelect(\'none\')">Ingen</button></span></div>' +
-    '<div class="cu-list">' + players.map(function(p, pi){ if(!p || userInactive(p.username)) return '';
+    '<div class="cu-list">' + players.map(function(p, pi){ if(!p || p.guest || userInactive(p.username)) return '';
       var a = cuAnswer(e, pi), on = d.pis.indexOf(pi) >= 0;
-      return '<label class="cu-row"><input type="checkbox" ' + (on ? 'checked' : '') + ' onchange="cuToggle(' + pi + ',this.checked)"><span style="flex:1;min-width:0">' + esc(p.name || p.username || '?') + (p.username ? '' : ' <span style="font-size:11px;color:var(--text-3)">(inget konto – ingen notis)</span>') + '</span>' + (a ? st[a] : '') + '</label>'; }).join('') + '</div>' +
+      return '<label class="cu-row"><input type="checkbox" ' + (on ? 'checked' : '') + ' onchange="cuToggle(' + pi + ',this.checked)"><span style="flex:1;min-width:0">' + esc(p.name || p.username || '?') + (p.username ? '' : ' <span style="font-size:11px;color:var(--text-3)">(inget konto – ingen notis)</span>') + '</span>' + (a ? st[a] : '') + (p.username ? '<span data-cu-push="' + esc(p.username) + '" style="flex:none;display:inline-flex">' + cuPushTag(p.username) + '</span>' : '') + '</label>'; }).join('') + '</div><div id="cu-push-sum" role="status" style="font-size:12px;color:var(--text-2);margin-top:8px;line-height:1.45">' + cuPushSumHTML() + '</div>' +
     '<div class="row" style="justify-content:space-between;gap:8px;margin-top:14px">' + (e.callup ? '<button class="btn btn-sm" style="color:#dc2626" onclick="cancelCallup()"><i class="ti ti-trash"></i> Ta bort kallelse</button>' : '<span></span>') +
     '<div class="row" style="gap:8px"><button class="btn" onclick="closeModal()">Avbryt</button><button class="btn btn-primary" onclick="saveCallup()"><i class="ti ti-send"></i> ' + (e.callup ? 'Spara' : 'Skicka kallelse') + '</button></div></div>';
   showModal(h, true, true);
 }
 function cuSyncFields() { var dl = document.getElementById('cu-dl'), m = document.getElementById('cu-msg'); if(dl) _cuDraft.deadline = dl.value; if(m) _cuDraft.msg = m.value; }
-function cuToggle(pi, on) { cuSyncFields(); var a = _cuDraft.pis, k = a.indexOf(pi); if(on && k < 0) a.push(pi); if(!on && k >= 0) a.splice(k, 1); renderCallupModal(); }
+function cuToggle(pi, on) { cuSyncFields(); var a = _cuDraft.pis, k = a.indexOf(pi); if(on && k < 0) a.push(pi); if(!on && k >= 0) a.splice(k, 1); keepModalScroll(renderCallupModal); }
 function cuSelect(mode) {
   cuSyncFields(); var t = getTour(), e = t.events[_cuDraft.i], players = getPlayersForTour(t);
-  _cuDraft.pis = players.map(function(p, pi){ return p && !userInactive(p.username) && (mode === 'all' || (mode === 'open' && !cuAnswer(e, pi))) ? pi : -1; }).filter(function(x){ return x >= 0; });
-  renderCallupModal();
+  _cuDraft.pis = players.map(function(p, pi){ return p && !p.guest && !userInactive(p.username) && (mode === 'all' || (mode === 'open' && !cuAnswer(e, pi))) ? pi : -1; }).filter(function(x){ return x >= 0; });
+  keepModalScroll(renderCallupModal);
 }
 function saveCallup() {
   cuSyncFields();
@@ -4351,7 +4374,7 @@ function saveCallup() {
   var toNotify = e.callup.pis.filter(function(pi){ return oldPis.indexOf(pi) < 0 && !cuAnswer(e, pi); }).map(function(pi){ return players[pi] && players[pi].username; });
   cuPush(toNotify, 'Kallelse: ' + e.name + ' 📣', 'Du är kallad till ' + e.name + ' (' + dateShortSv(e.date, false) + '). Svara senast ' + dateShortSv(e.callup.deadline, false) + ' om du är med – Ja eller Nej i appen.' + (e.callup.msg ? ' ' + e.callup.msg : ''));
   closeModal(); _cuDraft = null; renderEvents();
-  try { showPushToast('Kallelsen är skickad 📣', toNotify.filter(Boolean).length + ' spelare fick en notis.'); } catch(x) {}
+  try { showPushToast('Kallelsen är skickad 📣', (function(u){ var n = u.filter(pushOnFor).length; return !_pushOnUsers ? u.length + ' spelare är kallade.' : !u.length ? 'Ingen ny spelare att meddela.' : n === u.length ? n + ' spelare får en notis.' : n + ' av ' + u.length + ' får en notis. Övriga ser kallelsen i appen.'; })(toNotify.filter(Boolean))); } catch(x) {}
 }
 function cancelCallup() {
   var t = getTour(), e = t.events[_cuDraft.i];
@@ -4372,11 +4395,15 @@ function remindCallup(i) {
   var open = e.callup.pis.filter(function(pi){ return !cuAnswer(e, pi); });
   var users = open.map(function(pi){ return players[pi] && players[pi].username; }).filter(Boolean);
   if(!users.length) { alert('Alla kallade har redan svarat. 👍'); return; }
-  if(!confirm('Skicka påminnelse till ' + users.length + ' spelare som inte svarat?')) return;
+  pushOnLoad().then(function(){ remindCallupSend(i, t, e, users); });
+}
+function remindCallupSend(i, t, e, users) {
+  var offTxt = cuPushOffText(users);
+  if(!confirm('Skicka påminnelse till ' + users.length + ' spelare som inte svarat?' + (offTxt ? '\n\n' + offTxt + ' De får ingen notis, så hör av dig till dem på annat sätt.' : ''))) return;
   var left = cuDaysLeft(e.callup.deadline);
   cuPush(users, 'Påminnelse: svara på kallelsen ⏰', 'Du har inte svarat på kallelsen till ' + e.name + '. Svara senast ' + dateShortSv(e.callup.deadline, false) + (left === 0 ? ' – det är idag!' : left === 1 ? ' – imorgon!' : '') + ' Svara Ja eller Nej i appen.');
   (e.callup.reminded = e.callup.reminded || []).push(Date.now()); save(); renderEvents();
-  try { showPushToast('Påminnelse skickad ⏰', users.length + ' spelare fick en notis.'); } catch(x) {}
+  try { showPushToast('Påminnelse skickad ⏰', (_pushOnUsers ? users.filter(pushOnFor).length : users.length) + ' spelare får en notis.'); } catch(x) {}
 }
 // ── Visning på deltävlingskortet ────────────────────────────────────────────
 function callupEventHTML(t, e, myPi, i) {
@@ -30600,16 +30627,16 @@ function refreshPushToken(interactive) {
 // Måste anropas från ett klick (krav i iOS/Safari för att få fråga om tillstånd).
 function enablePushOnThisDevice() {
   var env = pushEnv();
-  if(env.needsInstall) { closeModal(); showHelp(); setTimeout(function(){ toggleHelpTopic('iphone-install'); }, 100); return; }
+  if(env.needsInstall) { pushGuideOpen(); return; }
   if(!env.supported) { alert('Den här webbläsaren stöder inte pushnotiser.'); return; }
   Notification.requestPermission().then(function(perm){
     if(perm !== 'granted') {
-      alert(perm === 'denied' ? 'Notiser är blockerade för appen. Tillåt dem i telefonens inställningar (Inställningar → Notiser → Tourer) och försök igen.' : 'Du valde att inte tillåta notiser just nu.');
-      openPushSettings(); return;
+      if(perm === 'denied') { pushGuideOpen(); return; }
+      alert('Du valde att inte tillåta notiser just nu.'); openPushSettings(); return;
     }
     refreshPushToken(true).then(function(tok){
       ensurePushPrefsDoc();
-      openPushSettings();
+      openPushSettings(); renderHomePushBanner();
       if(tok) showPushToast('Notiser aktiverade', 'Den här enheten får nu notiser från appen.');
     });
   });
@@ -30682,7 +30709,7 @@ function openPushSettings() {
     var statusHtml;
     if(env.needsInstall) {
       statusHtml = '<div style="background:var(--gold-light);border-radius:10px;padding:12px 14px;margin:10px 0 14px;font-size:13px;color:#854F0B">'+
-        '<strong>Lägg till appen på hemskärmen först.</strong> På iPhone fungerar notiser bara när Tourer är tillagd som app på hemskärmen och öppnas därifrån.'+
+        '<strong>Lägg till appen på hemskärmen först.</strong> På iPhone fungerar notiser bara när appen är tillagd på hemskärmen och öppnas därifrån.'+
         '<button class="btn btn-sm" style="margin-top:8px;width:100%;justify-content:center" onclick="enablePushOnThisDevice()"><i class="ti ti-brand-apple"></i> Visa hur man gör</button></div>';
     } else if(!env.supported) {
       statusHtml = '<div style="background:var(--surface2);border-radius:10px;padding:12px 14px;margin:10px 0 14px;font-size:13px;color:var(--text-2)">Den här webbläsaren stöder inte pushnotiser. Prova Safari (via hemskärmen) på iPhone, eller Chrome på Android/dator.</div>';
@@ -30692,7 +30719,7 @@ function openPushSettings() {
         '<button class="btn btn-sm" onclick="sendPushTest()"><i class="ti ti-send"></i> Testa</button>'+
         '<button class="btn btn-sm" onclick="disablePushOnThisDevice()">Stäng av</button></div>';
     } else if(env.permission === 'denied') {
-      statusHtml = '<div style="background:#FCEBEB;border-radius:10px;padding:12px 14px;margin:10px 0 14px;font-size:13px;color:#A32D2D">Notiser är blockerade för appen. Tillåt dem i telefonens/webbläsarens inställningar och öppna sedan den här rutan igen.</div>';
+      statusHtml = '<div style="background:#FCEBEB;border-radius:10px;padding:12px 14px;margin:10px 0 14px;font-size:13px;color:#A32D2D">Notiser är blockerade för appen. Tillåt dem i telefonens/webbläsarens inställningar och öppna sedan den här rutan igen.<button class="btn btn-sm" style="margin-top:8px;width:100%;justify-content:center" onclick="pushGuideOpen()"><i class="ti ti-help"></i> Visa hur man gör</button></div>';
     } else {
       statusHtml = '<div style="background:var(--surface2);border-radius:10px;padding:12px 14px;margin:10px 0 14px;font-size:13px;color:var(--text-2)">Få en notis när anmälan stänger, när du ska attestera ett resultat, när någon gör birdie och mycket mer.'+
         '<button class="btn btn-primary" style="margin-top:10px;width:100%;justify-content:center;padding:11px" onclick="enablePushOnThisDevice()"><i class="ti ti-bell-ringing"></i> Aktivera notiser på den här enheten</button></div>';
@@ -30834,6 +30861,59 @@ function sendPushBroadcast() {
     .catch(function(e){ alert('Kunde inte skicka: '+e.message); });
 }
 
+// ===== Release 836: PÅMINNELSE OM NOTISER VID INLOGGNING + SÅ GÖR DU =====
+// Visas efter de andra inloggningsrutorna (HCP m.m.) om notiser inte är på: alltid när man loggat in med lösenord,
+// annars högst var tredje dag. "Visa inte igen" gäller per spelare och enhet. Har man redan notiser på mobilen störs man inte på datorn.
+var _pushFreshLogin = false, _pushAskTimer = null;
+function pushAskState(v) { var k = 'pushAsk_' + ((currentUser && currentUser.username) || ''); try { if(v) localStorage.setItem(k, JSON.stringify(v)); return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch(e) { return v || {}; } }
+function pushState() { // on | install | old | ask | denied | retry | none
+  var env = pushEnv(), tok = null; try { tok = localStorage.getItem('pushToken'); } catch(e) {}
+  if(env.needsInstall) return 'install'; if(!env.supported) return env.isIOS ? 'old' : 'none';
+  if(env.permission === 'denied') return 'denied'; if(env.permission === 'granted') return tok ? 'on' : 'retry'; return 'ask';
+}
+function pushAskAfterLogin() {
+  var fresh = _pushFreshLogin; _pushFreshLogin = false; clearTimeout(_pushAskTimer);
+  if(!currentUser || impersonatorAdmin) return; var me = currentUser.username, st = pushState(), a = pushAskState();
+  if(st === 'on' || st === 'none' || a.never || (!fresh && a.at && Date.now() - a.at < 3 * 86400000)) return;
+  var env = pushEnv(), go = function(){ var calm = 0, n = 0, tick = function(){
+    if(!currentUser || currentUser.username !== me || impersonatorAdmin || ++n > 240) return; var s = pushState(); if(s === 'on' || s === 'none') return;
+    calm = !document.getElementById('modal-mc') && document.documentElement.classList.contains('v-home') && !document.hidden ? calm + 1 : 0;
+    if(calm >= 2) { pushGuideOpen(true); return; } _pushAskTimer = setTimeout(tick, 700); }; _pushAskTimer = setTimeout(tick, 700); };
+  if(env.standalone && env.platform !== 'desktop') return go();
+  PUSH_TOKENS_COL.where('username', '==', me).get().then(function(q){ var any = false, mob = false; q.forEach(function(d){ any = true; if((d.data() || {}).platform !== 'desktop') mob = true; });
+    if(mob || (any && env.platform === 'desktop')) return; go(); }).catch(go);
+}
+function pushGuideOffHTML(env) {
+  return env.platform === 'ios' ? helpStepRow(1, 'ti-settings', 'Öppna Inställningar på telefonen', 'Det är telefonens egna inställningar, inte appens.') + helpStepRow(2, 'ti-bell', 'Tryck på Notiser', 'Leta upp appen i listan. Den heter Clubhouse, om du inte gav den ett annat namn.') + helpStepRow(3, 'ti-toggle-right', 'Slå på Tillåt notiser', 'Gå sedan tillbaka hit och öppna appen igen.')
+    : env.platform === 'android' ? helpStepRow(1, 'ti-settings', 'Öppna Inställningar på telefonen', 'Gå till Appar eller Notiser. Namnen skiljer sig lite mellan olika telefoner.') + helpStepRow(2, 'ti-apps', 'Välj Clubhouse', 'Finns den inte i listan: välj Chrome, tryck på Notiser och leta upp sidan där.') + helpStepRow(3, 'ti-toggle-right', 'Tillåt notiser', 'Gå sedan tillbaka hit och öppna appen igen.')
+    : helpStepRow(1, 'ti-lock', 'Klicka på ikonen till vänster om webbadressen', 'Där finns inställningarna för den här sidan.') + helpStepRow(2, 'ti-bell', 'Ändra Aviseringar till Tillåt', 'De kan också heta Notiser.') + helpStepRow(3, 'ti-refresh', 'Ladda om sidan', 'Sedan är det klart.');
+}
+function pushGuideInstallHTML() {
+  return helpStepRow(1, 'ti-compass', 'Öppna sidan i Safari', 'Kör du en annan webbläsare kopierar du adressen och öppnar den i Safari.') +
+    helpStepRow(2, 'ti-share-2', 'Tryck på Dela', 'Fyrkanten med en pil uppåt. Ser du den inte trycker du först på de tre prickarna ••• och sedan på Dela.') +
+    helpStepRow(3, 'ti-square-rounded-plus', 'Välj Lägg till på hemskärmen', 'Bläddra ner i menyn om du inte ser den. Tryck sedan på Lägg till.') +
+    helpStepRow(4, 'ti-device-mobile', 'Öppna appen från hemskärmen och logga in', 'Då kommer den här rutan tillbaka, med en knapp som slår på notiserna.');
+}
+function pushGuideAllowHTML() {
+  return helpStepRow(1, 'ti-bell-ringing', 'Tryck på Slå på notiser', 'Knappen finns här nedanför.') + helpStepRow(2, 'ti-check', 'Tryck på Tillåt', 'Telefonen frågar om Clubhouse får skicka notiser:') +
+    '<div aria-hidden="true" style="max-width:230px;margin:2px auto 10px;background:#F2F2F4;color:#111;border-radius:16px;text-align:center;overflow:hidden;border:1px solid var(--border)"><div style="padding:12px 14px;font-size:12.5px;font-weight:600;line-height:1.35">Clubhouse vill skicka notiser till dig</div><div style="display:flex;border-top:1px solid #D5D5DA;font-size:13px"><span style="flex:1;padding:9px 4px;color:#777">Tillåt inte</span><span style="flex:1;padding:9px 4px;border-left:1px solid #D5D5DA;color:#fff;background:#1D9E75;font-weight:700">Tillåt</span></div></div>';
+}
+function pushGuideOpen(asked) {
+  var st = pushState(), env = pushEnv(); if(st === 'on' || st === 'none') return openPushSettings();
+  if(asked) pushAskState(Object.assign(pushAskState(), { at: Date.now() }));
+  var T = { install: ['Notiser på iPhone kräver att appen ligger på hemskärmen. Det tar ungefär en minut:', pushGuideInstallHTML()], ask: ['Så här gör du:', pushGuideAllowHTML()],
+    denied: ['Notiser är blockerade för appen på den här enheten. Så slår du på dem igen:', pushGuideOffHTML(env)], retry: ['Du har tillåtit notiser, men enheten är inte kopplad än. Tryck på knappen så kopplas den.', ''],
+    old: ['Din iPhone behöver nyare programvara för att kunna ta emot notiser (iOS 16.4 eller senare).', helpStepRow(1, 'ti-settings', 'Öppna Inställningar på telefonen', 'Tryck på Allmänt och sedan på Programuppdatering.') + helpStepRow(2, 'ti-download', 'Installera uppdateringen', 'Öppna sedan appen från hemskärmen igen.')] }[st];
+  var act = st === 'ask' || st === 'retry';
+  showModal('<h3 style="margin-bottom:4px"><i class="ti ti-bell-ringing" style="color:var(--green-dark)"></i> Slå på notiser</h3>' +
+    '<p style="font-size:13px;color:var(--text-2);margin:0 0 6px">Då missar du inte kallelser, starttider, anmälan som stänger och resultat att godkänna.</p><p style="font-size:13px;font-weight:600;margin:0 0 2px">' + T[0] + '</p>' + T[1] +
+    (act ? '<button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px;margin-top:8px" onclick="' + (st === 'ask' ? 'enablePushOnThisDevice()' : 'pushRetry(this)') + '"><i class="ti ti-bell-ringing"></i> Slå på notiser</button>' : '') +
+    '<button class="btn' + (act ? '' : ' btn-primary') + '" style="width:100%;justify-content:center;padding:11px;margin-top:8px" onclick="closeModal()">' + (act ? 'Inte nu' : 'Jag förstår') + '</button>' +
+    (asked ? '<button type="button" onclick="pushAskNever()" style="display:block;margin:10px auto 0;padding:8px 12px;border:none;background:none;font:inherit;font-size:12px;color:var(--text-2);text-decoration:underline;cursor:pointer">Visa inte igen</button>' : ''));
+}
+function pushRetry(b) { b.disabled = true; refreshPushToken(true).then(function(tok){ b.disabled = false; if(!tok) return; ensurePushPrefsDoc(); closeModal(); renderHomePushBanner(); showPushToast('Notiser aktiverade', 'Den här enheten får nu notiser från appen.'); }); }
+function pushAskNever() { pushAskState({ never: true, at: Date.now() }); closeModal(); showPushToast('Okej, vi påminner inte igen', 'Du kan slå på notiser när du vill under Notiser.'); }
+
 // Liten ruta på startsidan som erbjuder notiser (tills man aktiverat eller stängt den).
 function renderHomePushBanner() {
   var el = document.getElementById('home-push-banner');
@@ -30849,7 +30929,7 @@ function renderHomePushBanner() {
     '<i class="ti ti-bell-ringing" style="font-size:24px;color:var(--green-dark)"></i>'+
     '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">Missa inget – slå på notiser</div>'+
       '<div style="font-size:12px;color:var(--text-3)">'+(env.needsInstall?'Lägg först till appen på hemskärmen, sedan kan du slå på notiser.':'Anmälan som stänger, starttider, attest, birdies och väggen.')+'</div></div>'+
-    '<button class="btn btn-sm btn-primary" onclick="'+(env.needsInstall?'enablePushOnThisDevice()':'openPushSettings()')+'">'+(env.needsInstall?'Visa hur':'Slå på')+'</button>'+
+    '<button class="btn btn-sm btn-primary" onclick="'+(env.needsInstall?'enablePushOnThisDevice()':'pushGuideOpen()')+'">'+(env.needsInstall?'Visa hur':'Slå på')+'</button>'+
     '<button class="btn btn-sm" title="Inte nu" onclick="try{localStorage.setItem(\'pushBannerDismissed\',\'1\')}catch(e){};renderHomePushBanner()" style="padding:4px 8px"><i class="ti ti-x"></i></button>'+
   '</div>';
 }
@@ -30932,7 +31012,7 @@ function initPushAfterLogin() {
   try {
     var env = pushEnv();
     if(env.supported && env.permission === 'granted') refreshPushToken(false);
-    renderHomePushBanner();
+    renderHomePushBanner(); pushAskAfterLogin();
   } catch(e) { console.error('Push init', e); }
 }
 
@@ -39749,6 +39829,19 @@ function findUser(username) {
 // Newest first. Add a new entry at the top whenever a batch of changes ships.
 var RELEASE_NOTES = [
   {
+    date: '2 januari 2027 (836)',
+    items: [
+      { type: 'new', text: 'Notiser: har du inte slagit på dem får du en påminnelse när du loggar in, med steg för steg för just din telefon. Välj Inte nu eller Visa inte igen om du vill slippa. Guiden finns också under Regler, hjälp & tips.' }
+    ]
+  },
+  {
+    date: '2 januari 2027 (835)',
+    items: [
+      { type: 'new', text: 'Kallelse: admin ser vilka spelare som har notiser på eller av, och vilka av de valda som inte får någon notis. Samma besked kommer när du skickar en påminnelse.' },
+      { type: 'fix', text: 'Kallelse: datumfältet gick utanför rutan på iPhone, och listan hoppade till toppen när man kryssade i en spelare.' }
+    ]
+  },
+  {
     date: '2 januari 2027 (834)',
     items: [
       { type: 'new', text: 'Klubbhusets logga: slipp den vita fyrkanten! När du laddar upp en logga tar appen bort bakgrunden och du väljer mellan Ljus text, Utan bakgrund, Rund och Original. Loggan som redan ligger uppe kan du ändra med Anpassa loggan under Utseende.' }
@@ -45786,6 +45879,12 @@ var HELP_TOPICS = [
       '<p style="font-size:11px;color:var(--text-3);text-align:center;margin:6px 0 0"><i class="ti ti-zoom-in"></i> Tryck på bilden för att förstora</p>'
   },
   {
+    id: 'push-how',
+    icon: 'ti-bell-ringing',
+    title: 'Så slår du på notiser',
+    body: '<p style="font-size:13px;color:var(--text-2);margin:12px 0">Notiser berättar om kallelser, starttider, anmälan som stänger och resultat att godkänna. På iPhone måste appen först ligga på hemskärmen. Tryck på knappen så får du stegen för just din enhet.</p><button class="btn btn-primary" style="width:100%;justify-content:center" onclick="pushGuideOpen()"><i class="ti ti-bell-ringing"></i> Visa hur jag gör</button>'
+  },
+  {
     id: 'iphone-install',
     icon: 'ti-brand-apple',
     title: 'Lägg till ClubhouseTour som app på din iPhone',
@@ -46086,6 +46185,7 @@ function doLogin() {
   currentUser = user;
   localStorage.setItem('tourapp_session', JSON.stringify({username:user.username}));
   logLoginEvent(user.username);
+  _pushFreshLogin = true; // release 836
   afterLogin();
 }
 
